@@ -241,4 +241,4 @@ check: $(META_TESTS) $(HIGHLANDER_TESTS)
 	@for i in $^; do echo "running $$i"; $$i; done
 
 clean:
-	rm -f $(LIBCHOPPED) $(LIBHIGHLANDER_O) $(TARGETS) # >& /dev/null
+	rm -f $(LIBCHOPPED_O) $(LIBHIGHLANDER_O) $(TARGETS) # >& /dev/null
