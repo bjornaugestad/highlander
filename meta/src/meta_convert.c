@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <limits.h>
+#include <ctype.h>
 #include <errno.h>
 
 #include <meta_convert.h>
@@ -135,7 +136,7 @@ status_t tosize_t(const char *src, size_t *dest)
     old_errno = errno;
     errno = 0;
 
-    if (*src == '-')
+    if (!isdigit(*src))
         return fail(EINVAL);
 
     res = strtoull(src, &endp, 10);

@@ -64,8 +64,12 @@ status_t cstring_vprintf(cstring dest, const char *fmt, va_list ap)
 
     va_list ap2;
     va_copy(ap2, ap);
-    size_t size = (size_t)vsnprintf(NULL, 0, fmt, ap2);
+    int isize = vsnprintf(NULL, 0, fmt, ap2);
     va_end(ap2);
+    if (isize < 0)
+        return failure;
+
+    size_t size = (size_t)isize;
 
     // size now contains the bytes needed _excluding_ the null char.
     // We must add 1 to avoid truncation, since vsnprintf() will not
@@ -81,11 +85,13 @@ status_t cstring_vprintf(cstring dest, const char *fmt, va_list ap)
 
     // We append the new data, therefore the &. This 'cannot' fail
     // as we've computed the bytes needed above and reallocated.
-    size_t i = (size_t)vsnprintf(&dest->data[dest->len], size, fmt, ap);
+    isize = vsnprintf(&dest->data[dest->len], size, fmt, ap);
+    if (isize < 0)
+        return failure;
 
     // We do not know the length of the data after vsnprintf()
     // We therefore recompute the len member.
-    dest->len += i;
+    dest->len += (size_t)isize;
 
     assert(dest->len == strlen(dest->data));
     return success;
@@ -413,7 +419,7 @@ size_t cstring_split(cstring** dest, const char *src, const char *delim)
     s = src + strspn(src, delim);
 
     /* Only delimiters in src */
-    if (s - src == (int)len)
+    if (s - src == (ptrdiff_t)len)
         return 0;
 
     /* Count elements */

@@ -437,27 +437,29 @@ static status_t get_uid_from_etc_passwd(const cstring name, uid_t *puid)
 
     char line[1024];
     cstring *dest = NULL;
+    bool found = false;
+
 
     while (fgets(line, sizeof line, f) != NULL) {
         size_t n = cstring_split(&dest, line, ":");
         if (n != 7)
             die("Internal format error\n");
 
-        if (cstring_equal(name, dest[0]) == 0) {
+        if (cstring_equal(name, dest[0])) {
             const char *suid = c_str(dest[2]);
             if (isuint(suid) && touint(suid, puid)) {
+                found = true;
                 cstring_multifree(dest, n);
+                free(dest);
                 break;
             }
 
             die("Internal format error\n");
         }
-
-        cstring_multifree(dest, n);
     }
 
     fclose(f);
-    return success;
+    return found ? success : failure;
 }
 
 status_t process_start(process this, int fork_and_close)

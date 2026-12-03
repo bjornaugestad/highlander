@@ -257,8 +257,8 @@ err:
     socket_close(sock);
     return failure;
 
+yay:;
     status_t status = failure;
-yay:
     if (socket_set_reuse_addr(sock)
     && socket_bind_inet(sock, ai)
     && socket_listen(sock, 100))
@@ -375,7 +375,13 @@ static status_t ssl_create_client_socket(socket_t this, void *context, const cha
         return failure;
     }
 
-    SSL_set_fd(this->ssl, this->fd);
+    if (!SSL_set_fd(this->ssl, this->fd)) {
+        close(this->fd);
+        this->fd = -1;
+        SSL_free(this->ssl);
+        this->ssl = NULL;
+        return failure;
+    }
 
     // We do not set SSL_*host() for IP addrs
     bool is_ip = is_ip_literal(host);

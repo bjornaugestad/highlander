@@ -2,7 +2,30 @@
  * Copyright (C) 2001-2022 Bjorn Augestad, bjorn.augestad@gmail.com
  * All Rights Reserved. See COPYING for license details
  */
-
+/*
+ * TODO:
+ *
+ * - Distinguish between logical bitcount and physical storage capacity.
+ *   In bitset_set(), bitset_clear() and bitset_is_set(), check both:
+ *
+ *       assert(i < this->bitcount);
+ *       assert(i / CHAR_BIT < this->size);
+ *
+ * - bitset_map() does not initialize bitcount.
+ *
+ * - bitset_allone() incorrectly includes padding bits. For a bitset
+ *   of 13 bits, setting all 13 bits individually yields a different
+ *   result from calling bitset_set_all().
+ *
+ * - Define consistent semantics for padding bits across all operations.
+ *   Padding bits should not affect observable results.
+ *
+ * - bitset_new(0) relies on implementation-defined malloc(0) behaviour.
+ *   Decide whether empty bitsets are supported.
+ *
+ * - Prefer division over multiplication when checking physical bounds
+ *   to avoid potential overflow in size * CHAR_BIT.
+ */
 #include <stdlib.h>
 #include <assert.h>
 #include <limits.h>
@@ -92,6 +115,7 @@ void bitset_remap(bitset this, void *mem, size_t cb)
     free(this->data);
     this->data = mem;
     this->size = cb;
+    this->bitcount = cb * CHAR_BIT;
 }
 
 bitset bitset_and(bitset b, bitset c)

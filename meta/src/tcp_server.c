@@ -477,8 +477,8 @@ static status_t accept_new_connections(tcp_server this)
 
         // Check if the client is permitted to connect or not.
         if (!client_can_connect(this, &addr)) {
-            socket_close(sock);
             this->sum_denied_clients++;
+            tcp_server_recycle_connection(this, conn);
             continue;
         }
 

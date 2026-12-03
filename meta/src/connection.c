@@ -531,6 +531,8 @@ status_t connection_printf(connection conn, const char *fmt, ...)
     status_t status;
     va_list ap;
     cstring s = cstring_new();
+    if (s == NULL)
+        return failure;
 
     assert(conn != NULL);
     assert(fmt != NULL);
@@ -581,9 +583,11 @@ status_t connection_gets(connection this, char *dest, size_t destsize)
             break;
     }
 
-    if (rc && i < destsize)
-        *dest = '\0';
+    // No room for terminating zero
+    if (rc && i == destsize)
+        return failure;
 
+    *dest = '\0';
     return rc;
 }
 

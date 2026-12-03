@@ -82,7 +82,7 @@ int main(int argc, char *argv[])
 
 
     if (m_servertype == SOCKTYPE_SSL)
-        return !!openssl_exit();
+        return !openssl_exit();
 
     return 0;
 }

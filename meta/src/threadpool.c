@@ -191,7 +191,7 @@ threadpool threadpool_new(size_t nworkers, size_t capacity, bool block_when_full
     assert(nworkers > 0);
     assert(capacity > 0);
 
-    threadpool p = malloc(sizeof *p);
+    threadpool p = calloc(1, sizeof *p);
     if (p == NULL)
         goto memerr;
 
@@ -319,7 +319,7 @@ status_t threadpool_add_work(threadpool pool,
     wp->cleanup_arg = cleanup_arg;
 
     if (queue_empty(pool))
-        pthread_cond_signal(&pool->queue_not_empty);
+        pthread_cond_broadcast(&pool->queue_not_empty);
 
     pool->nentries++;
     pthread_mutex_unlock(&pool->queue_lock);
@@ -389,6 +389,10 @@ status_t threadpool_destroy(threadpool pool, bool finish)
     }
 
     pthread_mutex_destroy(&pool->queue_lock);
+    pthread_cond_destroy(&pool->queue_not_empty);
+    pthread_cond_destroy(&pool->queue_not_full);
+    pthread_cond_destroy(&pool->queue_empty);
+
     free_mem(pool);
     return success;
 }
