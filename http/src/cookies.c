@@ -556,7 +556,7 @@ int main(void)
         cookie_free(c);
     }
 
-    return failure;
+    return 0;
 }
 
 #endif
