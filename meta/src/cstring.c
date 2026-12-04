@@ -443,6 +443,7 @@ size_t cstring_split(cstring** dest, const char *src, const char *delim)
         end = strcspn(s, delim);
         if (!cstring_pcat((*dest)[i], s, s + end)) {
             cstring_multifree(*dest, nelem);
+            free(*dest);
             return 0;
         }
 
