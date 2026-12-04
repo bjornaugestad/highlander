@@ -394,8 +394,11 @@ static status_t assign_rw_buffers(void *vsrv, void *vconn)
     if (!pool_get(srv->read_buffers, (void **)&rb))
         return failure;
 
-    if (!pool_get(srv->write_buffers, (void **)&wb))
+    if (!pool_get(srv->write_buffers, (void **)&wb)) {
+        pool_recycle(srv->read_buffers, rb);
         return failure;
+    }
+
 
     connection_assign_read_buffer(conn, rb);
     connection_assign_write_buffer(conn, wb);
@@ -466,11 +469,13 @@ static status_t accept_new_connections(tcp_server this)
                 case EOPNOTSUPP:
                 case ENETUNREACH:
                     this->sum_accept_failed++;
+                    tcp_server_recycle_connection(this, conn);
                     continue;
 
-                default:
+                default: 
                     // We may want to retry here, to avoid DoS attacks
                     // and to survive unknown errno values.
+                    tcp_server_recycle_connection(this, conn);
                     continue;
             }
         }
