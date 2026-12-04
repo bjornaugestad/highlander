@@ -118,7 +118,7 @@ status_t regex_get_match(regex p, int index, const char *src, char *dest, size_t
     assert(destsize > 0);
 
     regex_get_match_index(p, index, &so, &eo);
-    if (eo - so > destsize)
+    if (eo - so + 1 > destsize)
         return fail(ENOSPC);
 
     memcpy(dest, &src[so], eo - so);

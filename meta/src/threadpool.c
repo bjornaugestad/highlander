@@ -223,13 +223,25 @@ threadpool threadpool_new(size_t nworkers, size_t capacity, bool block_when_full
         p->queue[i]->state = SLOT_UNUSED;
 
     int err;
-    if ((err = pthread_mutex_init(&p->queue_lock, NULL))
-    ||	(err = pthread_cond_init(&p->queue_not_empty, NULL))
-    ||	(err = pthread_cond_init(&p->queue_not_full, NULL))
-    ||	(err = pthread_cond_init(&p->queue_empty, NULL))) {
-        free_mem(p);
-        errno = err;
-        return NULL;
+    if ((err = pthread_mutex_init(&p->queue_lock, NULL)))
+        goto memerr;
+
+    if ((err = pthread_cond_init(&p->queue_not_empty, NULL))) {
+        pthread_mutex_destroy(&p->queue_lock);
+        goto memerr;
+    }
+
+    if ((err = pthread_cond_init(&p->queue_not_full, NULL))) {
+        pthread_cond_destroy(&p->queue_not_empty);
+        pthread_mutex_destroy(&p->queue_lock);
+        goto memerr;
+    }
+
+    if ((err = pthread_cond_init(&p->queue_empty, NULL))) {
+        pthread_cond_destroy(&p->queue_not_empty);
+        pthread_cond_destroy(&p->queue_not_full);
+        pthread_mutex_destroy(&p->queue_lock);
+        goto memerr;
     }
 
     // Create the worker threads
