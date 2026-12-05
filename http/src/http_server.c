@@ -490,6 +490,7 @@ unsigned http_server_get_timeout_write(http_server this)
 void http_server_set_max_pages(http_server this, size_t n)
 {
     assert(this != NULL);
+    assert(this->pages == NULL);
 
     this->max_pages = n;
 }
@@ -773,7 +774,7 @@ void http_server_add_logentry(
 
     /* Open logfile if it is closed */
     if (this->logfile == NULL) {
-        if ((this->logfile = fopen(this->logfile_name, "w")) == NULL) {
+        if ((this->logfile = fopen(this->logfile_name, "a")) == NULL) {
             /* Hmm, unable to open logfile. Disable logging */
             this->logging = 0;
             warning("Unable to open logfile %s", this->logfile_name);
@@ -963,6 +964,10 @@ status_t http_server_configure(http_server this, process p, const char *filename
 
     if (configfile_exists(cf, "timeout_write")
     && !configfile_get_uint(cf, "timeout_write", &timeout_write))
+        goto readerr;
+
+    if (configfile_exists(cf, "timeout_accept")
+    && !configfile_get_uint(cf, "timeout_accept", &timeout_accept))
         goto readerr;
 
     if (configfile_exists(cf, "retries_read")

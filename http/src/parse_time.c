@@ -49,7 +49,7 @@ time_t parse_rfc822_date(const char *s)
     /* Now move to next field which is date as in: 02 SP Jun SP 1982 */
     s += 5;
     assert(isdigit((unsigned char)*s) && isdigit((unsigned char)*(s+1)));
-    int day_of_month = ((*s - '0') * 10) + (*s - '0');
+    int day_of_month = ((*s - '0') * 10) + (*(s + 1) - '0');
 
     /* find month */
     s+= 3;
@@ -108,5 +108,5 @@ time_t parse_rfc822_date(const char *s)
     tm.tm_year = year - 1900;
     tm.tm_wday = 0;
     tm.tm_isdst = 0;
-    return mktime(&tm);
+    return timegm(&tm);
 }

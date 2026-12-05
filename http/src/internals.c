@@ -22,7 +22,7 @@ status_t get_field_name(const char *src, char *dest, size_t destsize)
         return failure;
 
     size_t span = (size_t)(s - src);
-    if (span + 1 >= destsize)
+    if (span >= destsize) // we need room for '\0'
         return failure;
 
     memcpy(dest, src, span);
@@ -117,7 +117,7 @@ status_t http_send_unsigned_int(connection conn, const char *name, unsigned int 
     assert(name != NULL);
 
     char val[1000];
-    int cb = snprintf(val, sizeof val, "%s%u", name, value);
+    int cb = snprintf(val, sizeof val, "%s%u\r\n", name, value);
     if (cb < 0 || (size_t)cb >= sizeof val)
         return failure;
 

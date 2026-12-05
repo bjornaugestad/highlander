@@ -30,7 +30,7 @@ status_t html_printf(html_buffer b, size_t cb, const char *fmt, ...)
         return 0;
 
     va_start(ap, fmt);
-    vsprintf(buf, fmt, ap);
+    vsnprintf(buf, cb, fmt, ap);
     va_end(ap);
 
     rc = cstring_concat(b->buffer, buf);

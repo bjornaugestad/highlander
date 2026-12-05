@@ -92,10 +92,14 @@ int dynamic_run(dynamic_page p, const http_request req, http_response response)
 #ifndef CHOPPED
 status_t dynamic_set_attributes(dynamic_page p, page_attribute a)
 {
-    attribute_free(p->attr);
-    if ((p->attr = attribute_dup(a)) == NULL)
+    assert(a != p->attr);
+
+    page_attribute tmp;
+    if ((tmp = attribute_dup(a)) == NULL)
         return failure;
 
+    attribute_free(p->attr);
+    p->attr = tmp;
     return success;
 }
 
@@ -116,13 +120,13 @@ int dummy(http_request rq, http_response rsp)
 int main(void)
 {
     dynamic_page p;
-    size_t i, niter;
+    size_t i, niter = 100;
 
     for (i = 0; i < niter; i++) {
         if ((p = dynamic_new("/dummy_uru", dummy, NULL)) == NULL)
             return 77;
 
-        dynamic_page_free(p);
+        dynamic_free(p);
     }
 
     return 0;
