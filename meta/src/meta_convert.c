@@ -136,7 +136,7 @@ status_t tosize_t(const char *src, size_t *dest)
     old_errno = errno;
     errno = 0;
 
-    if (!isdigit(*src))
+    if (!isdigit((unsigned)*src))
         return fail(EINVAL);
 
     res = strtoull(src, &endp, 10);

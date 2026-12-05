@@ -7,5 +7,5 @@ array_get \- Get an element from the array
 .BI "void* array_get(array p, size_t idx);
 
 .SH DESCRIPTION
-Returns one element or NULL if the index is out of bounds.
-The index is zero-based.
+Returns the element at the specified zero-based index.
+The index must be less than the number of elements in the array.

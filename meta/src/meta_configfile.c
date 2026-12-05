@@ -150,6 +150,10 @@ configfile configfile_read(const char *path)
             goto err;
     }
 
+    // Do this to return NULL instead of a partial result
+    if (ferror(f))
+        goto err;
+
     fclose(f);
     return p;
 
