@@ -853,13 +853,11 @@ status_t request_get_field_name(http_request request, size_t i, char *dest, size
     if ((fieldlen = request_get_field_namelen(request, i)) == 0)
         return failure;
 
-    if (destsize < fieldlen)
-        fieldlen = destsize;
+    if (fieldlen >= destsize)
+        return false;
 
-    while (fieldlen--)
-        *dest++ = *start++;
-
-    *dest = '\0';
+    memcpy(dest, start, fieldlen);
+    dest[fieldlen] = '\0';
     return success;
 }
 

@@ -140,10 +140,8 @@ static inline status_t find_time(const char *src, int *h, int *m, int *s)
 // Creates a time_t based on the input.
 // The input must be in the format described in rfc822, plus
 // the changes from rfc1123 (just the 4-digit year requirement).
-// Returns -1 on error.
 // Sun, 06 Nov 1994 08:49:37 GMT  
 // 0123456789-123456789-12345678 (to count offsets correctly)
-//
 status_t parse_rfc822_date(const char *src, time_t *dest)
 {
     int weekday, day, month, year, h, m, sec;
