@@ -566,6 +566,7 @@ status_t connection_puts(connection this, const char *s)
         return failure;
 }
 
+// Reserve one char for terminating NUL char
 status_t connection_gets(connection this, char *dest, size_t destsize)
 {
     assert(this != NULL);
@@ -573,22 +574,23 @@ status_t connection_gets(connection this, char *dest, size_t destsize)
     assert(destsize > 0);
 
     status_t rc = success;
-    size_t i = 0;
+    size_t nread = 0;
     char c;
-    while (i < destsize && (rc = connection_getc(this, &c))) {
-        *dest++ = c;
-        i++;
+    while (nread < destsize - 1 && (rc = connection_getc(this, &c))) {
+        dest[nread++] = c;
 
         if (c == '\n')
             break;
     }
 
-    // No room for terminating zero
-    if (rc && i == destsize)
+    if (rc == failure) {
+        // A network error occurred. Not much we can do about that
         return failure;
+    }
 
-    *dest = '\0';
-    return rc;
+    dest[nread] = '\0';
+    return success;
+
 }
 
 status_t connection_write_big_buffer(connection this, const void *buf,
