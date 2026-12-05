@@ -14,7 +14,7 @@ extern "C" {
 
 typedef struct http_server_tag *http_server;
 
-http_server http_server_new(int socktype) __attribute__((warn_unused_result));
+http_server http_server_new(int socktype) __attribute__((malloc, warn_unused_result));
 void http_server_free(http_server s);
 
 status_t http_server_configure(http_server s, process p, const char *filename)

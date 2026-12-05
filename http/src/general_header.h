@@ -12,7 +12,7 @@ extern "C" {
 
 typedef struct general_header_tag *general_header;
 
-general_header general_header_new(void);
+general_header general_header_new(void) __attribute__((malloc, warn_unused_result));
 /*
  * The general header fields are shared between http requests and http
  * responses. The fields are described in RFC 2616, section 4.5.

@@ -17,7 +17,7 @@ typedef struct entity_header_tag *entity_header;
 int find_entity_header(const char *name);
 status_t parse_entity_header(int idx, entity_header gh, const char *value, error e) __attribute__((nonnull, warn_unused_result));
 
-entity_header entity_header_new(void);
+entity_header entity_header_new(void) __attribute__((malloc, warn_unused_result));
 void entity_header_free(entity_header p);
 void entity_header_recycle(entity_header p);
 status_t entity_header_send_fields(entity_header eh, connection c) __attribute__((nonnull, warn_unused_result));

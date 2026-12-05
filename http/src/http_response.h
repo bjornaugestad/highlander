@@ -12,7 +12,7 @@ extern "C" {
 typedef struct http_response_tag *http_response;
 
 // HTTP Response
-http_response response_new(void) __attribute__((malloc));
+http_response response_new(void) __attribute__((malloc, warn_unused_result));
 
 void response_free(http_response response);
 static inline void response_freev(void *p) { response_free(p); }

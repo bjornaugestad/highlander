@@ -49,7 +49,7 @@ typedef struct html_template_tag* html_template;
 
 
 /* HTML Functions */
-html_buffer html_buffer_new(void);
+html_buffer html_buffer_new(void) __attribute__((malloc, warn_unused_result));
 void html_buffer_free(html_buffer b);
 void html_buffer_set_template(html_buffer b, html_template t);
 status_t html_add(html_buffer b, const char *s);
@@ -162,7 +162,7 @@ status_t html_tt(html_buffer b, const char *s);
 
 
 /* Menu functions */
-html_menu html_menu_new(void);
+html_menu html_menu_new(void) __attribute__((malloc, warn_unused_result));
 void html_menu_free(html_menu m);
 
 status_t html_menu_set_text(html_menu m, const char *s);
@@ -181,7 +181,7 @@ int html_menu_render(html_menu m, cstring buffer);
 /*
  * Create a new template.
  */
-html_template html_template_new(void);
+html_template html_template_new(void) __attribute__((malloc, warn_unused_result));
 void html_template_free(html_template t);
 
 /*
@@ -223,7 +223,7 @@ status_t html_template_send(
  */
 void html_template_repository_empty(void);
 
-html_section html_section_new(void);
+html_section html_section_new(void) __attribute__((malloc, warn_unused_result));
 int html_section_set_name(html_section s, const char *v);
 int html_section_set_code(html_section s, const char *v);
 const char* html_section_get_code(html_section s);

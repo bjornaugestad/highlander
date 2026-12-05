@@ -14,7 +14,7 @@ extern "C" {
 typedef struct cookie_tag *cookie;
 
 /* Cookies */
-cookie cookie_new(void) __attribute__((malloc));
+cookie cookie_new(void) __attribute__((malloc, warn_unused_result));
 void cookie_free(cookie c);
 static inline void cookie_freev(void *p) { cookie_free(p); }
 status_t cookie_dump(cookie c,  void *file)
