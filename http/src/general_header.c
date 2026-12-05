@@ -1025,8 +1025,8 @@ parse_date(general_header gh, const char *value, error e)
     assert(value != NULL);
 
     /* Parse date and create a time_t */
-    time_t d = parse_rfc822_date(value);
-    if (d == -1)
+    time_t d;
+    if (!parse_rfc822_date(value, &d))
         return set_http_error(e, HTTP_400_BAD_REQUEST);
 
     general_header_set_date(gh, d);

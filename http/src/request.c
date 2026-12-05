@@ -1032,7 +1032,7 @@ static status_t parse_if_modified_since(http_request req, const char *value, err
     assert(value != NULL);
 
     /* Parse date and create a time_t */
-    if ((d = parse_rfc822_date(value)) == (time_t)-1)
+    if (!parse_rfc822_date(value, &d))
         return set_http_error(e, HTTP_400_BAD_REQUEST);
 
     request_set_if_modified_since(req, d);
@@ -1099,7 +1099,7 @@ static status_t parse_if_unmodified_since(http_request req, const char *value, e
     assert(value != NULL);
 
     /* Parse date and create a time_t */
-    if ((d = parse_rfc822_date(value)) == (time_t)-1)
+    if (!parse_rfc822_date(value, &d))
         return set_http_error(e, HTTP_400_BAD_REQUEST);
 
     return request_set_if_unmodified_since(req, d);

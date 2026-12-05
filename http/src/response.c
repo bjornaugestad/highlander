@@ -1360,7 +1360,7 @@ static status_t parse_retry_after(http_response r, const char *value, error e)
     assert(r != NULL);
     assert(value != NULL);
 
-    if ((t = parse_rfc822_date(value)) != (time_t)-1)
+    if (parse_rfc822_date(value, &t))
         response_set_retry_after(r, t);
     else if ((delta = atol(value)) <= 0)
         return set_http_error(e, HTTP_400_BAD_REQUEST);

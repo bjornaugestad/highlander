@@ -144,7 +144,7 @@ static inline status_t find_time(const char *src, int *h, int *m, int *s)
 // Sun, 06 Nov 1994 08:49:37 GMT  
 // 0123456789-123456789-12345678 (to count offsets correctly)
 //
-time_t parse_rfc822_date(const char *src)
+status_t parse_rfc822_date(const char *src, time_t *dest)
 {
     int weekday, day, month, year, h, m, sec;
     assert(src != NULL);
@@ -152,26 +152,26 @@ time_t parse_rfc822_date(const char *src)
     // We are going to read 29 bytes from the pointer, so it
     // must be that many bytes long.
     if (strlen(src) != 29)
-        return -1;
+        return failure;
 
     if (!find_weekday(src, &weekday))
-        return -1;
+        return failure;
 
     if (!dayofmonth(src + 5, &day))
-        return -1;
+        return failure;
 
     if (!find_month(src + 8, &month))
-        return -1;
+        return failure;
 
     if (!find_year(src + 12, &year))
-        return -1;
+        return failure;
 
     if (!find_time(src + 17, &h, &m, &sec))
-        return -1;
+        return failure;
 
     /* Now move to the timezone, which must be GMT */
     if (memcmp(src + 26, "GMT", 3))
-        return -1;
+        return failure;
 
     /* That's it, convert it to a time_t */
     struct tm tm;
@@ -183,6 +183,7 @@ time_t parse_rfc822_date(const char *src)
     tm.tm_year = year - 1900;
     tm.tm_wday = 0;
     tm.tm_isdst = 0;
-    return timegm(&tm);
+    *dest = timegm(&tm);
+    return *dest == (time_t)-1 ? failure : success;
 }
 

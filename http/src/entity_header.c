@@ -604,7 +604,7 @@ static status_t parse_expires(entity_header eh, const char *value, error e)
     assert(eh != NULL);
     assert(value != NULL);
 
-    if ((t = parse_rfc822_date(value)) == (time_t)-1)
+    if (!parse_rfc822_date(value, &t))
         return set_http_error(e, HTTP_400_BAD_REQUEST);
 
     entity_header_set_expires(eh, t);
@@ -618,7 +618,7 @@ static status_t parse_last_modified(entity_header eh, const char *value, error e
     assert(eh != NULL);
     assert(value != NULL);
 
-    if ((t = parse_rfc822_date(value)) == (time_t)-1)
+    if (!parse_rfc822_date(value, &t))
         return set_http_error(e, HTTP_400_BAD_REQUEST);
 
     entity_header_set_last_modified(eh, t);

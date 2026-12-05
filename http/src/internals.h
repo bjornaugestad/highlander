@@ -67,7 +67,9 @@ status_t get_field_value(const char *buf, char *value, size_t cchValueMax)
     __attribute__((nonnull, warn_unused_result));
 
 
-time_t parse_rfc822_date(const char *s);
+status_t parse_rfc822_date(const char *s, time_t *dest)
+    __attribute__((nonnull, warn_unused_result));
+
 status_t send_status_code(connection conn, int status_code,
     int version) __attribute__((nonnull, warn_unused_result));
 
