@@ -74,7 +74,7 @@ void ltrim(char *s)
 {
     char *org = s;
 
-    while (isspace(*s))
+    while (isspace((unsigned char)*s))
         s++;
 
     if (org != s)
@@ -85,7 +85,7 @@ void rtrim(char *s)
 {
     size_t n = strlen(s);
 
-    while (n-- > 0 && isspace(s[n]))
+    while (n-- > 0 && isspace((unsigned char)s[n]))
         s[n] = '\0';
 }
 
@@ -129,34 +129,23 @@ void remove_trailing_newline(char *s)
 
 status_t get_extension(const char *src, char *dest, size_t destsize)
 {
-    const char *end;
-    size_t i = destsize - 1;
-    int found = 0;
-
     assert(src != NULL);
     assert(dest != NULL);
     assert(destsize > 1);
 
-    end = src + strlen(src);
-    dest[i] = '\0';
+    const char *dot = strrchr(src, '.');
+    if (dot == NULL)
+        return failure;
 
-    while (end >= src && i > 0) {
-        if (*end == '.') {
-            found = 1;
-            break;
-        }
+    // skip dot
+    dot++;
 
-        dest[i--] = *end--;
-    }
-
-    if (i == 0)
+    // copy extension to dest
+    size_t dotlen = strlen(dot);
+    if (dotlen + 1 > destsize)
         return fail(ENOSPC);
 
-    if (found)
-        memmove(dest, &dest[i + 1], destsize - i);
-    else
-        *dest = '\0';
-
+    memcpy(dest, dot, dotlen + 1); // Include '\0'
     return success;
 }
 
@@ -213,8 +202,8 @@ void fs_lower(char *s)
     assert(s != NULL);
 
     while (*s != '\0') {
-        if (isupper((int)*s))
-            *s = (char)tolower((int)*s);
+        if (isupper((unsigned char)*s))
+            *s = (char)tolower((unsigned char)*s);
 
         s++;
     }
