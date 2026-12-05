@@ -101,6 +101,10 @@ list_iterator list_remove_node(list lst, list_iterator old)
     if (lst->data == node)
         lst->data = node->prev;
 
+    /* Avoid pointing to head in cache */
+    if (lst->data == lst)
+        lst->data = NULL;
+
     /* Remove node from backward pointing list */
     if (node->next != NULL)
         node->next->prev = node->prev;
@@ -398,6 +402,14 @@ status_t list_insert_before(list_iterator li, void *data)
     return success;
 }
 
+static list find_head(list node)
+{
+    while (node->prev != NULL)
+        node = node->prev;
+
+    return node;
+}
+
 status_t list_insert_after(list_iterator li, void *data)
 {
     list new, curr;
@@ -414,6 +426,11 @@ status_t list_insert_after(list_iterator li, void *data)
     new->next = curr->next;
     if (curr->next != NULL)
         curr->next->prev = new;
+    else {
+        // Update pointer to end of list
+        list head = find_head(curr);
+        head->data = new;
+    }
 
     curr->next = new;
     return success;
