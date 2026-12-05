@@ -882,7 +882,8 @@ status_t request_get_field_value(http_request request, size_t i, char *dest, siz
     assert(*start == '=');
     start++; /* Skip '=' */
 
-    rfc1738_decode(dest, destsize, start, valuelen);
+    if (!rfc1738_decode(dest, destsize, start, valuelen))
+        return failure;
 
     /* So far so good. We have a copy. Replace the + with space */
     while (*dest != '\0') {

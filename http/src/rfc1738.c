@@ -265,8 +265,9 @@ int main(void)
     nelem = 10 * 1000;
     start = clock();
     for (i = 0; i < nelem; i++) {
-        rfc1738_encode(speedy2, sizeof speedy2, speedy1, strlen(speedy1));
-        rfc1738_decode(speedy1, sizeof speedy1, speedy2, strlen(speedy2));
+        if (!rfc1738_encode(speedy2, sizeof speedy2, speedy1, strlen(speedy1))
+        || !rfc1738_decode(speedy1, sizeof speedy1, speedy2, strlen(speedy2)))
+            die("internal error");
     }
 
     stop = clock();
