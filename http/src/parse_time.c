@@ -11,91 +11,166 @@
 
 #include "internals.h"
 
-/*
- * Creates a time_t based on the input.
- * The input must be in the format described in rfc822, plus
- * the changes from rfc1123 (just the 4-digit year requirement).
- * Returns -1 on error.
- */
-time_t parse_rfc822_date(const char *s)
+static inline status_t twodigits(const char *s, int *res)
+{
+    assert(s != NULL);
+
+    if (!isdigit((unsigned char)*s) || !isdigit((unsigned char)*(s + 1)))
+        return failure;
+
+    *res = (*s - '0') * 10 + *(s + 1) - '0';
+    return success;
+}
+
+static inline status_t hour(const char *s, int *res)
+{
+    assert(s != NULL);
+    if (!twodigits(s, res))
+        return failure;
+
+    if (*res < 0 || *res > 23)
+        return failure;
+
+    return success;
+}
+
+static inline status_t minute(const char *s, int *res)
+{
+    assert(s != NULL);
+    if (!twodigits(s, res))
+        return failure;
+
+    if (*res < 0 || *res > 60)
+        return failure;
+
+    return success;
+}
+
+static inline status_t second(const char *s, int *res)
+{
+    assert(s != NULL);
+    if (!twodigits(s, res))
+        return failure;
+
+    if (*res < 0 || *res > 60)
+        return failure;
+
+    return success;
+}
+
+static inline status_t dayofmonth(const char *s, int *res)
+{
+    assert(s != NULL);
+    if (!twodigits(s, res))
+        return failure;
+
+    if (*res < 0 || *res > 31)
+        return failure;
+
+    return success;
+}
+
+// Return -1 on not found, 0..6 on valid day
+static inline status_t find_weekday(const char *src, int *res)
 {
     static const char *wkday[] = {
         "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
     };
 
+    /* Get index for the day */
+    int size = sizeof wkday / sizeof *wkday;
+    for (int i = 0; i < size; i++) {
+        if (!memcmp(src, wkday[i], 3)) {
+            *res = i;
+            return success;
+        }
+    }
+
+    return failure;
+}
+
+static inline status_t find_month(const char *src, int *res)
+{
     static const char *month[] = {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
     };
 
-    int i, size;
-
-    assert(s != NULL);
-
-    /* We are going to read 29 bytes from the pointer, so it must be that many bytes long.	*/
-    if (strlen(s) != 29)
-        return -1;
-
-    /* Get index for the day */
-    size = sizeof wkday / sizeof *wkday;
-    for (i = 0; i < size; i++) {
-        if (!memcmp(s, wkday[i], 3))
-            break;
-    }
-
-    /* Not found */
-    if (i == size)
-        return -1;
-
-    /* Now move to next field which is date as in: 02 SP Jun SP 1982 */
-    s += 5;
-    assert(isdigit((unsigned char)*s) && isdigit((unsigned char)*(s+1)));
-    int day_of_month = ((*s - '0') * 10) + (*(s + 1) - '0');
-
-    /* find month */
-    s+= 3;
-    assert(isalpha((unsigned char)*s) && isupper((unsigned char)*s));
-
-    int imonth = 0;
-    size = sizeof month / sizeof *month;
-    for (i = 0; i < size; i++) {
-        if (!memcmp(s, month[i], 3)) {
-            imonth = i;
-            break;
+    int size = sizeof month / sizeof *month;
+    for (int i = 0; i < size; i++) {
+        if (!memcmp(src, month[i], 3)) {
+            *res = i;
+            return success;
         }
     }
 
     /* Not found */
-    if (i == size)
-        return -1;
+    return failure;
+}
 
+static inline status_t find_year(const char *src, int *year)
+{
+    *year = 0;
 
-    /* Move to year */
-    int year = 0;
-    s += 4;
-    year = 0;
-    for (i = 0; i < 4; i++) {
-        assert(isdigit((unsigned char)s[i]));
-        year = (year * 10) + (s[i] - '0');
+    for (int i = 0; i < 4; i++) {
+        if (!isdigit((unsigned char)src[i]))
+            return failure;
+        *year = (*year * 10) + (src[i] - '0');
     }
 
-    /* Move to time and read it. Format is hh:mm:ss */
-    s += 5;
-    assert(isdigit(*s) && isdigit(*(s+1)));
-    int h = ((*s - '0') * 10) + (*(s + 1) - '0');
+    // If year has bs value, it's an error
+    // TODO (in 2037): update limit :)
+    if (*year < 1994 || *year > 2037)
+        return failure;
 
-    assert(':' == *(s + 2));
-    int m = ((*(s + 3) - '0') * 10) + (*(s + 4) - '0');
+    return success;
+}
 
-    assert(':' == *(s + 5));
-    int sec = ((*(s + 6) - '0') * 10) + (*(s + 7) - '0');
+static inline status_t find_time(const char *src, int *h, int *m, int *s)
+{
+    if (!hour(src, h) || !minute(src + 3, m) || !second(src + 6, s))
+        return failure;
 
-    assert(h < 24);
-    assert(m < 60);
-    assert(sec < 60);
+    if (src[2] != ':' || src[5] != ':')
+        return failure;
+
+    return success;
+}
+
+
+// Creates a time_t based on the input.
+// The input must be in the format described in rfc822, plus
+// the changes from rfc1123 (just the 4-digit year requirement).
+// Returns -1 on error.
+// Sun, 06 Nov 1994 08:49:37 GMT  
+// 0123456789-123456789-12345678 (to count offsets correctly)
+//
+time_t parse_rfc822_date(const char *src)
+{
+    int weekday, day, month, year, h, m, sec;
+    assert(src != NULL);
+
+    // We are going to read 29 bytes from the pointer, so it
+    // must be that many bytes long.
+    if (strlen(src) != 29)
+        return -1;
+
+    if (!find_weekday(src, &weekday))
+        return -1;
+
+    if (!dayofmonth(src + 5, &day))
+        return -1;
+
+    if (!find_month(src + 8, &month))
+        return -1;
+
+    if (!find_year(src + 12, &year))
+        return -1;
+
+    if (!find_time(src + 17, &h, &m, &sec))
+        return -1;
 
     /* Now move to the timezone, which must be GMT */
-    s += 9; /* 8 for the time and 1 for the separating space */
-    if (memcmp(s, "GMT", 3))
+    if (memcmp(src + 26, "GMT", 3))
         return -1;
 
     /* That's it, convert it to a time_t */
@@ -103,10 +178,11 @@ time_t parse_rfc822_date(const char *s)
     tm.tm_sec = sec;
     tm.tm_min = m;
     tm.tm_hour = h;
-    tm.tm_mday = day_of_month;
-    tm.tm_mon = imonth;
+    tm.tm_mday = day;
+    tm.tm_mon = month;
     tm.tm_year = year - 1900;
     tm.tm_wday = 0;
     tm.tm_isdst = 0;
     return timegm(&tm);
 }
+
