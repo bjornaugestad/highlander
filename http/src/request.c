@@ -181,6 +181,7 @@ void request_free(http_request p)
     cstring_free(p->if_match);
     cstring_free(p->if_none_match);
     cstring_free(p->if_range);
+    cstring_free(p->proxy_authorization);
 #endif
 
     free(p);

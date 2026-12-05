@@ -811,10 +811,11 @@ static inline status_t send_cachecontrol(general_header gh, connection conn)
         if (!http_send_int(conn, "s-maxage=", gh->s_maxage))
             return 0;
 
-        if (nfields && !http_send_string(conn, ", "))
+        if (--nfields && !http_send_string(conn, ", "))
             return 0;
+        else if (!nfields && !http_send_string(conn, "\r\n"))
+            return failure;
 
-        nfields--;
     }
 
     if (general_header_flag_is_set(gh, GENERAL_HEADER_CACHE_EXTENSION_SET)) {

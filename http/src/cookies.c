@@ -429,6 +429,10 @@ static status_t parse_new_cookie(http_request req, const char *value, error e)
 /*
  * The old cookie format is (hopefully) name=value
  * where value may be quoted.
+ * NOTE/BUG: 20261205 boa: Codex mener at det gamle formatet er a=b;c=d;...
+ * og at denne koden derfor vil assigne "b;c=d;..." til cookie med navn a.
+ * Fix er å splitte på ;, men jeg er fremdeles ikke helt sikker på om Codex har rett.
+ *
  */
 static status_t parse_old_cookie(http_request req, const char *input, error e)
 {

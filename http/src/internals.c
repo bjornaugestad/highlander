@@ -10,6 +10,7 @@
 #include <connection.h>
 
 #include <internals.h>
+#include <meta_misc.h>
 
 status_t get_field_name(const char *src, char *dest, size_t destsize)
 {
@@ -24,6 +25,9 @@ status_t get_field_name(const char *src, char *dest, size_t destsize)
     size_t span = (size_t)(s - src);
     if (span >= destsize) // we need room for '\0'
         return failure;
+
+    if (span == 0)
+        return failure; // Empty name
 
     memcpy(dest, src, span);
     dest[span] = '\0';
@@ -54,6 +58,7 @@ status_t get_field_value(const char *src, char *dest, size_t destsize)
         return failure;
 
     memcpy(dest, s, len + 1);
+    rtrim(dest);
     return success;
 }
 
