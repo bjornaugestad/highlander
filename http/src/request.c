@@ -625,7 +625,7 @@ http_request request_new(void)
     p->entity_buf = NULL;
 
 #ifndef CHOPPED
-    cstring arr[18];
+    cstring arr[19];
     if (!cstring_multinew(arr, sizeof arr / sizeof *arr))
         goto err;
 
@@ -647,16 +647,17 @@ http_request request_new(void)
     p->if_match = arr[15];
     p->if_none_match = arr[16];
     p->if_range = arr[17];
+    p->proxy_authorization = arr[18];
 #else
     p->uri = cstring_new();
     p->host = cstring_new();
+    if (p->uri == NULL || p->host == NULL)
+        goto err;
 #endif
 
     return p;
 
 err:
-    general_header_free(p->general_header);
-    entity_header_free(p->entity_header);
     request_free(p);
     return NULL;
 }
@@ -761,10 +762,8 @@ size_t request_get_field_count(http_request request)
 /* Return a pointer to the start of field n, where & is field separator */
 static const char* get_field_start(const char *content, size_t cb, size_t idx)
 {
-    const char *start, *stop;
-
-    start = content;
-    stop = content + cb;
+    const char *start = content;
+    const char *stop = content + cb;
 
     while (idx > 0 && start < stop) {
         if (*start == '&')
@@ -778,23 +777,20 @@ static const char* get_field_start(const char *content, size_t cb, size_t idx)
 
 size_t request_get_field_namelen(http_request request, size_t idx)
 {
-    const char *start, *end;
-    size_t cb, fields;
-
     assert(request != NULL);
     assert(entity_header_content_length_isset(request->entity_header));
     assert(request->entity_buf != NULL);
 
-    fields = request_get_field_count(request);
+    const size_t fields = request_get_field_count(request);
     assert(idx < fields);
 
     /* Do not allow overflow */
     if (idx >= fields)
         return 0;
 
-    cb = request_get_content_length(request);
-    start = get_field_start(request->entity_buf, cb, idx);
-    end = request->entity_buf + cb;
+    size_t cb = request_get_content_length(request);
+    const char *start = get_field_start(request->entity_buf, cb, idx);
+    const char *end = request->entity_buf + cb;
 
     cb = 0;
     while (start < end && *start != '=') {
@@ -810,15 +806,12 @@ size_t request_get_field_namelen(http_request request, size_t idx)
 
 size_t request_get_field_valuelen(http_request request, size_t idx)
 {
-    const char *start, *stop;
-    size_t cb, bufsiz;
-
     assert(request != NULL);
     assert(entity_header_content_length_isset(request->entity_header));
 
-    bufsiz = request_get_content_length(request);
-    start = get_field_start(request->entity_buf, bufsiz, idx);
-    cb = request_get_field_namelen(request, idx);
+    size_t bufsiz = request_get_content_length(request);
+    const char *start = get_field_start(request->entity_buf, bufsiz, idx);
+    size_t cb = request_get_field_namelen(request, idx);
     if (cb == 0)
         return 0;
 
@@ -829,7 +822,7 @@ size_t request_get_field_valuelen(http_request request, size_t idx)
     start++;
     cb = 0;
 
-    stop = request->entity_buf + bufsiz;
+    const char *stop = request->entity_buf + bufsiz;
     while (start < stop && *start != '&') {
         cb++;
         start++;
@@ -861,6 +854,10 @@ status_t request_get_field_name(http_request request, size_t i, char *dest, size
     return success;
 }
 
+/* TODO: Check Content-Type before parsing the body as form fields.
+ * Require application/x-www-form-urlencoded, allowing media type parameters.
+ * Decode raw '+' as space and preserve '+' decoded from "%2B".
+ */
 status_t request_get_field_value(http_request request, size_t i, char *dest, size_t destsize)
 {
     const char *start;
