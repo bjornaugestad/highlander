@@ -137,6 +137,10 @@ status_t get_extension(const char *src, char *dest, size_t destsize)
     if (dot == NULL)
         return failure;
 
+    // Is there a slash in the extension? Happens if src is e.g. /foo.bar/baz
+    if (strchr(dot + 1, '/'))
+        return failure;
+
     // skip dot
     dot++;
 
