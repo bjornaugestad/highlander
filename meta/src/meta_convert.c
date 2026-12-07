@@ -136,7 +136,7 @@ status_t tosize_t(const char *src, size_t *dest)
     old_errno = errno;
     errno = 0;
 
-    if (!isdigit((unsigned)*src))
+    if (!isdigit((unsigned char)*src))
         return fail(EINVAL);
 
     res = strtoull(src, &endp, 10);
@@ -287,7 +287,6 @@ struct sizetest {
 } sizetests[] = {
     { "-9999999999", failure, 0 },
     { "9999999999", success, 9999999999 },
-    { "0", failure, SIZE_MAX },
     { "0", success, 0 },
     { "1", success, 1 },
     { "", failure, 0 },

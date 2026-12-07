@@ -343,8 +343,10 @@ err:
         if (!socket_socket(this, ai))
             continue;
 
-        if (connect(this->fd, ai->ai_addr, ai->ai_addrlen) != 0)
-            socket_close(this);
+        if (connect(this->fd, ai->ai_addr, ai->ai_addrlen) == 0)
+            break;
+
+        socket_close(this);
     }
 
     freeaddrinfo(res);

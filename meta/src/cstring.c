@@ -429,7 +429,7 @@ size_t cstring_split(cstring** dest, const char *src, const char *delim)
     }
 
     /* allocate space */
-    if ((*dest = malloc(sizeof *dest * nelem)) == NULL)
+    if ((*dest = malloc(sizeof **dest * nelem)) == NULL)
         return 0;
 
     if (cstring_multinew(*dest, nelem) == 0) {
