@@ -213,38 +213,37 @@ void fs_lower(char *s)
     }
 }
 
-void get_basename(const char *name, const char *suffix, char *dest, size_t destsize)
+status_t get_basename(const char *name, const char *suffix, char *dest, size_t destsize)
 {
-    char *s;
-    size_t i;
+    const char *s;
 
     assert(name != NULL);
     assert(dest != NULL);
     assert(destsize > 1);
 
-    /* Locate the rightmost / to remove the directory part */
     if ((s = strrchr(name, '/')) != NULL)
-        s++;    /* Skip the slash */
+        s++;
     else
-        s = (char*)name; /* The cast is OK. :-) */
+        s = name;
 
-    /* Now copy the filename part. */
-    strncpy(dest, s, destsize);
-    dest[destsize - 1] = '\0';
+    size_t len = strlen(s);
 
-    /* Locate the suffix, if any */
-    if (suffix == NULL || (s = strstr(dest, suffix)) == NULL)
-        return;
+    if (suffix != NULL) {
+        size_t slen = strlen(suffix);
 
-    /* Be sure that the suffix actually is a suffix.
-     * We do not want to remove .tar.gz from foo.tar.gz
-     * if the suffix is .tar, so the suffix must be
-     * at the end of the string.
-     */
-    i = strlen(suffix);
-    if (s[i] == '\0')
-        *s = '\0';
+        if (slen < len && strcmp(s + len - slen, suffix) == 0)
+            len -= slen;
+    }
+
+    if (len >= destsize)
+        return fail(ENOSPC);
+
+    memcpy(dest, s, len);
+    dest[len] = '\0';
+
+    return success;
 }
+
 
 #ifdef CHECK_MISCFUNC
 
@@ -327,12 +326,34 @@ static void check_rtrim(void)
     }
 }
 
+static void check_get_basename(void)
+{
+    char buf[1024];
+    size_t i, n;
+    static const struct {
+        const char *in, *suffix, *out;
+    } tests[] = {
+        { "", ".c", "" },
+        { "foo", ".c", "foo" },
+        { "foo.c", ".c", "foo" },
+        { "foo.cc", ".c", "foo.cc" },
+    };
+
+    n = sizeof tests / sizeof *tests;
+    for (i = 0; i < n; i++) {
+        get_basename(tests[i].in, tests[i].suffix, buf, sizeof buf);
+        if (strcmp(buf, tests[i].out))
+            printf("Expected %s, got %s\n", tests[i].out, buf);
+    }
+}
+
 
 int main(void)
 {
     check_trim();
     check_ltrim();
     check_rtrim();
+    check_get_basename();
     return 0;
 }
 #endif

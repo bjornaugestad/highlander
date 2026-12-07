@@ -83,6 +83,12 @@ static int get_name_and_value(char *line, char *name, char *value)
     if (quoted) {
         while (*s != '\0' && *s != '"')
             *value++ = *s++;
+
+        if (*s != '"') {
+            fprintf(stderr, "warning: partially quoted string for name %s\n", name);
+            return -1;
+        }
+            
     }
     else {
         while (*s != '\0' && !isspace((unsigned char)*s))
@@ -127,9 +133,6 @@ static status_t add(configfile cf, const char *name, const char *value)
 
 configfile configfile_read(const char *path)
 {
-    char line[2048];
-    char name[2048];
-    char value[2048];
 
     FILE *f = NULL;
     configfile p = NULL;
@@ -141,7 +144,12 @@ configfile configfile_read(const char *path)
         goto err;
 
     p->used = 0;
-    while (fgets(line, (int)sizeof line, f)) {
+    ssize_t nread;
+    size_t n;
+    char *line = NULL;
+    while ((nread = getline(&line, &n, f)) > 0) {
+        char name[2048];
+        char value[2048];
         int i = get_name_and_value(line, name, value);
         if (i == -1)
             goto err;
@@ -149,6 +157,8 @@ configfile configfile_read(const char *path)
         if (i == 1 && !add(p, name, value))
             goto err;
     }
+
+    free(line);
 
     // Do this to return NULL instead of a partial result
     if (ferror(f))
@@ -215,6 +225,7 @@ status_t configfile_get_string(configfile cf, const char *name, char *value, siz
 status_t configfile_get_long(configfile cf, const char *name, long *value)
 {
     char sz[20];
+    char *endptr;
 
     assert(cf != NULL);
     assert(name != NULL);
@@ -224,11 +235,19 @@ status_t configfile_get_long(configfile cf, const char *name, long *value)
         return failure;
 
     errno = 0;
-    *value = strtol(sz, NULL, 10);
+    *value = strtol(sz, &endptr, 10);
     if (*value == LONG_MIN || *value == LONG_MAX)
         return failure;
 
     if (*value == 0 && errno == EINVAL)
+        return failure;
+
+    // empty string
+    if (*value == 0 && sz == endptr)
+        return failure;
+
+    // Invalid chars in sz
+    if (*endptr != '\0')
         return failure;
 
     return success;
@@ -236,8 +255,9 @@ status_t configfile_get_long(configfile cf, const char *name, long *value)
 
 status_t configfile_get_ulong(configfile cf, const char *name, unsigned long *value)
 {
-    char sz[20];
-    long val;
+    char sz[50];
+    unsigned long val;
+    char *endptr;
 
     assert(cf != NULL);
     assert(name != NULL);
@@ -247,14 +267,21 @@ status_t configfile_get_ulong(configfile cf, const char *name, unsigned long *va
         return failure;
 
     errno = 0;
-    val = strtol(sz, NULL, 10);
-    if (val == LONG_MIN || val == LONG_MAX)
+    val = strtoul(sz, &endptr, 10);
+    if (val == ERANGE || val == EINVAL)
         return failure;
 
     if (val == 0 && errno == EINVAL)
         return failure;
 
-    *value = (unsigned long)val;
+    // empty string
+    if (val == 0 && sz == endptr)
+        return failure;
+
+    if (*endptr != '\0')
+        return failure;
+
+    *value = val;
     return success;
 }
 
