@@ -77,11 +77,16 @@ status_t pool_add(pool this, void *resource)
 {
     assert(this != NULL);
     assert(resource != NULL);
-    assert(this->nelem < this->size);
 
     int error = pthread_mutex_lock(&this->mutex);
     if (error)
         return fail(error);
+
+    assert(this->nelem < this->size && "Dude, the pool's too small");
+    if (this->nelem >= this->size) {
+        pthread_mutex_unlock(&this->mutex);
+        return fail(ENOSPC);
+    }
 
     this->pdata[this->nelem++] = resource;
     error = pthread_mutex_unlock(&this->mutex);

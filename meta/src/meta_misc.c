@@ -219,15 +219,18 @@ status_t get_basename(const char *name, const char *suffix, char *dest, size_t d
 
     assert(name != NULL);
     assert(dest != NULL);
-    assert(destsize > 1);
+    assert(destsize > 0);
 
+    // Find and skip last slash, if any
     if ((s = strrchr(name, '/')) != NULL)
         s++;
     else
         s = name;
 
+    // Now we have the full filename
     size_t len = strlen(s);
 
+    // Figure out where to insert the '\0' to remove the suffix
     if (suffix != NULL) {
         size_t slen = strlen(suffix);
 
@@ -235,6 +238,7 @@ status_t get_basename(const char *name, const char *suffix, char *dest, size_t d
             len -= slen;
     }
 
+    // Be sure we have room
     if (len >= destsize)
         return fail(ENOSPC);
 
