@@ -4,6 +4,7 @@
 #include <regex.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #include <meta_common.h>
 #include <meta_regex.h>
@@ -17,6 +18,9 @@ struct regex_tag {
 
     // We must compile before we search.
     int compiled_ok;
+
+    int nmatch;
+    int too_many_groups;
 };
 
 regex regex_new(void)
@@ -42,6 +46,7 @@ void regex_free(regex p)
 
 status_t regex_comp(regex p, const char *expr)
 {
+    size_t maxmatches = sizeof p->matches / sizeof *p->matches;
     int cflags = REG_EXTENDED;
 
     assert(p != NULL);
@@ -51,73 +56,84 @@ status_t regex_comp(regex p, const char *expr)
         regfree(&p->re);
 
     p->compiled_ok = 0;
+    p->nmatch = 0;
+    p->too_many_groups = 0;
+
     p->result = regcomp(&p->re, expr, cflags);
-    if (p->result == 0) {
-        p->compiled_ok = 1;
-        return success;
+    if (p->result != 0)
+        return failure;
+
+    if (p->re.re_nsub >= maxmatches) {
+        regfree(&p->re);
+        p->too_many_groups = 1;
+        return fail(E2BIG);
     }
 
-    return failure;
+    p->compiled_ok = 1;
+    return success;
 }
 
 int regex_exec(regex p, const char *haystack)
 {
-    int result, eflags = 0;
-    size_t i, maxmatches = sizeof p->matches / sizeof *p->matches;
+    int eflags = 0;
+    size_t maxmatches = sizeof p->matches / sizeof *p->matches;
 
     assert(p != NULL);
     assert(haystack != NULL);
     assert(p->compiled_ok);
 
+    p->nmatch = 0;
     p->result = regexec(&p->re, haystack, maxmatches, p->matches, eflags);
     if (p->result != 0)
         return p->result == REG_NOMATCH ? 0 : -1;
 
-    // Count matches
-    result = 0;
-    for (i = 0; i < maxmatches; i++) {
-        if (p->matches[i].rm_so == -1)
-            break;
-        result++;
-    }
-
-    return result;
+    p->nmatch = (int)(p->re.re_nsub + 1);
+    return p->nmatch;
 }
 
 size_t regex_error(regex p, char *buf, size_t bufsize)
 {
     assert(p != NULL);
+    if (p->too_many_groups) {
+        const char msg[] = "Too many subexpressions";
+
+        if (bufsize > 0)
+            snprintf(buf, bufsize, "%s", msg);
+
+        return sizeof msg;
+    }
 
     return regerror(p->result, &p->re, buf, bufsize);
 }
 
-void regex_get_match_index(regex p, int index, size_t *pso, size_t *peo)
+status_t regex_get_match_index(regex p, int index, size_t *pso, size_t *peo)
 {
     assert(p != NULL);
-    assert(index >= 0);
     assert(pso != NULL);
     assert(peo != NULL);
-
     assert(p->compiled_ok);
-    assert((size_t)index < sizeof p->matches / sizeof *p->matches);
-    assert(p->matches[index].rm_so != -1);
-    assert(p->matches[index].rm_eo != -1);
+    assert(index >= 0 && index < p->nmatch);
+
+    if (p->matches[index].rm_so == -1)
+        return fail(ENOENT);
 
     *pso = (size_t)p->matches[index].rm_so;
     *peo = (size_t)p->matches[index].rm_eo;
+    return success;
 }
 
 status_t regex_get_match(regex p, int index, const char *src, char *dest, size_t destsize)
 {
-    size_t so, eo;
-
     assert(p != NULL);
     assert(index >= 0);
     assert(src != NULL);
     assert(dest != NULL);
     assert(destsize > 0);
 
-    regex_get_match_index(p, index, &so, &eo);
+    size_t so, eo;
+    if (!regex_get_match_index(p, index, &so, &eo))
+        return failure;
+
     if (eo - so + 1 > destsize)
         return fail(ENOSPC);
 
@@ -203,10 +219,10 @@ int main(void)
             status_t result;
 
             memset(buf, 0, sizeof buf);
-            regex_get_match_index(p, j, &so, &eo);
-            if (so == (size_t)-1 || eo == (size_t)-1) {
+            if (!regex_get_match_index(p, j, &so, &eo)) {
                 fprintf(stderr, "Failed to retrieve result for test %zu, elem %d\n", i, j);
                 retcode = 77;
+                continue;
             }
 
             memcpy(buf, &tests[i].haystack[so], eo - so);

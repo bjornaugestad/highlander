@@ -17,29 +17,23 @@ status_t regex_comp(regex p, const char *expr)
     __attribute__((nonnull))
     __attribute__((warn_unused_result));
 
-// Return number of matches, or -1 if an error occurred.
-// Note that, depending on the expression, the returned number
-// may need some interpretation. For example, "(foo)(bar)"
-// and "foobar" will both match "xxfoobarxx", but the first
-// expression will return 3, whereas the second will return 1.
-// The reason for this is that each () is a submatch in
-// extended POSIX regexp. The first has two, so regexec()
-// returns 3 values, the whole and the two subexpressions.
+// Return the number of addressable match indices, including the
+// full match at index 0, or 0 if no match was found, or -1 on error.
+// Individual subexpressions may be unmatched.
+// Valid indices are in the range [0, return value).
+// A new compilation or execution invalidates previous matches.
 int regex_exec(regex p, const char *haystack)
     __attribute__((nonnull))
     __attribute__((warn_unused_result));
 
-// Get start and stop for expr and subexpr. The silly pointer names are to
-// mimic the original struct member names in regmatch_t, which
-// are rm_so and rm_eo. They're short for regmatch_startoffset and
-// regmatch_endoffset. BIG NOTE: end offset is exclusive and is to
-// the char *after* the match.
-//
-// Function will barf, loudly, on invalid index values. Should be
-// in the range 0 <= regex_exec()'s return value. index 0 is for
-// the full match and 1..n are for the submatches, if any.
-void regex_get_match_index(regex p, int index, size_t *pso, size_t *peo)
-    __attribute__((nonnull));
+// Get start and end offsets of a match. The end offset is exclusive.
+// Index 0 is the full match; indices 1..n are subexpressions.
+// An unmatched subexpression returns failure with errno set to ENOENT.
+// An invalid index is a programming error.
+// Output arguments are unchanged on failure.
+status_t regex_get_match_index(regex p, int index, size_t *pso, size_t *peo)
+    __attribute__((nonnull))
+    __attribute__((warn_unused_result));
 
 status_t regex_get_match(regex p, int index, const char *src, char *dest, size_t destsize)
     __attribute__((warn_unused_result, nonnull));

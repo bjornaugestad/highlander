@@ -5,6 +5,8 @@
 #define META_COMMON_H
 
 #include <stdarg.h> /* for va_list */
+#include <assert.h>
+#include <errno.h>
 
 // boa@20251028: seccomp.h includes audit.h which has a field
 // named failure. If someone includes meta_common.h before
@@ -103,7 +105,13 @@ typedef struct metastatus *status_t;
 // return failure. We could of course add an if-test and return either
 // success or failure, but that'd add cycles and be semantically silly.
 // 20160213 boa
-status_t fail(int cause)__attribute__((warn_unused_result));
+__attribute__((warn_unused_result)) static inline status_t fail(int cause)
+{
+    assert(cause != 0);
+
+    errno = cause;
+    return failure;
+}
 
 
 #ifdef __cplusplus

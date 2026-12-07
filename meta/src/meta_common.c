@@ -107,10 +107,3 @@ void debugimpl(const char *fmt, ...)
     }
 }
 
-status_t fail(int cause)
-{
-    assert(cause != 0);
-
-    errno = cause;
-    return failure;
-}
