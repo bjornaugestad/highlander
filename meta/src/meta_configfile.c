@@ -38,7 +38,7 @@ struct configfile_tag {
  * Returns 0 if no name/value was found, 1 if it was and -1 if syntax
  * error. Note that we write to line.
  */
-static int get_name_and_value(char *line, char *name, char *value)
+static int get_name_and_value(char *line, char *name, size_t namelen, char *value, size_t valuelen)
 {
     char *s, *org_name = name;
     int quoted = 0;
@@ -58,8 +58,12 @@ static int get_name_and_value(char *line, char *name, char *value)
 
     /* Now s points to the first char in name.
      * Copy to the param name */
-     while (*s != '\0' && !isspace((unsigned char)*s))
+    size_t i = 0;
+     while (i < namelen - 1 && *s != '\0' && !isspace((unsigned char)*s))
          *name++ = *s++;
+
+    if (i == namelen - 1)
+        return 0;
 
     /* See if we found a space or not.
      * The space(or tab) is required */
@@ -80,19 +84,26 @@ static int get_name_and_value(char *line, char *name, char *value)
     }
 
     /* Now copy value */
+    i = 0;
     if (quoted) {
-        while (*s != '\0' && *s != '"')
+        while (i < valuelen - 1 && *s != '\0' && *s != '"')
             *value++ = *s++;
 
         if (*s != '"') {
-            fprintf(stderr, "warning: partially quoted string for name %s\n", name);
+            fprintf(stderr, "warning: partially quoted string for name %s\n", org_name);
             return -1;
         }
+
+        if (i == valuelen - 1)
+            return 0;
             
     }
     else {
-        while (*s != '\0' && !isspace((unsigned char)*s))
+        while (i < valuelen - 1 && *s != '\0' && !isspace((unsigned char)*s))
             *value++ = *s++;
+
+        if (i == valuelen - 1)
+            return 0;
     }
 
     /* Terminate value and perform sanity check */
@@ -136,6 +147,7 @@ configfile configfile_read(const char *path)
 
     FILE *f = NULL;
     configfile p = NULL;
+    char *line = NULL;
 
     if ((f = fopen(path, "r")) == NULL)
         return NULL;
@@ -146,11 +158,10 @@ configfile configfile_read(const char *path)
     p->used = 0;
     ssize_t nread;
     size_t n;
-    char *line = NULL;
     while ((nread = getline(&line, &n, f)) > 0) {
         char name[2048];
         char value[2048];
-        int i = get_name_and_value(line, name, value);
+        int i = get_name_and_value(line, name, sizeof name, value, sizeof value);
         if (i == -1)
             goto err;
 
@@ -158,7 +169,6 @@ configfile configfile_read(const char *path)
             goto err;
     }
 
-    free(line);
 
     // Do this to return NULL instead of a partial result
     if (ferror(f))
@@ -168,6 +178,7 @@ configfile configfile_read(const char *path)
     return p;
 
 err:
+    free(line);
     if (f)
         fclose(f);
 
@@ -224,7 +235,7 @@ status_t configfile_get_string(configfile cf, const char *name, char *value, siz
 
 status_t configfile_get_long(configfile cf, const char *name, long *value)
 {
-    char sz[20];
+    char sz[40];
     char *endptr;
 
     assert(cf != NULL);
@@ -236,7 +247,7 @@ status_t configfile_get_long(configfile cf, const char *name, long *value)
 
     errno = 0;
     *value = strtol(sz, &endptr, 10);
-    if (*value == LONG_MIN || *value == LONG_MAX)
+    if ((*value == LONG_MIN || *value == LONG_MAX) && errno == ERANGE)
         return failure;
 
     if (*value == 0 && errno == EINVAL)
@@ -268,7 +279,7 @@ status_t configfile_get_ulong(configfile cf, const char *name, unsigned long *va
 
     errno = 0;
     val = strtoul(sz, &endptr, 10);
-    if (val == ERANGE || val == EINVAL)
+    if (val == ULONG_MAX && errno == ERANGE) 
         return failure;
 
     if (val == 0 && errno == EINVAL)
