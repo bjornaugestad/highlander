@@ -60,9 +60,9 @@ static int get_name_and_value(char *line, char *name, size_t namelen, char *valu
      * Copy to the param name */
     size_t i = 0;
      while (i < namelen - 1 && *s != '\0' && !isspace((unsigned char)*s))
-         *name++ = *s++;
+         name[i++] = *s++;
 
-    if (i == namelen - 1)
+    if (i == namelen)
         return 0;
 
     /* See if we found a space or not.
@@ -70,10 +70,10 @@ static int get_name_and_value(char *line, char *name, size_t namelen, char *valu
     if (*s == '\0')
         return -1;
 
-    /* Terminate name and look for next non-ws
-     * which is the start of the value
-     */
-    *name = '\0';
+    // Terminate name 
+    name[i] = '\0';
+
+    // look for next non-ws which is the start of the value
     while (*s != '\0' && isspace((unsigned char)*s))
         s++;
 
@@ -87,27 +87,31 @@ static int get_name_and_value(char *line, char *name, size_t namelen, char *valu
     i = 0;
     if (quoted) {
         while (i < valuelen - 1 && *s != '\0' && *s != '"')
-            *value++ = *s++;
+            value[i++] = *s++;
+
+        if (i == valuelen)
+            return 0;
+
 
         if (*s != '"') {
             fprintf(stderr, "warning: partially quoted string for name %s\n", org_name);
             return -1;
         }
 
-        if (i == valuelen - 1)
+        if (i == valuelen)
             return 0;
-            
+        value[i] = '\0';
     }
     else {
         while (i < valuelen - 1 && *s != '\0' && !isspace((unsigned char)*s))
-            *value++ = *s++;
+            value[i++] = *s++;
 
-        if (i == valuelen - 1)
+        if (i == valuelen)
             return 0;
     }
 
     /* Terminate value and perform sanity check */
-    *value = '\0';
+    value[i] = '\0';
     if (strlen(org_name) == 0)
         return -1;
 
@@ -147,7 +151,6 @@ configfile configfile_read(const char *path)
 
     FILE *f = NULL;
     configfile p = NULL;
-    char *line = NULL;
 
     if ((f = fopen(path, "r")) == NULL)
         return NULL;
@@ -156,9 +159,8 @@ configfile configfile_read(const char *path)
         goto err;
 
     p->used = 0;
-    ssize_t nread;
-    size_t n;
-    while ((nread = getline(&line, &n, f)) > 0) {
+    char line[2048 *2];
+    while (fgets(line, sizeof line, f)) {
         char name[2048];
         char value[2048];
         int i = get_name_and_value(line, name, sizeof name, value, sizeof value);
@@ -169,16 +171,10 @@ configfile configfile_read(const char *path)
             goto err;
     }
 
-
-    // Do this to return NULL instead of a partial result
-    if (ferror(f))
-        goto err;
-
     fclose(f);
     return p;
 
 err:
-    free(line);
     if (f)
         fclose(f);
 
