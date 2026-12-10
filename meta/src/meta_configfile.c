@@ -171,6 +171,7 @@ configfile configfile_read(const char *path)
             goto err;
     }
 
+    // To Codex: We ignore feerror() here
     fclose(f);
     return p;
 

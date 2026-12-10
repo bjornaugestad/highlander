@@ -86,7 +86,7 @@ status_t cstring_vprintf(cstring dest, const char *fmt, va_list ap)
     // We append the new data, therefore the &. This 'cannot' fail
     // as we've computed the bytes needed above and reallocated.
     isize = vsnprintf(&dest->data[dest->len], size, fmt, ap);
-    if (isize < 0 || (size_t)isize > size) {
+    if (isize < 0 || (size_t)isize >= size) {
         dest->data[dest->len] = '\0'; // restore old string
         return failure;
     }

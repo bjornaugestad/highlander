@@ -90,11 +90,8 @@ void rtrim(char *s)
 }
 
 
-status_t copy_word(
-    const char *src,
-    char dest[],
-    int separator,
-    size_t destsize)
+status_t copy_word(const char *src, char dest[],
+    int separator, size_t destsize)
 {
     size_t i = 0;
 
@@ -260,12 +257,9 @@ static void check_trim(void)
         const char *in, *out;
     } tests[] = {
         { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
+        { "  foo", "foo" },
+        { "  foo   ", "foo" },
+        { "foo   ", "foo" },
     };
 
     n = sizeof tests / sizeof *tests;
@@ -286,12 +280,10 @@ static void check_ltrim(void)
         const char *in, *out;
     } tests[] = {
         { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
-        { "foo", "foo" },
+        { " foo", "foo" },
+        { "  foo", "foo" },
+        { "\t\tfoo", "foo" },
+        { "foo\t ", "foo\t " },
     };
 
     n = sizeof tests / sizeof *tests;
@@ -299,7 +291,7 @@ static void check_ltrim(void)
         strcpy(buf, tests[i].in);
         ltrim(buf);
         if (strcmp(buf, tests[i].out))
-            printf("Expected %s, got %s\n", tests[i].out, buf);
+            printf("%s:%d:error:Expected %s, got %s\n", __FILE__, __LINE__, tests[i].out, buf);
     }
 }
 
@@ -351,12 +343,30 @@ static void check_get_basename(void)
     }
 }
 
+static void check_find_word(void)
+{
+    size_t i, n;
+    static const struct {
+        const char *in; size_t index; int result;
+    } tests[] = {
+        { " foo bar", 0, 0},
+    };
+
+    n = sizeof tests / sizeof *tests;
+    for (i = 0; i < n; i++) {
+        int idx = find_word(tests[i].in, tests[i].index);
+        if (idx != tests[i].result)
+            printf("%s:%d:Expected %d, got %d\n", 
+                __FILE__, __LINE__, tests[i].result, idx);
+    }
+}
 
 int main(void)
 {
     check_trim();
     check_ltrim();
     check_rtrim();
+    check_find_word();
     check_get_basename();
     return 0;
 }

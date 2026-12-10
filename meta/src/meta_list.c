@@ -506,6 +506,7 @@ list list_copy(list lst, void*(*copier)(const void*), dtor_t dtor_fn)
             }
 
             if (list_add(new, new_data) == NULL) {
+                dtor_fn(new_data);
                 list_free(new, dtor_fn);
                 return NULL;
             }

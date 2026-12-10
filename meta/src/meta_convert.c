@@ -274,7 +274,6 @@ struct utest {
 } utests[] = {
     { "-9999999999", failure, 0 },
     { "9999999999", failure, UINT_MAX },
-    { "0", failure, 0 },
     { "0", success, 0 },
     { "1", success, 1 },
     { "", failure, 0 },

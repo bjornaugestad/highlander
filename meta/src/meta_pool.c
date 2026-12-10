@@ -41,7 +41,13 @@ pool pool_new(size_t size)
         return NULL;
     }
 
-    pthread_mutex_init(&new->mutex, NULL);
+    if (pthread_mutex_init(&new->mutex, NULL) != 0) {
+        // Will never happen, but shuts up codex
+        free(new->pdata);
+        free(new);
+        return NULL;
+    }
+
     new->size = size;
     new->nelem = 0;
 
