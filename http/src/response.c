@@ -172,8 +172,7 @@ http_response response_new(void)
 
     if ((p->general_header = general_header_new()) == NULL
     ||	(p->entity_header = entity_header_new()) == NULL) {
-        general_header_free(p->general_header);
-        free(p);
+        response_free(p);
         return NULL;
     }
 
@@ -182,15 +181,13 @@ http_response response_new(void)
     size_t nstrings = sizeof strings / sizeof *strings;
 
     if (!cstring_multinew(strings, nstrings)) {
-        free(p);
+        response_free(p);
         return NULL;
     }
 
     if ((p->cookies = list_new()) == NULL) {
-        general_header_free(p->general_header);
-        entity_header_free(p->entity_header);
         cstring_multifree(strings, nstrings);
-        free(p);
+        response_free(p);
         return NULL;
     }
 
@@ -204,8 +201,11 @@ http_response response_new(void)
     p->entity = strings[6];
     p->path = strings[7];
 #else
-    p->server = cstring_new();
-    p->entity = cstring_new();
+    if ((p->server = cstring_new()) == NULL
+    || (p->entity = cstring_new()) == NULL) {
+        response_free(p);
+        return NULL;
+    }
 #endif
 
     p->version = VERSION_UNKNOWN;
