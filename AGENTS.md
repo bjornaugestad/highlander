@@ -78,3 +78,11 @@ Build commands:
 - Avoid unrelated refactoring.
 - Provide patches compatible with git apply when requested.
 - Do not commit or push changes without explicit approval.
+
+## Dead code analysis
+
+Highlander is a library, not a standalone application.
+Public API functions may be used by external applications.
+Absence of callers within the repository does not imply
+dead code. Preserve public API wrappers unless explicitly
+asked to review the API itself.
