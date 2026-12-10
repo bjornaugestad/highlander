@@ -140,7 +140,7 @@ static status_t send_disk_file(http_server srv, http_request req,
      * response_send_entity is called. */
     // TODO? set entitylen too? We need it when logging. boa20141212
     if (!response_send_file(response, filename, content_type, e))
-        return 0;
+        return failure;
 
     response_set_status(response, HTTP_200_OK);
     return success;

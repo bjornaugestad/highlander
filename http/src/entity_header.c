@@ -532,7 +532,7 @@ static status_t eh_parse_multivalued_fields(
         memcpy(buf, value, span);
         buf[span] = '\0';
         if (!set_func(dest, buf, e))
-            return 0;
+            return failure;
 
         value = s + 1;
     }

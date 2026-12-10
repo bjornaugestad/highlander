@@ -213,7 +213,7 @@ static status_t add_html_header(http_response page, const char *uri)
         ;
 
     if (page == NULL || uri == NULL || strlen(uri) == 0)
-        return 0;
+        return failure;
 
     return response_printf(page, header, uri);
 }

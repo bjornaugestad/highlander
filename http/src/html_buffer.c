@@ -27,7 +27,7 @@ status_t html_printf(html_buffer b, size_t cb, const char *fmt, ...)
     assert(fmt != NULL);
 
     if ((buf = malloc(cb + 1)) == NULL)
-        return 0;
+        return failure;
 
     va_start(ap, fmt);
     vsnprintf(buf, cb, fmt, ap);
@@ -107,7 +107,7 @@ status_t html_base(html_buffer b, const char *url)
     (void)b;
     (void)url;
 
-    return 0;
+    return failure;
 }
 
 status_t html_big(html_buffer b, const char *s)
@@ -176,7 +176,7 @@ status_t html_button(
     (void)onfocus;
     (void)onblur;
     assert(0 && "Implement me");
-    return 0;
+    return failure;
 }
 
 
@@ -381,7 +381,7 @@ status_t html_ul_start(html_buffer b)
     assert(b != NULL);
     return cstring_concat(b->buffer, "<ul>");
 
-    return 0;
+    return failure;
 }
 
 status_t html_ul_end(html_buffer b)
@@ -536,21 +536,21 @@ status_t html_img(
     assert(strlen(url) > 0);
 
     if (!cstring_concat3(b->buffer, "<img src='", url, "'"))
-        return 0;
+        return failure;
 
     if (alt != NULL && strlen(alt) > 0) {
         if (!cstring_concat3(b->buffer, " alt='", alt, "'"))
-            return 0;
+            return failure;
     }
 
     if (height > 0) {
         if (!cstring_printf(b->buffer, " height='%lu'", (unsigned long)height))
-            return 0;
+            return failure;
     }
 
     if (width > 0) {
         if (!cstring_printf(b->buffer, " width='%lu'", (unsigned long)width))
-            return 0;
+            return failure;
     }
 
 
@@ -577,7 +577,7 @@ status_t html_meta(html_buffer b, const char *s)
     (void)b;
     (void)s;
 
-    return 0;
+    return failure;
 }
 
 status_t html_q(html_buffer b, const char *s)
@@ -627,16 +627,16 @@ status_t html_option(
     assert(strlen(text) > 0);
 
     if (!cstring_concat(b->buffer, "<option"))
-        return 0;
+        return failure;
 
     if (selected == 1) {
         if (!cstring_concat(b->buffer, " selected "))
-            return 0;
+            return failure;
     }
 
     if (value != NULL && strlen(value) > 0) {
         if (!cstring_concat3(b->buffer, " value='", value, "'"))
-            return 0;
+            return failure;
     }
 
     return cstring_concat3(b->buffer, ">", text, "</option>");
