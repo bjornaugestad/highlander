@@ -64,7 +64,7 @@ static inline status_t dayofmonth(const char *s, int *res)
     if (!twodigits(s, res))
         return failure;
 
-    if (*res < 0 || *res > 31)
+    if (*res <= 0 || *res > 31)
         return failure;
 
     return success;
