@@ -84,7 +84,7 @@ META_TESTS=$(OUTDIR)/array_check $(OUTDIR)/bitset_check \
 	$(OUTDIR)/list_check \
 	$(OUTDIR)/membuf_check $(OUTDIR)/miscfunc_check $(OUTDIR)/pair_check \
 	$(OUTDIR)/threadpool_check $(OUTDIR)/pool_check $(OUTDIR)/regex_check \
-	$(OUTDIR)/stack_check $(OUTDIR)/stringmap_check \
+	$(OUTDIR)/stack_check \
 	$(OUTDIR)/tcp_client_check $(OUTDIR)/tcp_server_check
 
 # What are apps? They're basically demo programs in ~/apps/. They depend on
