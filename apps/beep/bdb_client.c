@@ -54,14 +54,17 @@ int main(void)
 {
     size_t i, n = 10000;
     tcp_client clnt = tcp_client_new(SOCKTYPE_TCP);
+    if (clnt == NULL)
+        die("enomem");
 
     status_t rc = tcp_client_connect(clnt, "::1", 3000);
     if (rc != success)
         die("Failed to connect to server");
 
     connection conn = tcp_client_connection(clnt);
-
     User u = user_new();
+    if (conn == NULL || u == NULL)
+        die("Enomem");
 
     for (i = 0; i < n; i++) {
         char buf[100];
@@ -70,6 +73,8 @@ int main(void)
         user_set_nick(u, buf);
         user_set_email(u, buf);
         rc = user_send(u, conn);
+        if (rc == failure)
+            die("Could not send new user");
 
         struct beep_reply r;
         if (!readbuf_reply(conn, &r))
@@ -79,7 +84,8 @@ int main(void)
             break;
 
         dbid_t newid = readbuf_read_id(conn);
-        (void)newid;
+        if (newid == 0)
+            die("Did not get a valid dbid for the new user");
     }
 
     user_free(u);
