@@ -44,7 +44,7 @@ ifeq ($(BUILD),)
 .NOTPARALLEL:
 GOALS := $(or $(MAKECMDGOALS),all)
 .PHONY: all gcc debug release san tsan gcc_debug gcc_release gcc_san \
-	check check-integration check-all install install-meta \
+	check check-integration check-all check-beep install install-meta \
 	install-highlander install-debug install-san clean \
 	run-debug run-release run-san run-tsan
 all gcc: run-debug run-release run-san
@@ -53,6 +53,7 @@ release gcc_release: run-release
 san gcc_san: run-san
 tsan: run-tsan
 check check-integration check-all: run-debug run-release run-san
+check-beep: run-debug
 install install-meta install-highlander: run-release
 install-debug: run-debug
 install-san: run-san
@@ -65,6 +66,7 @@ run-debug run-release run-san run-tsan: run-%:
 	+$(MAKE) BUILD=$* \
 		$(if $(filter all gcc $* gcc_$*,$(GOALS)),all) \
 		$(filter check check-integration check-all,$(GOALS)) \
+		$(if $(filter debug,$*),$(filter check-beep,$(GOALS))) \
 		$(call install_goals,$*)
 
 clean:
@@ -152,6 +154,8 @@ BEEPDB_CLIENT_O := $(call objects,$(BEEPDB_CLIENT_SRC))
 BEEP_CLIENT_O := $(call objects,$(BEEP_CLIENT_SRC))
 BEEPD_O := $(call objects,$(BEEPD_SRC))
 BEEPTEST_O := $(call objects,$(BEEPTEST_SRC))
+BEEPUSERTEST_O := $(call objects,beep/tests/user_add.c)
+BEEP_USER_ADD_TEST := $(OUTDIR)/beep_user_add_check
 ECHO_O := $(call objects,apps/echoserver/main.c)
 HELLO_O := $(call objects,apps/helloworld/main.c)
 
@@ -167,7 +171,7 @@ ifneq ($(wildcard beep/beepd/main.c),)
 APPS += $(OUTDIR)/beepd
 endif
 
-.PHONY: all check check-integration check-all clean FORCE \
+.PHONY: all check check-integration check-all check-beep clean FORCE \
 	install install-meta install-highlander
 all: $(LIBS) $(APPS)
 
@@ -191,9 +195,9 @@ $(FLAGS): FORCE
 
 # Private flags cannot propagate to other prerequisites of a target.
 $(BEEPCOMMON_O) $(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) \
-$(BEEPD_O) $(BEEPTEST_O): private EXTRA_CPPFLAGS = -Ibeep/common
+$(BEEPD_O) $(BEEPTEST_O) $(BEEPUSERTEST_O): private EXTRA_CPPFLAGS = -Ibeep/common
 $(BEEPDBD_O): private EXTRA_CPPFLAGS += -Ibeep/beepdbd
-$(BEEPDB_CLIENT_O) $(BEEPTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client
+$(BEEPDB_CLIENT_O) $(BEEPTEST_O) $(BEEPUSERTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client
 $(BEEP_CLIENT_O): private EXTRA_CPPFLAGS += -Ibeep/beep_client
 $(BEEPD_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client -Ibeep/beep_client
 
@@ -225,7 +229,8 @@ $(OUTDIR)/beepdb_client: $(BEEPTEST_O) $(BEEPDB_CLIENT) $(META)
 ifneq ($(wildcard beep/beepd/main.c),)
 $(OUTDIR)/beepd: $(BEEPD_O) $(BEEPDB_CLIENT) $(HTTP) $(META)
 endif
-$(APPS): Makefile $(FLAGS)
+$(BEEP_USER_ADD_TEST): $(BEEPUSERTEST_O) $(BEEPDB_CLIENT) $(META)
+$(APPS) $(BEEP_USER_ADD_TEST): Makefile $(FLAGS)
 	@mkdir -p $(@D)
 	$(LINK.c) -o $@ $(filter %.o %.a,$^) $(APP_LIBS) $(SYSLIBS)
 
@@ -298,6 +303,10 @@ check-integration: all $(INTEGRATION_TESTS) $(if $(filter check check-all,$(MAKE
 	done
 check-all: check check-integration
 
+# Requires a running beepdbd with a fresh disposable database.
+check-beep: $(BEEP_USER_ADD_TEST)
+	$(BEEP_USER_ADD_TEST)
+
 # Only the public Meta and Highlander libraries are currently installed.
 INSTALL_SUFFIX ?= $(if $(filter release,$(BUILD)),,_$(BUILD))
 install: install-meta install-highlander
@@ -315,7 +324,7 @@ clean:
 
 ALL_O := $(META_O) $(HTTP_O) $(CHOPPED_O) $(BEEPCOMMON_O) \
 	$(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) $(BEEPD_O) \
-	$(BEEPTEST_O) $(ECHO_O) $(HELLO_O) $(TEST_O)
+	$(BEEPTEST_O) $(BEEPUSERTEST_O) $(ECHO_O) $(HELLO_O) $(TEST_O)
 -include $(addsuffix .d,$(ALL_O))
 
 endif
