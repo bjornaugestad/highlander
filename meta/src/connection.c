@@ -315,6 +315,9 @@ status_t connection_write(connection this, const void *buf, size_t count)
     assert(this != NULL);
     assert(buf != NULL);
 
+    if (count == 0)
+        return success;
+
     if (!writebuf_has_room_for(this, count) && !connection_flush(this))
         return failure;
 
@@ -368,6 +371,9 @@ ssize_t connection_read(connection this, void *buf, size_t count)
 
     assert(this != NULL);
     assert(buf != NULL);
+
+    if (count == 0)
+        return 0;
 
     // First copy data from the read buffer.
     // Were all bytes copied from buf? If so, return.

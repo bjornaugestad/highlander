@@ -303,9 +303,10 @@ check-integration: all $(INTEGRATION_TESTS) $(if $(filter check check-all,$(MAKE
 	done
 check-all: check check-integration
 
-# Requires a running beepdbd with a fresh disposable database.
-check-beep: $(BEEP_USER_ADD_TEST)
-	$(BEEP_USER_ADD_TEST)
+# Run against a private, disposable database and listener.
+check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST)
+	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
+		"$(abspath $(BEEP_USER_ADD_TEST))"
 
 # Only the public Meta and Highlander libraries are currently installed.
 INSTALL_SUFFIX ?= $(if $(filter release,$(BUILD)),,_$(BUILD))

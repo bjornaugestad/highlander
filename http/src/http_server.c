@@ -1134,6 +1134,9 @@ status_t http_server_set_ca_directory(http_server this, const char *path)
 }
 
 #ifdef CHECK_HTTP_SERVER
+#include <time.h>
+#include <http_client.h>
+#include <meta_error.h>
 
 static const char* html = "<html><head><title>hello</title></head><body>world</body></html>";
 static int pageserver(http_request req, http_response response)
@@ -1193,7 +1196,7 @@ if (1) { // debugging memleak, possible race cond
     if (!http_client_get(p, hostname, uri, e)) {
         fprintf(stderr, "Could not get %s from %s\n", uri, hostname);
         http_client_disconnect(p);
-        die_error("http_client_get() failed:", e);
+        die_with_error(e, "http_client_get() failed:");
         exit(1);
     }
 }
@@ -1207,6 +1210,7 @@ if (1) { // debugging memleak, possible race cond
     // Did we get what we expected?
     if (strcmp(html, response_get_entity(resp)) != 0) {
         fprintf(stderr, "Expected \"%s\", got \"%s\"\n", html, response_get_entity(resp));
+        exit(EXIT_FAILURE);
     }
 
     http_client_free(p);
@@ -1226,13 +1230,16 @@ static void check_response_time(void)
     sleep(5);
 
     // Now make a request
-    clock_t start = clock();
+    struct timespec start, stop;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+        die("clock_gettime failed\n");
     make_request();
-    clock_t stop = clock();
+    if (clock_gettime(CLOCK_MONOTONIC, &stop) != 0)
+        die("clock_gettime failed\n");
 
     const double max_duration = 1.35;
-    double duration = stop - start;
-    duration /= CLOCKS_PER_SEC;
+    double duration = (double)(stop.tv_sec - start.tv_sec)
+        + (double)(stop.tv_nsec - start.tv_nsec) / 1e9;
     if (duration > max_duration) {
         fprintf(stderr, "Server too slow, spent %g seconds,"
             " which is above threshold of %g secs.\n", duration, max_duration);
