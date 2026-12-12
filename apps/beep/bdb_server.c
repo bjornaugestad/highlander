@@ -69,9 +69,10 @@ static struct sequence {
     DB_SEQUENCE *seq;
     DBT key;
     char name[50];
+    db_seq_t initial_value;
 } sequences[] = {
-    { DB_USER_USER, DB_USER_SEQUENCE, NULL, {0, }, "user_sequence" },
-    { DB_SUB_SUB,   DB_SUB_SEQUENCE,  NULL, {0, }, "subs_sequence" },
+    { DB_USER_USER, DB_USER_SEQUENCE, NULL, {0, }, "user_sequence", 1},
+    { DB_SUB_SUB,   DB_SUB_SEQUENCE,  NULL, {0, }, "subs_sequence", 1},
 };
 
 static status_t close_databases(void)
@@ -144,17 +145,27 @@ static status_t create_sequences(void)
         seq[i].key.data = seq[i].name;
         seq[i].key.size = (uint32_t)strlen(seq[i].name) + 1;
         int ret = db_sequence_create(&seq[i].seq, databases[seq[i].seqid].dbp, 0);
-        if (ret != 0) {
-            while(i-- > 0)  {
-                seq[i].seq->close(seq[i].seq, 0);
-                seq[i].seq = NULL;
-            }
+        if (ret != 0)
+            goto init_err;
 
-            return failure;
-        }
+        ret = seq[i].seq->initial_value(seq[i].seq, seq[i].initial_value);
+        if (ret != 0)
+            goto init_err;
+        
     }
 
+
+
     return success;
+
+init_err:
+    while(i-- > 0)  {
+        seq[i].seq->close(seq[i].seq, 0);
+        seq[i].seq = NULL;
+    }
+
+    return failure;
+
 }
 
 static status_t open_sequences(void)
