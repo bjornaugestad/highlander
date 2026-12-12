@@ -94,19 +94,53 @@ META_TESTS=$(OUTDIR)/array_check $(OUTDIR)/bitset_check \
 # What are apps? They're basically demo programs in ~/apps/. They depend on
 # both libraries, but have their own source file, typically main.c. Some
 # apps have more source files.
-APPS=$(OUTDIR)/echoserver $(OUTDIR)/helloworld $(OUTDIR)/choppedworld\
-	$(OUTDIR)/beep $(OUTDIR)/beep_client
+BEEPCOMMON_DIR=beep/common
+BEEPDBD_DIR=beep/beepdbd
+BEEPDB_CLIENT_DIR=beep/beepdb_client
+BEEP_CLIENT_DIR=beep/beep_client
+BEEPD_DIR=beep/beepd
+BEEPTEST_DIR=beep/tests
+
+BEEPCOMMON_SRC=\
+	$(BEEPCOMMON_DIR)/beep_user.c \
+	$(BEEPCOMMON_DIR)/cbuf.c
+BEEPDBD_SRC=\
+	$(BEEPDBD_DIR)/main.c \
+	$(BEEPDBD_DIR)/bdb_server.c \
+	$(BEEPDBD_DIR)/db_user.c
+BEEPDB_CLIENT_SRC=$(wildcard $(BEEPDB_CLIENT_DIR)/*.c)
+BEEP_CLIENT_SRC=$(wildcard $(BEEP_CLIENT_DIR)/*.c)
+BEEPD_SRC=$(wildcard $(BEEPD_DIR)/*.c)
+
+BEEPCOMMON_O=$(patsubst %.c,$(OUTDIR)/beep-objects/%.o,$(BEEPCOMMON_SRC))
+BEEPDBD_O=$(patsubst %.c,$(OUTDIR)/beep-objects/%.o,$(BEEPDBD_SRC))
+BEEPDB_CLIENT_O=$(patsubst %.c,$(OUTDIR)/beep-objects/%.o,$(BEEPDB_CLIENT_SRC))
+BEEP_CLIENT_O=$(patsubst %.c,$(OUTDIR)/beep-objects/%.o,$(BEEP_CLIENT_SRC))
+BEEPD_O=$(patsubst %.c,$(OUTDIR)/beep-objects/%.o,$(BEEPD_SRC))
+BEEPTEST_O=$(OUTDIR)/beep-objects/$(BEEPTEST_DIR)/bdb_client.o
+
+LIBS=$(OUTDIR)/libmeta.a $(OUTDIR)/libhighlander.a \
+	$(OUTDIR_CHOPPED)/libchopped.a \
+	$(OUTDIR)/libbeepdb_client.a $(OUTDIR)/libbeep_client.a
+
+APPS=$(OUTDIR)/echoserver $(OUTDIR)/helloworld $(OUTDIR)/choppedworld \
+	$(OUTDIR)/beepdbd $(OUTDIR)/beepdb_client
+
+# Build the application daemon as soon as its entry point exists.
+ifneq ($(wildcard $(BEEPD_DIR)/main.c),)
+APPS += $(OUTDIR)/beepd
+endif
 
 HIGHLANDER_TESTS=$(OUTDIR)/http_server_check $(OUTDIR)/http_client_check
+TESTS=$(META_TESTS) $(HIGHLANDER_TESTS)
+TARGETS=$(LIBS) $(APPS)
 
-# Start here...
-TARGETS=$(OUTDIR)/libmeta.a $(OUTDIR)/libhighlander.a \
-	$(OUTDIR_CHOPPED)/libchopped.a \
-	$(META_TESTS) $(HIGHLANDER_TESTS) $(APPS)
+.PHONY: all check clean
 all: $(TARGETS)
 
 # dependency tracking. Include the .o.d files for this build
 -include $(OUTDIR)/*/*/*.d
+-include $(OUTDIR)/beep-objects/beep/*/*.d
 -include $(OUTDIR_CHOPPED)/*/*/*.d
 
 # dependency files for test programs end up in $(OUTDIR) since
@@ -142,30 +176,43 @@ HIGHLANDER_COMMON_SRC=\
 $(OUTDIR)/echoserver: apps/echoserver/main.c $(OUTDIR)/libmeta.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(SYSLIBS)
 
-BEEPAPI_DIR=apps/beep/beepapi
-BEEBDBD_DIR=apps/beep/beebdbd
-BEEPTEST_DIR=apps/beep/tests
+# Both daemons share the protocol objects, not BDB handles.
+$(BEEPDBD_O): BEEP_INCLUDES=-I$(BEEPDBD_DIR)
+$(BEEPDB_CLIENT_O) $(BEEPTEST_O): BEEP_INCLUDES=-I$(BEEPDB_CLIENT_DIR)
+ifneq ($(strip $(BEEP_CLIENT_O)),)
+$(BEEP_CLIENT_O): BEEP_INCLUDES=-I$(BEEP_CLIENT_DIR)
+endif
+ifneq ($(strip $(BEEPD_O)),)
+$(BEEPD_O): BEEP_INCLUDES=-I$(BEEPDB_CLIENT_DIR) -I$(BEEP_CLIENT_DIR)
+endif
 
-BEEPAPI_SRC=\
-	$(BEEPAPI_DIR)/beep_user.c \
-	$(BEEPAPI_DIR)/cbuf.c
+$(OUTDIR)/beep-objects/beep/%.o: beep/%.c | $(OUTDIR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -I$(BEEPCOMMON_DIR) $(BEEP_INCLUDES) \
+		-MMD -MP -MF $@.d -c $< -o $@
 
-BEEBDBD_SRC=\
-	$(BEEBDBD_DIR)/main.c \
-	$(BEEBDBD_DIR)/bdb_server.c \
-	$(BEEBDBD_DIR)/db_user.c
+$(OUTDIR)/libbeepdb_client.a: $(BEEPCOMMON_O) $(BEEPDB_CLIENT_O) \
+	makefile.actual | $(OUTDIR)
+	rm -f $@
+	$(AR) rcs $@ $(filter %.o,$^)
 
-$(OUTDIR)/beep: $(BEEBDBD_SRC) $(BEEPAPI_SRC) \
+# Empty until the application-level client API is implemented.
+$(OUTDIR)/libbeep_client.a: $(BEEP_CLIENT_O) makefile.actual | $(OUTDIR)
+	rm -f $@
+	$(AR) rcs $@ $(filter %.o,$^)
+
+$(OUTDIR)/beepdbd: $(BEEPDBD_O) $(BEEPCOMMON_O) $(OUTDIR)/libmeta.a
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(BDBLIBS) $(SYSLIBS)
+
+$(OUTDIR)/beepdb_client: $(BEEPTEST_O) $(OUTDIR)/libbeepdb_client.a \
 	$(OUTDIR)/libmeta.a
-	$(CC) $(CFLAGS) $(LDFLAGS) \
-		-I$(BEEPAPI_DIR) -I$(BEEBDBD_DIR) \
-		-o $@ $^ $(SYSLIBS) $(BDBLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(SYSLIBS)
 
-$(OUTDIR)/beep_client: $(BEEPTEST_DIR)/bdb_client.c \
-	$(BEEPAPI_SRC) $(OUTDIR)/libmeta.a
-	$(CC) $(CFLAGS) $(LDFLAGS) \
-		-I$(BEEPAPI_DIR) \
-		-o $@ $^ $(SYSLIBS)
+ifneq ($(wildcard $(BEEPD_DIR)/main.c),)
+$(OUTDIR)/beepd: $(BEEPD_O) $(OUTDIR)/libbeepdb_client.a \
+	$(OUTDIR)/libhighlander.a $(OUTDIR)/libmeta.a
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(SYSLIBS)
+endif
 
 $(OUTDIR)/helloworld: apps/helloworld/main.c \
 	$(OUTDIR)/libhighlander.a $(OUTDIR)/libmeta.a
@@ -257,11 +304,14 @@ $(OUTDIR)/libhighlander.a: $(LIBHIGHLANDER_O) makefile.actual
 	rm -f $@
 	$(AR) rcs $@ $(LIBHIGHLANDER_O)
 
-check: $(META_TESTS) $(HIGHLANDER_TESTS)
-	@for i in $^; do echo "running $$i"; $$i; done
+check: all $(TESTS)
+	@for i in $(TESTS); do echo "running $$i"; $$i || exit $$?; done
 
 clean:
-	rm -f $(LIBCHOPPED_O) $(LIBMETA_O) $(LIBHIGHLANDER_O) $(TARGETS) # >& /dev/null
+	rm -f $(LIBCHOPPED_O) $(LIBMETA_O) $(LIBHIGHLANDER_O) \
+		$(TARGETS) $(TESTS) $(OUTDIR)/beepd
+	rm -f $(BEEPCOMMON_O) $(BEEPDBD_O) $(BEEPDB_CLIENT_O) \
+		$(BEEP_CLIENT_O) $(BEEPD_O) $(BEEPTEST_O)
 
 # Installation. PREFIX can be overridden on the command line.
 PREFIX ?= $(HOME)

@@ -10,7 +10,7 @@
 
 actual=makefile.actual
 
-CC=musl-gcc
+CC=gcc
 # Shared between gcc and clang. (clang's out. Too many targets: 20251029)
 COMMON_CFLAGS=-Wall -Wextra -Wpedantic -Werror -std=gnu17 -Wstrict-prototypes \
 	-Wmissing-prototypes -Wwrite-strings -Wshadow -Wcast-align -Wpointer-arith\
@@ -40,27 +40,27 @@ release: gcc_release
 san: gcc_san 
 
 gcc_debug:
-	@make -f $(actual) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug all
+	@$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug all
 
 gcc_san:
-	@make -f $(actual) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san all 
+	@$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san all 
 
 gcc_release:
-	@make -f $(actual) CFLAGS="$(CFLAGS_GCC_RELEASE) $(STATIC_CFLAGS)" LDFLAGS="$(COMMON_LDFLAGS) $(STATIC_LDFLAGS)"  OUTDIR=.build/gcc/release all
+	@$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_RELEASE) $(STATIC_CFLAGS)" LDFLAGS="$(COMMON_LDFLAGS) $(STATIC_LDFLAGS)"  OUTDIR=.build/gcc/release all
 
 
 clean: gcc_clean 
 
 gcc_clean:
-	-@make -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug clean
-	-@make -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san clean
-	-@make -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_RELEASE)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/release clean
+	-@$(MAKE) -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug clean
+	-@$(MAKE) -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san clean
+	-@$(MAKE) -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_RELEASE)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/release clean
 
 # Let check depend on all, and then run checks with -j1 to avoid raceconds on port numbers
 check: all
-	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug check
-	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san check
-	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_RELEASE)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/release check
+	@$(MAKE) -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug check
+	@$(MAKE) -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san check
+	@$(MAKE) -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_RELEASE)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/release check
 
 # Install only the libraries, not demos or tests.
 .PHONY: install install-meta install-highlander install-debug install-san
