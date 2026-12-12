@@ -61,3 +61,25 @@ check: all
 	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_DEBUG)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/debug check
 	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_SAN)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/san check
 	-@make -j1 -f $(actual) CC=$(CC) CFLAGS="$(CFLAGS_GCC_RELEASE)" LDFLAGS="$(COMMON_LDFLAGS)"  OUTDIR=.build/gcc/release check
+
+# Install only the libraries, not demos or tests.
+.PHONY: install install-meta install-highlander install-debug install-san
+.PHONY: uninstall uninstall-meta uninstall-highlander
+
+install install-meta install-highlander:
+	$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_RELEASE) $(STATIC_CFLAGS)" \
+		LDFLAGS="$(COMMON_LDFLAGS) $(STATIC_LDFLAGS)" \
+		OUTDIR=.build/gcc/release INSTALL_SUFFIX= $@
+
+install-debug:
+	$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_DEBUG)" \
+		LDFLAGS="$(COMMON_LDFLAGS)" \
+		OUTDIR=.build/gcc/debug INSTALL_SUFFIX=_debug install
+
+install-san:
+	$(MAKE) -f $(actual) CFLAGS="$(CFLAGS_GCC_SAN)" \
+		LDFLAGS="$(COMMON_LDFLAGS)" \
+		OUTDIR=.build/gcc/san INSTALL_SUFFIX=_san install
+
+uninstall uninstall-meta uninstall-highlander:
+	$(MAKE) -f $(actual) OUTDIR=.build/gcc/release $@
