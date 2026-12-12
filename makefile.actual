@@ -137,14 +137,30 @@ HIGHLANDER_COMMON_SRC=\
 $(OUTDIR)/echoserver: apps/echoserver/main.c $(OUTDIR)/libhighlander.a 
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(SYSLIBS)
 
-$(OUTDIR)/beep: apps/beep/main.c apps/beep/cbuf.c apps/beep/bdb_server.c apps/beep/user.c \
-	apps/beep/db_user.c \
-	$(OUTDIR)/libhighlander.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -I apps/beep -o $@ $^ $(SYSLIBS)
+BEEPAPI_DIR=apps/beep/beepapi
+BEEBDBD_DIR=apps/beep/beebdbd
+BEEPTEST_DIR=apps/beep/tests
 
-$(OUTDIR)/beep_client: apps/beep/bdb_client.c apps/beep/user.c apps/beep/cbuf.c\
+BEEPAPI_SRC=\
+	$(BEEPAPI_DIR)/beep_user.c \
+	$(BEEPAPI_DIR)/cbuf.c
+
+BEEBDBD_SRC=\
+	$(BEEBDBD_DIR)/main.c \
+	$(BEEBDBD_DIR)/bdb_server.c \
+	$(BEEBDBD_DIR)/db_user.c
+
+$(OUTDIR)/beep: $(BEEBDBD_SRC) $(BEEPAPI_SRC) \
 	$(OUTDIR)/libhighlander.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -I apps/beep -o $@ $^ $(SYSLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) \
+		-I$(BEEPAPI_DIR) -I$(BEEBDBD_DIR) \
+		-o $@ $^ $(SYSLIBS)
+
+$(OUTDIR)/beep_client: $(BEEPTEST_DIR)/bdb_client.c \
+	$(BEEPAPI_SRC) $(OUTDIR)/libhighlander.a
+	$(CC) $(CFLAGS) $(LDFLAGS) \
+		-I$(BEEPAPI_DIR) \
+		-o $@ $^ $(filter-out -ldb-5.3,$(SYSLIBS))
 
 $(OUTDIR)/helloworld: apps/helloworld/main.c $(OUTDIR)/libhighlander.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(SYSLIBS)
