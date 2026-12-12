@@ -101,7 +101,7 @@ dbid_t bdb_user_add(bdb_server srv, User u)
 
     DB_TXN *txn = bdb_server_begin(srv);
     if (txn == NULL)
-        goto err;
+        return 0;
     
     // Get a sequence number 
     DB_SEQUENCE *seq = bdb_server_get_sequence(srv, DB_USER_SEQUENCE);
@@ -127,7 +127,9 @@ dbid_t bdb_user_add(bdb_server srv, User u)
     if (ret)
         goto err;
 
-    bdb_server_commit(srv, txn);
+    if (bdb_server_commit(srv, txn) != success)
+        return 0;
+
     return (dbid_t)dbid;
 
 err:
