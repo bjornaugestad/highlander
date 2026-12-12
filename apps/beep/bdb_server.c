@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <db.h>
 
 #include <meta_common.h>
@@ -73,6 +74,19 @@ static struct sequence {
     { DB_SUB_SUB,   DB_SUB_SEQUENCE,  NULL, {0, }, "subs_sequence" },
 };
 
+static status_t close_databases(void)
+{
+    // Close databases in reverse order, iow primary db last.
+    size_t n = sizeof databases / sizeof *databases;
+    while (n) {
+        struct database *db = &databases[--n]; 
+        db->dbp->close(db->dbp, 0);
+        db->dbp = NULL;
+    }
+
+    return success;
+}
+
 DB *bdb_server_get_db(bdb_server p, int id)
 {
     (void)p;
@@ -123,15 +137,17 @@ static void *checkpoint_thread(void *varg)
 // We have a separate table for the actual sequence of type DB_SEQUENCE.
 static status_t create_sequences(void)
 {
+    struct sequence *seq = sequences;
     size_t i, n = sizeof sequences / sizeof *sequences;
     for (i = 0; i < n; i++) {
-        memset(&sequences[i].key, 0, sizeof sequences[i].key);
-        sequences[i].key.data = sequences[i].name;
-        sequences[i].key.size = (uint32_t)strlen(sequences[i].name) + 1;
-        int ret = db_sequence_create(&sequences[i].seq, databases[sequences[i].seqid].dbp, 0);
+        memset(&seq[i].key, 0, sizeof seq[i].key);
+        seq[i].key.data = seq[i].name;
+        seq[i].key.size = (uint32_t)strlen(seq[i].name) + 1;
+        int ret = db_sequence_create(&seq[i].seq, databases[seq[i].seqid].dbp, 0);
         if (ret != 0) {
             while(i-- > 0)  {
-                sequences[i].seq->close(sequences[i].seq, 0);
+                seq[i].seq->close(seq[i].seq, 0);
+                seq[i].seq = NULL;
             }
 
             return failure;
@@ -144,12 +160,14 @@ static status_t create_sequences(void)
 static status_t open_sequences(void)
 {
     size_t i, n = sizeof sequences / sizeof *sequences;
+    struct sequence *seq = sequences;
+    uint32_t open_flags = DB_CREATE | DB_AUTO_COMMIT;
 
     for (i = 0; i < n; i++) {
-        int ret = sequences[i].seq->open(sequences[i].seq, NULL, &sequences[i].key, DB_CREATE | DB_AUTO_COMMIT);
+        int ret = seq[i].seq->open(seq[i].seq, NULL, &seq[i].key, open_flags);
         if (ret != 0) {
             while(i--)
-                sequences[i].seq->close(sequences[i].seq, 0);
+                seq[i].seq->close(seq[i].seq, 0);
 
             return failure;
         }
@@ -176,7 +194,7 @@ static status_t create_databases(bdb_server p)
         int ret = db_create(&databases[i].dbp, p->envp, 0);
         if (ret != 0) {
             while (i-- > 0) {
-                struct database *db = &databases[--n]; 
+                struct database *db = &databases[i]; 
                 db->dbp->close(db->dbp, 0);
                 db->dbp = NULL;
             }
@@ -239,20 +257,10 @@ static status_t open_databases(void)
         }
     }
 
-    return associate_databases();
-}
-
-static status_t close_databases(void)
-{
-    // Close databases in reverse order, iow primary db last.
-    size_t n = sizeof databases / sizeof *databases;
-    while (n) {
-        struct database *db = &databases[--n]; 
-        db->dbp->close(db->dbp, 0);
-        db->dbp = NULL;
-    }
-
-    return success;
+    status_t ret =  associate_databases();
+    if (ret == failure)
+        close_databases();
+    return ret;
 }
 
 // Set up the environment
@@ -337,6 +345,7 @@ err_open_sequences:
 err_open_db:
 err_create_db:
     p->envp->close(p->envp, 0);
+    p->envp = NULL;
     return failure;
 }
 
@@ -350,6 +359,7 @@ status_t bdb_server_undo_func(void *v)
     p->shutting_down = true;
     pthread_join(p->checkpoint_tid, NULL);
 
+    close_sequences();
     close_databases();
 
     // Close the environment too
@@ -374,6 +384,7 @@ status_t bdb_server_shutdown_func(void *v)
     pthread_join(p->checkpoint_tid, NULL);
 
     // clean up, as in close stuff
+    close_sequences();
     close_databases();
 
     // Close the environment too
@@ -388,10 +399,17 @@ bdb_server bdb_server_new(void)
     if (new == NULL)
         return NULL;
 
+    new->envp = NULL;
     new->homedir = ".";
     new->checkpoint_tid = 0;
     new->shutting_down = false;
     new->envp = NULL;
+
+    atomic_init(&new->shutting_down, 0);
+    atomic_init(&new->ncommits, 0);
+    atomic_init(&new->ncommit_failures, 0);
+    atomic_init(&new->nrollbacks, 0);
+    atomic_init(&new->nrollback_failures, 0);
 
     return new;
 }
