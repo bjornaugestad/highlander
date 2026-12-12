@@ -3,16 +3,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include <beep_user.h>
+#include <beep_user_internal.h>
 #include <cbuf.h>
-
-struct user_tag {
-    dbid_t id;
-    name_t name;
-    nick_t nick;
-    email_t email;
-    timestamp created;
-};
 
 timestamp user_created(User u)
 {

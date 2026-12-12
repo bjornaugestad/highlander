@@ -14,7 +14,7 @@
 #include <bdb_server.h>
 #include <cbuf.h>
 #include <beep_db.h>
-#include <beep_user.h>
+#include <beep_user_internal.h>
 #include <db_user.h>
 
 // Default type is SSL. We may enable TCP instead.
@@ -50,9 +50,8 @@ static status_t read_header(connection conn, struct beep_header *h)
 // create the unique id using bdb sequence. 
 static status_t user_add_handler(connection conn)
 {
-    char buf[1024];
-    assert(sizeof buf >= user_size());
-    User u = user_init(buf);
+    struct user_tag record;
+    User u = user_init(&record);
 
 
     if (!user_recv(u, conn)) {
