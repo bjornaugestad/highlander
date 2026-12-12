@@ -11,6 +11,7 @@
 
 #include <bdb_server.h>
 #include <db_user.h>
+#include <beep_db.h>
 
 struct bdb_server_tag {
     DB_ENV *envp; 
@@ -62,6 +63,44 @@ static struct database databases[] = {
     { DB_SUB_POST,          NULL, NULL, "sub_posts.db",      NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
     { DB_SUB_POST_COMMENT,  NULL, NULL, "sub_comments.db",   NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
     { DB_SUB_SEQUENCE,      NULL, NULL, "subs_sequence.db",  NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+
+    // Secondary indexes and additional primary databases.
+    { DB_SUB_NAME,             NULL, NULL, "subs_name.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_SUB_CREATOR,          NULL, NULL, "subs_creator.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_SUB,             NULL, NULL, "posts_sub.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_USER,            NULL, NULL, "posts_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_POST,         NULL, NULL, "comments_post.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_USER,         NULL, NULL, "comments_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_PARENT,       NULL, NULL, "comments_parent.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_RULE_SUB,             NULL, NULL, "rules_sub.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MODERATOR_USER,       NULL, NULL, "moderators_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_SUBSCRIBER_USER,      NULL, NULL, "subscribers_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_BLOCKED_USER,         NULL, NULL, "blocked_users_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_VOTE,            NULL, NULL, "post_votes.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_VOTE_USER,       NULL, NULL, "post_votes_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_VOTE,         NULL, NULL, "comment_votes.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_VOTE_USER,    NULL, NULL, "comment_votes_user.db", NULL,
+        DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_SEQUENCE,        NULL, NULL, "posts_sequence.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_SEQUENCE,     NULL, NULL, "comments_sequence.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_RULE_SEQUENCE,        NULL, NULL, "rules_sequence.db", NULL,
+        DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
 };
 
 static struct sequence {
@@ -73,6 +112,10 @@ static struct sequence {
 } sequences[] = {
     { DB_USER_USER, DB_USER_SEQUENCE, NULL, {0, }, "user_sequence", 1},
     { DB_SUB_SUB,   DB_SUB_SEQUENCE,  NULL, {0, }, "subs_sequence", 1},
+    { DB_SUB_POST, DB_POST_SEQUENCE, NULL, {0, }, "post_sequence", 1},
+    { DB_SUB_POST_COMMENT, DB_COMMENT_SEQUENCE, NULL, {0, },
+        "comment_sequence", 1},
+    { DB_SUB_RULES, DB_RULE_SEQUENCE, NULL, {0, }, "rule_sequence", 1},
 };
 
 static status_t close_databases(void)
@@ -217,6 +260,86 @@ static status_t create_databases(bdb_server p)
     return success;
 }
 
+// Apply database flags after creation and before opening any database.
+static status_t configure_databases(void)
+{
+    size_t n = sizeof databases / sizeof *databases;
+    for (size_t i = 0; i < n; i++) {
+        struct database *db = &databases[i];
+        if (db->set_flags != 0
+        &&  db->dbp->set_flags(db->dbp, db->set_flags) != 0)
+            return failure;
+    }
+
+    return success;
+}
+
+// Secondary keys borrow bytes from the primary key or record. DBT data
+// need not be suitably aligned for a C struct pointer.
+static int field_key(const DBT *src, size_t offset, size_t size, DBT *dst)
+{
+    if (offset > src->size || size > src->size - offset)
+        return EINVAL;
+
+    memset(dst, 0, sizeof *dst);
+    dst->data = (char *)src->data + offset;
+    dst->size = (uint32_t)size;
+    return 0;
+}
+
+static int get_sub_name(DB *db, const DBT *key, const DBT *data, DBT *out)
+{
+    (void)db;
+    (void)key;
+    int ret = field_key(data, offsetof(struct sub_tag, name),
+        sizeof(name_t), out);
+    if (ret != 0)
+        return ret;
+
+    const char *end = memchr(out->data, '\0', out->size);
+    if (end == NULL)
+        return EINVAL;
+
+    out->size = (uint32_t)(end - (const char *)out->data) + 1;
+    return 0;
+}
+
+// Generate the identical fixed-width secondary-key callbacks.
+#define INDEX_FIELD(fn, type, field, source, unused) \
+static int fn(DB *db, const DBT *key, const DBT *data, DBT *out) \
+{ \
+    (void)db; \
+    (void)unused; \
+    return field_key(source, offsetof(struct type, field), \
+        sizeof(((struct type *)0)->field), out); \
+}
+
+INDEX_FIELD(get_sub_creator, sub_tag, creator_id, data, key)
+INDEX_FIELD(get_post_sub, post_tag, sub_id, data, key)
+INDEX_FIELD(get_post_user, post_tag, user_id, data, key)
+INDEX_FIELD(get_comment_post, comment_tag, post_id, data, key)
+INDEX_FIELD(get_comment_user, comment_tag, user_id, data, key)
+INDEX_FIELD(get_rule_sub, rule_tag, sub_id, data, key)
+INDEX_FIELD(get_relation_user, relation_key, user_id, key, data)
+
+#undef INDEX_FIELD
+
+static int get_comment_parent(DB *db, const DBT *key, const DBT *data,
+    DBT *out)
+{
+    (void)db;
+    (void)key;
+    dbid_t parent;
+    int ret = field_key(data, offsetof(struct comment_tag, parent_id),
+        sizeof parent, out);
+    if (ret != 0)
+        return ret;
+
+    memcpy(&parent, out->data, sizeof parent);
+    // Root comments have no parent; find them via the post index.
+    return parent == 0 ? DB_DONOTINDEX : 0;
+}
+
 const struct association {
     int primary;
     int secondary;
@@ -226,6 +349,34 @@ const struct association {
     { DB_USER_USER, DB_USER_NAME,  get_user_name,  DB_AUTO_COMMIT },
     { DB_USER_USER, DB_USER_NICK,  get_user_nick,  DB_AUTO_COMMIT },
     { DB_USER_USER, DB_USER_EMAIL, get_user_email, DB_AUTO_COMMIT },
+
+    // Populate new secondary indexes when they are first associated.
+    { DB_SUB_SUB, DB_SUB_NAME,
+        get_sub_name, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_SUB, DB_SUB_CREATOR,
+        get_sub_creator, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_POST, DB_POST_SUB,
+        get_post_sub, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_POST, DB_POST_USER,
+        get_post_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_POST_COMMENT, DB_COMMENT_POST,
+        get_comment_post, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_POST_COMMENT, DB_COMMENT_USER,
+        get_comment_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_POST_COMMENT, DB_COMMENT_PARENT,
+        get_comment_parent, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_RULES, DB_RULE_SUB,
+        get_rule_sub, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_MODERATORS, DB_MODERATOR_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_SUBSCRIBERS, DB_SUBSCRIBER_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_BLOCKED_USERS, DB_BLOCKED_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_VOTE, DB_POST_VOTE_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_VOTE, DB_COMMENT_VOTE_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
 };
 
 
@@ -327,6 +478,11 @@ status_t bdb_server_do_func(void *v)
 
     if (!create_databases(p))
         goto err_create_db;
+
+    if (!configure_databases()) {
+        close_databases();
+        goto err_open_db;
+    }
 
     // Open all databases
     status_t rc = open_databases();

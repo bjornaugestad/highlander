@@ -23,7 +23,24 @@
 #define DB_SUB_POST_COMMENT    0x0b   // Comment to a posts made to a sub
 #define DB_SUB_SEQUENCE        0x0c   // We need a sequence to generate sub.id
 
-
+#define DB_SUB_NAME              0x0d
+#define DB_SUB_CREATOR           0x0e
+#define DB_POST_SUB              0x0f
+#define DB_POST_USER             0x10
+#define DB_COMMENT_POST          0x11
+#define DB_COMMENT_USER          0x12
+#define DB_COMMENT_PARENT        0x13
+#define DB_RULE_SUB              0x14
+#define DB_MODERATOR_USER        0x15
+#define DB_SUBSCRIBER_USER       0x16
+#define DB_BLOCKED_USER          0x17
+#define DB_POST_VOTE             0x18
+#define DB_POST_VOTE_USER        0x19
+#define DB_COMMENT_VOTE          0x1a
+#define DB_COMMENT_VOTE_USER     0x1b
+#define DB_POST_SEQUENCE         0x1c
+#define DB_COMMENT_SEQUENCE      0x1d
+#define DB_RULE_SEQUENCE         0x1e
 
 // Stuff we need to integrate bdb_server with meta_process
 typedef struct bdb_server_tag *bdb_server;
