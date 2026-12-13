@@ -13,6 +13,12 @@ is 3000; specify `-p port` before positional arguments to override it.
     beep_user_update [-p port] id field value
     beep_user_update [-p port] id flags set clear
     beep_user_update [-p port] id modpoints points expires
+    beep_sub_add [-p port] creator created name title description
+    beep_sub_get [-p port] id field
+    beep_sub_get [-p port] name key field
+    beep_sub_update [-p port] id name|title|description value
+    beep_sub_update [-p port] id flags set clear
+    beep_sub_delete [-p port] id
 
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a

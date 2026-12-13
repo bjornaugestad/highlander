@@ -48,6 +48,16 @@
 // Maximum number of records in a single list reply.
 #define BEEP_USER_PAGE_MAX 64u
 
+// Sub requests.
+#define BEEP_SUB_ADD                0x20
+#define BEEP_SUB_GET_BY_ID          0x21
+#define BEEP_SUB_GET_BY_NAME        0x22
+#define BEEP_SUB_UPDATE_NAME        0x23
+#define BEEP_SUB_UPDATE_TITLE       0x24
+#define BEEP_SUB_UPDATE_DESCRIPTION 0x25
+#define BEEP_SUB_UPDATE_FLAGS       0x26
+#define BEEP_SUB_DELETE             0x27
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

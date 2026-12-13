@@ -2,10 +2,25 @@
 #define BEEPDB_CLIENT_H
 
 #include <beep_user.h>
+#include <beep_sub.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Sub operations follow the same ownership and errno rules as User.
+// Add assigns id only after commit; creator_id and created are immutable.
+status_t sub_add(connection conn, Sub p);
+status_t sub_get_by_id(connection conn, dbid_t id, Sub p);
+status_t sub_get_by_name(connection conn, const char *name, Sub p);
+status_t sub_update_name(connection conn, dbid_t id, const char *val);
+status_t sub_update_title(connection conn, dbid_t id, const char *val);
+status_t sub_update_description(connection conn, dbid_t id,
+    const char *val);
+status_t sub_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear);
+status_t sub_delete(connection conn, dbid_t id);
+
 
 // On success, assigns a positive id to u and preserves errno.
 // On failure, sets errno and leaves u unchanged.

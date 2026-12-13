@@ -7,10 +7,19 @@
 
 #include <dispatch.h>
 #include <handlers_user.h>
+#include <handlers_sub.h>
 
 typedef status_t (*request_handler)(connection, uint16_t);
 
 static const request_handler handlers[] = {
+    [BEEP_SUB_ADD] = sub_add_handler,
+    [BEEP_SUB_GET_BY_ID] = sub_get_handler,
+    [BEEP_SUB_GET_BY_NAME] = sub_get_handler,
+    [BEEP_SUB_UPDATE_NAME] = sub_change_handler,
+    [BEEP_SUB_UPDATE_TITLE] = sub_change_handler,
+    [BEEP_SUB_UPDATE_DESCRIPTION] = sub_change_handler,
+    [BEEP_SUB_UPDATE_FLAGS] = sub_change_handler,
+    [BEEP_SUB_DELETE] = sub_change_handler,
     [BEEP_USER_ADD] = user_add_handler,
     [BEEP_USER_GET_BY_ID] = user_get_by_id_handler,
     [BEEP_USER_GET_BY_NAME] = user_get_by_key_handler,

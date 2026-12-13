@@ -4,6 +4,7 @@
 
 #include <beepdb_client.h>
 #include <beep_user_internal.h>
+#include <beep_sub_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -74,6 +75,155 @@ static status_t read_status(connection conn, uint16_t request)
     if (r.status != BEEP_STATUS_OK)
         return reply_error(r.status);
     return success;
+}
+
+status_t sub_add(connection conn, Sub p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_SUB_ADD };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !sub_write(p, conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+
+    dbid_t id;
+    errno = 0;
+    if (!readbuf_object_start(conn) || !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (id <= 0)
+        return fail(EPROTO);
+    sub_set_id(p, id);
+    errno = old_errno;
+    return success;
+}
+
+static status_t sub_get(connection conn, uint16_t request, dbid_t id,
+    const char *name, Sub p)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_SUB_GET_BY_ID
+        || request == BEEP_SUB_GET_BY_NAME);
+    assert(request != BEEP_SUB_GET_BY_NAME || name != NULL);
+    assert(p != NULL);
+
+    bool by_name = request == BEEP_SUB_GET_BY_NAME;
+    if (by_name ? (name[0] == '\0' || strlen(name) > NAME_MAX)
+                : id <= 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !(by_name ? writebuf_string(conn, name)
+                  : writebuf_int64(conn, id))
+    ||  !writebuf_object_end(conn) || !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+    struct sub_tag record;
+    sub_init(&record);
+    errno = 0;
+    if (!sub_recv(&record, conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (sub_id(&record) <= 0
+    ||  (by_name ? strcmp(sub_name(&record), name) != 0
+                 : sub_id(&record) != id))
+        return fail(EPROTO);
+    *p = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t sub_get_by_id(connection conn, dbid_t id, Sub p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    return sub_get(conn, BEEP_SUB_GET_BY_ID, id, NULL, p);
+}
+
+status_t sub_get_by_name(connection conn, const char *name, Sub p)
+{
+    assert(conn != NULL);
+    assert(name != NULL);
+    assert(p != NULL);
+    return sub_get(conn, BEEP_SUB_GET_BY_NAME, 0, name, p);
+}
+
+static status_t sub_change(connection conn, uint16_t request, dbid_t id,
+    const char *val, uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    assert(request >= BEEP_SUB_UPDATE_NAME && request <= BEEP_SUB_DELETE);
+    assert(request > BEEP_SUB_UPDATE_DESCRIPTION || val != NULL);
+
+    if (id <= 0)
+        return fail(EINVAL);
+    if (request <= BEEP_SUB_UPDATE_DESCRIPTION) {
+        size_t n = strlen(val);
+        if (request == BEEP_SUB_UPDATE_NAME ? (n == 0 || n > NAME_MAX)
+                                          : n > TEXT_MAX)
+            return fail(EINVAL);
+    }
+    if (request == BEEP_SUB_UPDATE_FLAGS && (set & clear) != 0)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id))
+        return fail(errno != 0 ? errno : EIO);
+    if (request <= BEEP_SUB_UPDATE_DESCRIPTION && !writebuf_string(conn, val))
+        return fail(errno != 0 ? errno : EIO);
+    if (request == BEEP_SUB_UPDATE_FLAGS
+    &&  (!writebuf_uint32(conn, set) || !writebuf_uint32(conn, clear)))
+        return fail(errno != 0 ? errno : EIO);
+    if (!writebuf_object_end(conn) || !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t sub_update_name(connection conn, dbid_t id, const char *val)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    return sub_change(conn, BEEP_SUB_UPDATE_NAME, id, val, 0, 0);
+}
+
+status_t sub_update_title(connection conn, dbid_t id, const char *val)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    return sub_change(conn, BEEP_SUB_UPDATE_TITLE, id, val, 0, 0);
+}
+
+status_t sub_update_description(connection conn, dbid_t id, const char *val)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    return sub_change(conn, BEEP_SUB_UPDATE_DESCRIPTION, id, val, 0, 0);
+}
+
+status_t sub_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    return sub_change(conn, BEEP_SUB_UPDATE_FLAGS, id, NULL, set, clear);
+}
+
+status_t sub_delete(connection conn, dbid_t id)
+{
+    assert(conn != NULL);
+    return sub_change(conn, BEEP_SUB_DELETE, id, NULL, 0, 0);
 }
 
 status_t user_get_by_id(connection conn, dbid_t id, User u)
