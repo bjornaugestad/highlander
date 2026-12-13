@@ -71,6 +71,7 @@ int cli_error(const char *operation, int cause)
         case ENOENT: return CLI_NOTFOUND;
         case EAGAIN: return CLI_RETRY;
         case EINVAL: return CLI_INVALID;
+        case EBUSY: return CLI_BUSY;
         default: return CLI_ERROR;
     }
 }

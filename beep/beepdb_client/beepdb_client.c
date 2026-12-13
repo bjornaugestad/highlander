@@ -16,6 +16,7 @@ static status_t reply_error(uint16_t status)
         case BEEP_STATUS_RETRY:   return fail(EAGAIN);
         case BEEP_STATUS_IO:      return fail(EIO);
         case BEEP_STATUS_NOTFOUND: return fail(ENOENT);
+        case BEEP_STATUS_BUSY:   return fail(EBUSY);
         default:                 return fail(EPROTO);
     }
 }
@@ -105,6 +106,106 @@ status_t user_get_by_id(connection conn, dbid_t id, User u)
         return fail(EPROTO);
 
     *u = record;
+    errno = old_errno;
+    return success;
+}
+
+static status_t get_by_key(connection conn, uint16_t request,
+    const char *val, size_t maxlen, User u)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_USER_GET_BY_NAME
+        || request == BEEP_USER_GET_BY_NICK
+        || request == BEEP_USER_GET_BY_EMAIL);
+    assert(val != NULL);
+    assert(maxlen > 0 && maxlen <= EMAIL_MAX);
+    assert(u != NULL);
+
+    size_t n = strlen(val);
+    if (n == 0 || n > maxlen)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_string(conn, val)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+
+    struct user_tag record;
+    user_init(&record);
+    errno = 0;
+    if (!user_recv(&record, conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (user_id(&record) <= 0)
+        return fail(EPROTO);
+
+    const char *actual;
+    switch (request) {
+        case BEEP_USER_GET_BY_NAME: actual = user_name(&record); break;
+        case BEEP_USER_GET_BY_NICK: actual = user_nick(&record); break;
+        case BEEP_USER_GET_BY_EMAIL: actual = user_email(&record); break;
+        default: return fail(EPROTO);
+    }
+    if (strcmp(actual, val) != 0)
+        return fail(EPROTO);
+
+    *u = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t user_get_by_name(connection conn, const char *val, User u)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(conn, BEEP_USER_GET_BY_NAME, val, NAME_MAX, u);
+}
+
+status_t user_get_by_nick(connection conn, const char *val, User u)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(conn, BEEP_USER_GET_BY_NICK, val, NICK_MAX, u);
+}
+
+status_t user_get_by_email(connection conn, const char *val, User u)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(conn, BEEP_USER_GET_BY_EMAIL, val, EMAIL_MAX, u);
+}
+
+status_t user_delete(connection conn, dbid_t id)
+{
+    assert(conn != NULL);
+
+    if (id <= 0)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_USER_DEL };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+
     errno = old_errno;
     return success;
 }

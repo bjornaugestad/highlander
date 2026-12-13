@@ -144,7 +144,7 @@ BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
 BEEPTEST_SRC := beep/tests/bdb_client.c
-BEEPCLI_NAMES := user_add user_get user_update
+BEEPCLI_NAMES := user_add user_get user_update user_delete
 BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
 	beep/tools/cli_common.c
 

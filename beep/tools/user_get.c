@@ -77,10 +77,23 @@ int main(int argc, char **argv)
 {
     uint16_t port;
     int pos = cli_options(argc, argv, &port);
-    dbid_t id;
+    dbid_t id = 0;
+    status_t (*lookup)(connection, const char *, User) = NULL;
+    if (pos >= 0 && argc - pos == 3) {
+        if (strcmp(argv[pos], "name") == 0)
+            lookup = user_get_by_name;
+        else if (strcmp(argv[pos], "nick") == 0)
+            lookup = user_get_by_nick;
+        else if (strcmp(argv[pos], "email") == 0)
+            lookup = user_get_by_email;
+        if (lookup != NULL)
+            pos++;
+    }
     if (pos < 0 || argc - pos != 2
-    || !cli_int64(argv[pos], &id) || id <= 0) {
-        fprintf(stderr, "Usage: %s [-p port] id field\n", argv[0]);
+    || (lookup == NULL && (!cli_int64(argv[pos], &id) || id <= 0))) {
+        fprintf(stderr, "Usage: %s [-p port] id field\n"
+            "       %s [-p port] name|nick|email key field\n",
+            argv[0], argv[0]);
         return CLI_USAGE;
     }
     tcp_client clnt = cli_connect(port);
@@ -88,9 +101,11 @@ int main(int argc, char **argv)
     if (u == NULL)
         return cli_close(clnt, "user_new", ENOMEM);
     errno = 0;
-    status_t rc = user_get_by_id(tcp_client_connection(clnt), id, u);
+    connection conn = tcp_client_connection(clnt);
+    status_t rc = lookup != NULL ? lookup(conn, argv[pos], u)
+        : user_get_by_id(conn, id, u);
     int cause = rc ? 0 : (errno != 0 ? errno : EIO);
-    int result = cli_close(clnt, "user_get_by_id", cause);
+    int result = cli_close(clnt, "user_get", cause);
     if (result == EXIT_SUCCESS) {
         if (!print_field(u, argv[pos + 1])) {
             fprintf(stderr, "Unknown field: %s\n", argv[pos + 1]);

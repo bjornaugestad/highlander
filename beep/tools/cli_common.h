@@ -11,7 +11,8 @@ enum {
     CLI_EXISTS = 3,
     CLI_NOTFOUND = 4,
     CLI_RETRY = 5,
-    CLI_INVALID = 6
+    CLI_INVALID = 6,
+    CLI_BUSY = 7
 };
 
 // Returns the first positional argument, or -1 on invalid options.

@@ -38,6 +38,10 @@
 
 #define BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL     0x11
 
+#define BEEP_USER_GET_BY_NAME                       0x12
+#define BEEP_USER_GET_BY_NICK                       0x13
+#define BEEP_USER_GET_BY_EMAIL                      0x14
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1
@@ -45,6 +49,7 @@
 #define BEEP_STATUS_RETRY   3
 #define BEEP_STATUS_IO      4
 #define BEEP_STATUS_NOTFOUND 5
+#define BEEP_STATUS_BUSY     6
 
 
 

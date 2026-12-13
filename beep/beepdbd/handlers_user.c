@@ -78,6 +78,68 @@ status_t user_get_by_id_handler(connection conn, uint16_t request)
     return connection_flush(conn);
 }
 
+status_t user_get_by_key_handler(connection conn, uint16_t request)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_USER_GET_BY_NAME
+        || request == BEEP_USER_GET_BY_NICK
+        || request == BEEP_USER_GET_BY_EMAIL);
+
+    email_t val;
+    if (!readbuf_object_start(conn)
+    ||  !readbuf_string(conn, val, sizeof val)
+    ||  !readbuf_object_end(conn))
+        return failure;
+
+    bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+    struct user_tag record;
+    status_t rc;
+    switch (request) {
+        case BEEP_USER_GET_BY_NAME:
+            rc = bdb_user_get_by_name(db, val, &record);
+            break;
+        case BEEP_USER_GET_BY_NICK:
+            rc = bdb_user_get_by_nick(db, val, &record);
+            break;
+        case BEEP_USER_GET_BY_EMAIL:
+            rc = bdb_user_get_by_email(db, val, &record);
+            break;
+        default:
+            return failure;
+    }
+
+    struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
+    if (!rc)
+        r.status = reply_status(errno);
+    if (!writebuf_reply(conn, &r))
+        return failure;
+    if (r.status != BEEP_STATUS_OK)
+        return success;
+    if (!user_write(&record, conn))
+        return failure;
+    return connection_flush(conn);
+}
+
+status_t user_delete_handler(connection conn, uint16_t request)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_USER_DEL);
+
+    dbid_t id;
+    if (!readbuf_object_start(conn)
+    ||  !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return failure;
+
+    bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+    struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
+    if (!bdb_user_delete(db, id))
+        r.status = reply_status(errno);
+    return writebuf_reply(conn, &r);
+}
+
 status_t user_change_handler(connection conn, uint16_t request)
 {
     assert(conn != NULL);

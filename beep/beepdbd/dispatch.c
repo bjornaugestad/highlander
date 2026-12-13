@@ -13,6 +13,10 @@ typedef status_t (*request_handler)(connection, uint16_t);
 static const request_handler handlers[] = {
     [BEEP_USER_ADD] = user_add_handler,
     [BEEP_USER_GET_BY_ID] = user_get_by_id_handler,
+    [BEEP_USER_GET_BY_NAME] = user_get_by_key_handler,
+    [BEEP_USER_GET_BY_NICK] = user_get_by_key_handler,
+    [BEEP_USER_GET_BY_EMAIL] = user_get_by_key_handler,
+    [BEEP_USER_DEL] = user_delete_handler,
     [BEEP_USER_UPDATE_NAME] = user_change_handler,
     [BEEP_USER_UPDATE_NICK] = user_change_handler,
     [BEEP_USER_UPDATE_EMAIL] = user_change_handler,
@@ -36,6 +40,7 @@ uint16_t reply_status(int cause)
         case EEXIST: return BEEP_STATUS_EXISTS;
         case EAGAIN: return BEEP_STATUS_RETRY;
         case ENOENT: return BEEP_STATUS_NOTFOUND;
+        case EBUSY:  return BEEP_STATUS_BUSY;
         default:     return BEEP_STATUS_IO;
     }
 }

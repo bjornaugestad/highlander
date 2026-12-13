@@ -160,6 +160,14 @@ status_t bdb_server_rollback(bdb_server p, DB_TXN *txn);
 // Assigns the id after commit; leaves u unchanged on failure.
 status_t bdb_user_add(bdb_server srv, User u);
 status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u);
+status_t bdb_user_get_by_name(bdb_server srv,
+    const char *val, User u);
+status_t bdb_user_get_by_nick(bdb_server srv,
+    const char *val, User u);
+status_t bdb_user_get_by_email(bdb_server srv,
+    const char *val, User u);
+// Physical deletion; EBUSY if a restrictive foreign key remains.
+status_t bdb_user_delete(bdb_server srv, dbid_t id);
 struct user_change;
 status_t bdb_user_change(bdb_server srv, const struct user_change *c);
 

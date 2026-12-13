@@ -15,6 +15,14 @@ status_t user_add(connection conn, User u);
 // Get leaves u unchanged on failure. Updates change only the named
 // fields. No implicit timestamps or changes to derived counters.
 status_t user_get_by_id(connection conn, dbid_t id, User u);
+status_t user_get_by_name(connection conn,
+    const char *val, User u);
+status_t user_get_by_nick(connection conn,
+    const char *val, User u);
+status_t user_get_by_email(connection conn,
+    const char *val, User u);
+// Physical deletion; EBUSY if a restrictive foreign key remains.
+status_t user_delete(connection conn, dbid_t id);
 status_t user_update_name(connection conn, dbid_t id,
     const char *val);
 status_t user_update_nick(connection conn, dbid_t id,

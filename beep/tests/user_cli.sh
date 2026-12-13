@@ -10,6 +10,7 @@ port=$2
 add() { "$BEEP_CLI_DIR/beep_user_add" -p "$port" "$@"; }
 get() { "$BEEP_CLI_DIR/beep_user_get" -p "$port" "$@"; }
 update() { "$BEEP_CLI_DIR/beep_user_update" -p "$port" "$@"; }
+delete() { "$BEEP_CLI_DIR/beep_user_delete" -p "$port" "$@"; }
 
 fail()
 {
@@ -26,14 +27,19 @@ expect()
         fail "$*: expected '$wanted', got '$actual'"
 }
 
+stderr=$(mktemp)
+trap 'rm -f -- "$stderr"' EXIT
+
 expect_status()
 {
     wanted=$1
     shift
     rc=0
-    actual=$("$@") || rc=$?
-    [ "$rc" -eq "$wanted" ] ||
+    actual=$("$@" 2>"$stderr") || rc=$?
+    if [ "$rc" -ne "$wanted" ]; then
+        cat "$stderr" >&2
         fail "$*: expected exit $wanted, got $rc"
+    fi
     [ -z "$actual" ] || fail "$*: unexpected stdout: '$actual'"
 }
 
@@ -130,4 +136,45 @@ for pid in $pids; do
     wait "$pid" || rc=1
 done
 [ "$rc" -eq 0 ] || fail 'parallel reads failed'
+# Secondary lookups must follow changes and respect unique keys.
+expect "$alice" get name cli_alice id
+expect "$alice" get nick 'Alice Example' id
+expect "$alice" get email cli_alice@example.invalid id
+expect "$bob" get name cli_bob2 id
+expect "$bob" get nick 'Bob Updated' id
+expect "$bob" get email cli_bob2@example.invalid id
+expect "$reused" get name cli_bob id
+expect "$reused" get nick 'Bob Example' id
+expect "$reused" get email cli_bob@example.invalid id
+expect_status 4 get name no_such_cli_user id
+expect_status 4 get nick no_such_cli_nick id
+expect_status 4 get email no_such_cli_email@example.invalid id
+expect_status 6 get name '' id
+
+# Alice is referenced by Bob. The rejected delete must roll back.
+expect_status 7 delete "$alice"
+expect "$alice" get name cli_alice id
+expect "$alice" get "$bob" recommended_by_user
+expect_status 4 delete 9223372036854775807
+expect_status 2 delete 0
+
+# Delete Bob first; all three unique keys must be released.
+expect '' delete "$bob"
+expect_status 4 get "$bob" id
+expect_status 4 get name cli_bob2 id
+expect_status 4 get nick 'Bob Updated' id
+expect_status 4 get email cli_bob2@example.invalid id
+expect_status 4 delete "$bob"
+expect_status 4 update "$bob" flags 1 0
+replacement=$(add cli_bob2 'Bob Updated' cli_bob2@example.invalid 400)
+[ "$replacement" -gt "$bob" ] || fail 'deleted ID reused'
+expect "$replacement" get name cli_bob2 id
+expect '' delete "$alice"
+expect_status 4 get "$alice" id
+expect_status 4 get name cli_alice id
+expect_status 4 get nick 'Alice Example' id
+expect_status 4 get email cli_alice@example.invalid id
+expect '' delete "$replacement"
+expect '' delete "$reused"
+
 printf '%s\n' 'user_cli: checks passed'

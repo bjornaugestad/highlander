@@ -88,6 +88,8 @@ static int user_db_errno(int ret)
 
     switch (ret) {
         case DB_KEYEXIST:       return EEXIST;
+        case DB_NOTFOUND:       return ENOENT;
+        case DB_FOREIGN_CONFLICT: return EBUSY;
         case DB_LOCK_DEADLOCK:
         case DB_LOCK_NOTGRANTED: return EAGAIN;
         default:                return EIO;
@@ -250,6 +252,106 @@ status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u)
         return fail(EIO);
 
     *u = record;
+    errno = old_errno;
+    return success;
+}
+
+// Fetch the primary key and record from a unique secondary index.
+static status_t get_by_key(bdb_server srv, int index, const char *val,
+    size_t maxlen, User u)
+{
+    assert(srv != NULL);
+    assert(index == DB_USER_NAME || index == DB_USER_NICK
+        || index == DB_USER_EMAIL);
+    assert(val != NULL);
+    assert(maxlen > 0 && maxlen <= EMAIL_MAX);
+    assert(u != NULL);
+
+    size_t n = strlen(val);
+    if (n == 0 || n > maxlen)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    DB *db = bdb_server_get_db(srv, index);
+    struct user_tag record;
+    dbid_t id;
+    DBT key = {0}, pkey = {0}, data = {0};
+    key.data = (void *)val;
+    key.size = (uint32_t)n + 1;
+    pkey.data = &id;
+    pkey.ulen = sizeof id;
+    pkey.flags = DB_DBT_USERMEM;
+    data.data = &record;
+    data.ulen = user_size();
+    data.flags = DB_DBT_USERMEM;
+
+    int ret = db->pget(db, txn, &key, &pkey, &data, 0);
+    if (ret != 0)
+        return abort_user(srv, txn, user_db_errno(ret));
+    if (pkey.size != sizeof id || data.size != user_size()
+    ||  id <= 0 || user_id(&record) != id)
+        return abort_user(srv, txn, EIO);
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
+    *u = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t bdb_user_get_by_name(bdb_server srv, const char *val, User u)
+{
+    assert(srv != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(srv, DB_USER_NAME, val, NAME_MAX, u);
+}
+
+status_t bdb_user_get_by_nick(bdb_server srv, const char *val, User u)
+{
+    assert(srv != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(srv, DB_USER_NICK, val, NICK_MAX, u);
+}
+
+status_t bdb_user_get_by_email(bdb_server srv, const char *val, User u)
+{
+    assert(srv != NULL);
+    assert(val != NULL);
+    assert(u != NULL);
+
+    return get_by_key(srv, DB_USER_EMAIL, val, EMAIL_MAX, u);
+}
+
+status_t bdb_user_delete(bdb_server srv, dbid_t id)
+{
+    assert(srv != NULL);
+
+    if (id <= 0)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    DB *db = bdb_server_get_db(srv, DB_USER_USER);
+    DBT key = {0};
+    key.data = &id;
+    key.size = sizeof id;
+    int ret = db->del(db, txn, &key, 0);
+    if (ret != 0)
+        return abort_user(srv, txn, user_db_errno(ret));
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
     errno = old_errno;
     return success;
 }
