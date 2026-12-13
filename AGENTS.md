@@ -86,3 +86,13 @@ Public API functions may be used by external applications.
 Absence of callers within the repository does not imply
 dead code. Preserve public API wrappers unless explicitly
 asked to review the API itself.
+
+## Asserts
+- Assert all argument preconditions at function entry.
+- This applies to public functions, static functions and wrappers.
+- Validate untrusted data at the input boundary.
+- Once validated, data is subject to internal precondition assertions.
+- Assertions detect programming errors, not operational failures.
+- Do not replace assertions with defensive runtime checks for
+  conditions that indicate programming errors.
+- Never put side effects inside assertions.
