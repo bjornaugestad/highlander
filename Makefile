@@ -144,6 +144,9 @@ BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
 BEEPTEST_SRC := beep/tests/bdb_client.c
+BEEPCLI_NAMES := user_add user_get user_update
+BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
+	beep/tools/cli_common.c
 
 objects = $(addprefix $(OUTDIR)/,$(1:.c=.o))
 META_O := $(call objects,$(META_SRC))
@@ -155,6 +158,8 @@ BEEPDB_CLIENT_O := $(call objects,$(BEEPDB_CLIENT_SRC))
 BEEP_CLIENT_O := $(call objects,$(BEEP_CLIENT_SRC))
 BEEPD_O := $(call objects,$(BEEPD_SRC))
 BEEPTEST_O := $(call objects,$(BEEPTEST_SRC))
+BEEPCLI_O := $(call objects,$(BEEPCLI_SRC))
+BEEPCLI := $(addprefix $(OUTDIR)/beep_,$(BEEPCLI_NAMES))
 BEEPUSERTEST_O := $(call objects,beep/tests/user_add.c)
 BEEP_USER_ADD_TEST := $(OUTDIR)/beep_user_add_check
 BEEPFKTEST_O := $(call objects,beep/tests/foreign_keys.c)
@@ -169,7 +174,7 @@ BEEPDB_CLIENT := $(OUTDIR)/libbeepdb_client.a
 BEEP_CLIENT := $(OUTDIR)/libbeep_client.a
 LIBS := $(META) $(HTTP) $(CHOPPED) $(BEEPDB_CLIENT) $(BEEP_CLIENT)
 APPS := $(addprefix $(OUTDIR)/,echoserver helloworld choppedworld \
-	beepdbd beepdb_client)
+	beepdbd beepdb_client) $(BEEPCLI)
 ifneq ($(wildcard beep/beepd/main.c),)
 APPS += $(OUTDIR)/beepd
 endif
@@ -199,10 +204,11 @@ $(FLAGS): FORCE
 
 # Private flags cannot propagate to other prerequisites of a target.
 $(BEEPCOMMON_O) $(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) \
-$(BEEPD_O) $(BEEPTEST_O) $(BEEPUSERTEST_O) \
+$(BEEPD_O) $(BEEPTEST_O) $(BEEPUSERTEST_O) $(BEEPCLI_O) \
 $(BEEPFKTEST_O): private EXTRA_CPPFLAGS = -Ibeep/common
 $(BEEPDBD_O) $(BEEPFKTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdbd
-$(BEEPDB_CLIENT_O) $(BEEPTEST_O) $(BEEPUSERTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client
+$(BEEPDB_CLIENT_O) $(BEEPTEST_O) $(BEEPUSERTEST_O) \
+$(BEEPCLI_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client
 $(BEEP_CLIENT_O): private EXTRA_CPPFLAGS += -Ibeep/beep_client
 $(BEEPD_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client -Ibeep/beep_client
 
@@ -234,6 +240,8 @@ $(OUTDIR)/beepdb_client: $(BEEPTEST_O) $(BEEPDB_CLIENT) $(META)
 ifneq ($(wildcard beep/beepd/main.c),)
 $(OUTDIR)/beepd: $(BEEPD_O) $(BEEPDB_CLIENT) $(HTTP) $(META)
 endif
+$(BEEPCLI): $(OUTDIR)/beep_%: $(OUTDIR)/beep/tools/%.o \
+	$(OUTDIR)/beep/tools/cli_common.o $(BEEPDB_CLIENT) $(META)
 $(BEEP_USER_ADD_TEST): $(BEEPUSERTEST_O) $(BEEPDB_CLIENT) $(META)
 $(BEEP_FK_TEST): $(BEEPFKTEST_O) \
 	$(filter-out $(OUTDIR)/beep/beepdbd/main.o,$(BEEPDBD_O)) \
@@ -313,11 +321,13 @@ check-integration: all $(INTEGRATION_TESTS) $(if $(filter check check-all,$(MAKE
 check-all: check check-integration
 
 # Run against a private, disposable database and listener.
-check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST)
+check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf -- "$$dir"' EXIT; \
 		(cd "$$dir" && "$(abspath $(BEEP_FK_TEST))")
+	BEEP_CLI_DIR="$(abspath $(OUTDIR))" \
 	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
-		"$(abspath $(BEEP_USER_ADD_TEST))"
+		"$(abspath $(BEEP_USER_ADD_TEST))" \
+		"$(abspath beep/tests/user_cli.sh)"
 
 # Only the public Meta and Highlander libraries are currently installed.
 INSTALL_SUFFIX ?= $(if $(filter release,$(BUILD)),,_$(BUILD))
@@ -336,7 +346,7 @@ clean:
 
 ALL_O := $(META_O) $(HTTP_O) $(CHOPPED_O) $(BEEPCOMMON_O) \
 	$(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) $(BEEPD_O) \
-	$(BEEPTEST_O) $(BEEPUSERTEST_O) $(BEEPFKTEST_O) \
+	$(BEEPTEST_O) $(BEEPUSERTEST_O) $(BEEPFKTEST_O) $(BEEPCLI_O) \
 	$(ECHO_O) $(HELLO_O) $(TEST_O)
 -include $(addsuffix .d,$(ALL_O))
 
