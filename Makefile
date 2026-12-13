@@ -144,7 +144,7 @@ BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
 BEEPTEST_SRC := beep/tests/bdb_client.c
-BEEPCLI_NAMES := user_add user_get user_update user_delete
+BEEPCLI_NAMES := user_add user_get user_update user_delete user_list
 BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
 	beep/tools/cli_common.c
 
@@ -328,6 +328,7 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
 		"$(abspath $(BEEP_USER_ADD_TEST))" \
 		"$(abspath beep/tests/user_cli.sh)" \
+		"$(abspath beep/tests/user_list.sh)" \
 		"$(abspath beep/tests/user_parallel.sh)" \
 		"$(abspath beep/tests/user_persistence.sh)" --restart \
 		"$(abspath beep/tests/user_persistence.sh)"

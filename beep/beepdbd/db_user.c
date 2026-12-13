@@ -356,6 +356,88 @@ status_t bdb_user_delete(bdb_server srv, dbid_t id)
     return success;
 }
 
+// Read a bounded page in the existing B-tree key order. Cursors and
+// transactions are closed before any network writes take place.
+status_t bdb_user_list(bdb_server srv, dbid_t recommender, dbid_t after,
+    User records, uint32_t limit, uint32_t *count)
+{
+    assert(srv != NULL);
+    assert(records != NULL);
+    assert(count != NULL);
+
+    if (recommender < 0 || after < 0 || limit == 0
+    ||  limit > BEEP_USER_PAGE_MAX)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    bool secondary = recommender != 0;
+    DB *db = bdb_server_get_db(srv,
+        secondary ? DB_USER_RECOMMENDER : DB_USER_USER);
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    DBC *cursor;
+    int ret = db->cursor(db, txn, &cursor, 0);
+    if (ret != 0)
+        return abort_user(srv, txn, user_db_errno(ret));
+
+    dbid_t id = after;
+    dbid_t index_key = recommender;
+    DBT primary = {0}, key = {0}, data = {0};
+    primary.data = &id;
+    primary.size = sizeof id;
+    primary.ulen = sizeof id;
+    primary.flags = DB_DBT_USERMEM;
+    key.data = &index_key;
+    key.size = sizeof index_key;
+    key.ulen = sizeof index_key;
+    key.flags = DB_DBT_USERMEM;
+    data.ulen = user_size();
+    data.flags = DB_DBT_USERMEM;
+
+    uint32_t op = secondary
+        ? (after == 0 ? DB_SET : DB_GET_BOTH_RANGE)
+        : (after == 0 ? DB_FIRST : DB_SET_RANGE);
+    uint32_t n = 0;
+    int cause = 0;
+    while (n < limit) {
+        data.data = &records[n];
+        ret = secondary ? cursor->pget(cursor, &key, &primary, &data, op)
+            : cursor->get(cursor, &primary, &data, op);
+        if (ret == DB_NOTFOUND)
+            break;
+        if (ret != 0) {
+            cause = user_db_errno(ret);
+            break;
+        }
+        if (primary.size != sizeof id || id <= 0
+        ||  data.size != user_size() || records[n].id != id
+        ||  (secondary && (key.size != sizeof index_key
+            || index_key != recommender
+            || records[n].recommended_by_user != recommender))) {
+            cause = EIO;
+            break;
+        }
+        op = secondary ? DB_NEXT_DUP : DB_NEXT;
+        // Range lookup is inclusive; the public continuation is exclusive.
+        if (id != after)
+            n++;
+    }
+
+    ret = cursor->close(cursor);
+    if (ret != 0 && cause == 0)
+        cause = user_db_errno(ret);
+    if (cause != 0)
+        return abort_user(srv, txn, cause);
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
 static int change_key(bdb_server srv, DB_TXN *txn, int index,
     char *dest, size_t size, const char *val)
 {

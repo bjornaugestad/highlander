@@ -187,6 +187,89 @@ status_t user_get_by_email(connection conn, const char *val, User u)
     return get_by_key(conn, BEEP_USER_GET_BY_EMAIL, val, EMAIL_MAX, u);
 }
 
+static status_t list_users(connection conn, uint16_t request,
+    dbid_t recommender, dbid_t after, User *users,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_USER_LIST
+        || request == BEEP_USER_LIST_RECOMMENDED_BY);
+    assert(users != NULL);
+    assert(count != NULL);
+
+    bool secondary = request == BEEP_USER_LIST_RECOMMENDED_BY;
+    if ((secondary && recommender <= 0) || after < 0
+    ||  limit == 0 || limit > BEEP_USER_PAGE_MAX)
+        return fail(EINVAL);
+    for (uint32_t i = 0; i < limit; i++) {
+        assert(users[i] != NULL);
+    }
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  (secondary && !writebuf_int64(conn, recommender))
+    ||  !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+
+    // Stage the entire page so that a failed exchange changes no User.
+    struct user_tag records[BEEP_USER_PAGE_MAX];
+    uint32_t n;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        user_init(&records[i]);
+        if (!user_recv(&records[i], conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t id = user_id(&records[i]);
+        if (id <= 0 || id == after || (secondary
+        && user_recommended_by_user(&records[i]) != recommender))
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (user_id(&records[j]) == id)
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    for (uint32_t i = 0; i < n; i++)
+        *users[i] = records[i];
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t user_list(connection conn, dbid_t after, User *users,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(users != NULL);
+    assert(count != NULL);
+
+    return list_users(conn, BEEP_USER_LIST, 0, after, users, limit, count);
+}
+
+status_t user_list_recommended_by(connection conn, dbid_t recommender,
+    dbid_t after, User *users, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(users != NULL);
+    assert(count != NULL);
+
+    return list_users(conn, BEEP_USER_LIST_RECOMMENDED_BY, recommender,
+        after, users, limit, count);
+}
+
 status_t user_delete(connection conn, dbid_t id)
 {
     assert(conn != NULL);

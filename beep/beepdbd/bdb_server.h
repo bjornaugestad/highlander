@@ -170,6 +170,10 @@ status_t bdb_user_get_by_nick(bdb_server srv,
     const char *val, User u);
 status_t bdb_user_get_by_email(bdb_server srv,
     const char *val, User u);
+// recommender == 0 scans the primary DB, otherwise its secondary index.
+// records is an array of limit struct user_tag objects.
+status_t bdb_user_list(bdb_server srv, dbid_t recommender, dbid_t after,
+    User records, uint32_t limit, uint32_t *count);
 // Physical deletion; EBUSY if a restrictive foreign key remains.
 status_t bdb_user_delete(bdb_server srv, dbid_t id);
 struct user_change;

@@ -42,6 +42,12 @@
 #define BEEP_USER_GET_BY_NICK                       0x13
 #define BEEP_USER_GET_BY_EMAIL                      0x14
 
+#define BEEP_USER_LIST                              0x15
+#define BEEP_USER_LIST_RECOMMENDED_BY               0x16
+
+// Maximum number of records in a single list reply.
+#define BEEP_USER_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

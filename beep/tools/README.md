@@ -8,6 +8,8 @@ is 3000; specify `-p port` before positional arguments to override it.
     beep_user_get [-p port] id field
     beep_user_get [-p port] name|nick|email key field
     beep_user_delete [-p port] id
+    beep_user_list [-p port] after limit
+    beep_user_list [-p port] recommended_by recommender after limit
     beep_user_update [-p port] id field value
     beep_user_update [-p port] id flags set clear
     beep_user_update [-p port] id modpoints points expires
@@ -31,3 +33,10 @@ flags and modpoints. Delete removes a user physically, subject to the
 existing foreign-key constraints. It has no stdout output.
 
 The tools are built by `make` and exercised by `make check-beep`.
+
+List prints one ID per line. Pass 0 as after for the first page, then
+pass the last ID printed as after for the next page. Limit is 1 to 64.
+An empty page succeeds with no stdout. Ordering follows the stored
+B-tree keys (not necessarily numerical ID order); do not compute the
+next key arithmetically. Each page is a separate transaction, not a
+snapshot of the entire scan. The library returns full User records.

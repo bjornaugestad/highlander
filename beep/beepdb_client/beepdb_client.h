@@ -25,6 +25,16 @@ status_t user_get_by_nick(connection conn,
     const char *val, User u);
 status_t user_get_by_email(connection conn,
     const char *val, User u);
+// A page in database key order, not necessarily numerical ID order.
+// after == 0 starts a scan; otherwise pass the last returned ID.
+// users points to limit distinct, initialized User objects.
+// 1 <= limit <= BEEP_USER_PAGE_MAX; zero returned records is EOF.
+// On failure, users and count are unchanged. No cross-page snapshot.
+// A positive recommender with no recommendations returns an empty page.
+status_t user_list(connection conn, dbid_t after, User *users,
+    uint32_t limit, uint32_t *count);
+status_t user_list_recommended_by(connection conn, dbid_t recommender,
+    dbid_t after, User *users, uint32_t limit, uint32_t *count);
 // Physical deletion; EBUSY if a restrictive foreign key remains.
 status_t user_delete(connection conn, dbid_t id);
 status_t user_update_name(connection conn, dbid_t id,

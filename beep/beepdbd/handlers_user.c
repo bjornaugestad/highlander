@@ -140,6 +140,46 @@ status_t user_delete_handler(connection conn, uint16_t request)
     return writebuf_reply(conn, &r);
 }
 
+status_t user_list_handler(connection conn, uint16_t request)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_USER_LIST
+        || request == BEEP_USER_LIST_RECOMMENDED_BY);
+
+    bool secondary = request == BEEP_USER_LIST_RECOMMENDED_BY;
+    dbid_t recommender = 0, after;
+    uint32_t limit;
+    if (!readbuf_object_start(conn)
+    ||  (secondary && !readbuf_int64(conn, &recommender))
+    ||  !readbuf_int64(conn, &after)
+    ||  !readbuf_uint32(conn, &limit)
+    ||  !readbuf_object_end(conn))
+        return failure;
+
+    bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+    struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
+    struct user_tag records[BEEP_USER_PAGE_MAX];
+    uint32_t count = 0;
+    if (secondary && recommender <= 0)
+        r.status = BEEP_STATUS_INVALID;
+    else if (!bdb_user_list(db, recommender, after, records, limit, &count))
+        r.status = reply_status(errno);
+    if (!writebuf_reply(conn, &r))
+        return failure;
+    if (r.status != BEEP_STATUS_OK)
+        return success;
+
+    if (!writebuf_array_start(conn) || !writebuf_uint32(conn, count))
+        return failure;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!user_write(&records[i], conn))
+            return failure;
+    }
+    return writebuf_array_end(conn) && connection_flush(conn)
+        ? success : failure;
+}
+
 status_t user_change_handler(connection conn, uint16_t request)
 {
     assert(conn != NULL);
