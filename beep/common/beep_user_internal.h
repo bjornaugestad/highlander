@@ -5,6 +5,7 @@
 
 struct user_tag {
     dbid_t id;
+    dbid_t recommended_by_user;
     timestamp created;
 
     timestamp modified;
@@ -16,6 +17,7 @@ struct user_tag {
     timestamp cannot_moderate_until;
     timestamp cannot_metamoderate_until;
     timestamp ghosted_until;
+    timestamp cannot_recommend_until;
 
     uint64_t posts;
     uint64_t comments;

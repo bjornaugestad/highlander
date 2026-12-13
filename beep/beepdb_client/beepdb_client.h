@@ -31,6 +31,8 @@ status_t user_update_cannot_moderate_until(connection conn,
     dbid_t id, timestamp val);
 status_t user_update_cannot_metamoderate_until(connection conn,
     dbid_t id, timestamp val);
+status_t user_update_cannot_recommend_until(connection conn,
+    dbid_t id, timestamp val);
 status_t user_update_ghosted_until(connection conn,
     dbid_t id, timestamp val);
 // Set and clear disjoint bits without replacing the flags word.

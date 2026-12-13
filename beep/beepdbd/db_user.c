@@ -75,7 +75,7 @@ static bool user_valid_for_insert(User u)
     ||  strlen(user_email(u)) == 0)
         return false;
 
-    if (user_id(u) != 0)
+    if (user_id(u) != 0 || user_recommended_by_user(u) < 0)
         return false;
 
     return true;
@@ -118,6 +118,9 @@ static int check_unique(bdb_server srv, DB_TXN *txn, int index,
     return user_db_errno(ret);
 }
 
+static int load_user(DB *db, DB_TXN *txn, dbid_t id, User u,
+    uint32_t flags);
+
 status_t bdb_user_add(bdb_server srv, User u)
 {
     assert(srv != NULL);
@@ -131,7 +134,16 @@ status_t bdb_user_add(bdb_server srv, User u)
     if (txn == NULL)
         return fail(EIO);
 
-    int cause = check_unique(srv, txn, DB_USER_NAME, user_name(u));
+    int cause = 0;
+    dbid_t recommender = user_recommended_by_user(u);
+    if (recommender != 0) {
+        struct user_tag record;
+        cause = load_user(dbp, txn, recommender, &record, 0);
+        if (cause != 0)
+            goto err;
+    }
+
+    cause = check_unique(srv, txn, DB_USER_NAME, user_name(u));
     if (cause == 0)
         cause = check_unique(srv, txn, DB_USER_NICK, user_nick(u));
     if (cause == 0)
@@ -300,6 +312,9 @@ static int apply_change(bdb_server srv, DB_TXN *txn, User u,
             break;
         case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
             user_set_cannot_metamoderate_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL:
+            user_set_cannot_recommend_until(u, c->when);
             break;
         case BEEP_USER_UPDATE_GHOSTED_UNTIL:
             user_set_ghosted_until(u, c->when);

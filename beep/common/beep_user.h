@@ -18,6 +18,7 @@ User user_init(void *mem);
 
 // Setters
 void user_set_id(User, dbid_t);
+void user_set_recommended_by_user(User, dbid_t);
 void user_set_name(User, const char *);
 void user_set_nick(User, const char *);
 void user_set_email(User, const char *);
@@ -30,6 +31,7 @@ void user_set_cannot_post_until(User, timestamp);
 void user_set_cannot_moderate_until(User, timestamp);
 void user_set_cannot_metamoderate_until(User, timestamp);
 void user_set_ghosted_until(User, timestamp);
+void user_set_cannot_recommend_until(User, timestamp);
 void user_set_posts(User, uint64_t);
 void user_set_comments(User, uint64_t);
 void user_set_post_upvotes(User, uint64_t);
@@ -45,6 +47,7 @@ void user_set_modpoints(User, uint32_t);
 
 // Getters
 dbid_t       user_id(User);
+dbid_t       user_recommended_by_user(User);
 const char * user_name(User);
 const char * user_nick(User);
 const char * user_email(User);
@@ -57,6 +60,7 @@ timestamp    user_cannot_post_until(User);
 timestamp    user_cannot_moderate_until(User);
 timestamp    user_cannot_metamoderate_until(User);
 timestamp    user_ghosted_until(User);
+timestamp    user_cannot_recommend_until(User);
 uint64_t     user_posts(User);
 uint64_t     user_comments(User);
 uint64_t     user_post_upvotes(User);

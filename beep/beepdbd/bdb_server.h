@@ -110,6 +110,37 @@
 #define DB_NOTIFICATION_COMMENT              0x5f
 #define DB_NOTIFICATION_MESSAGE              0x60
 
+#define DB_TAG                                   0x61
+#define DB_TAG_SEQUENCE                          0x62
+#define DB_TAG_NAME                              0x63
+#define DB_POST_TAG                              0x64
+#define DB_POST_TAG_POST                         0x65
+#define DB_POST_TAG_TAG                          0x66
+
+#define DB_MEDIA_BLOB                            0x67
+#define DB_MEDIA_BLOB_SEQUENCE                   0x68
+#define DB_MEDIA_BLOB_SHA256                     0x69
+#define DB_MEDIA_BLOB_STATUS                     0x6a
+#define DB_MEDIA                                 0x6b
+#define DB_MEDIA_SEQUENCE                        0x6c
+#define DB_MEDIA_BLOB_ID                         0x6d
+#define DB_MEDIA_USER                            0x6e
+#define DB_MEDIA_SCAN                            0x6f
+#define DB_MEDIA_SCAN_SEQUENCE                   0x70
+#define DB_MEDIA_SCAN_BLOB                       0x71
+#define DB_MEDIA_REVIEW                          0x72
+#define DB_MEDIA_REVIEW_SEQUENCE                 0x73
+#define DB_MEDIA_REVIEW_BLOB                     0x74
+#define DB_MEDIA_REVIEW_REVIEWER                 0x75
+#define DB_POST_MEDIA                            0x76
+#define DB_POST_MEDIA_POST                       0x77
+#define DB_POST_MEDIA_MEDIA                      0x78
+#define DB_COMMENT_MEDIA                         0x79
+#define DB_COMMENT_MEDIA_COMMENT                 0x7a
+#define DB_COMMENT_MEDIA_MEDIA                   0x7b
+
+#define DB_USER_RECOMMENDER                      0x7c
+
 // Stuff we need to integrate bdb_server with meta_process
 typedef struct bdb_server_tag *bdb_server;
 

@@ -192,6 +192,7 @@ static void *beep_callback(void *arg)
             case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
             case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
             case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+            case BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL:
             case BEEP_USER_UPDATE_GHOSTED_UNTIL:
             case BEEP_USER_UPDATE_FLAGS:
             case BEEP_USER_UPDATE_MODPOINTS:

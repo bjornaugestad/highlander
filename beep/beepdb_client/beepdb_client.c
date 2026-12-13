@@ -190,6 +190,7 @@ static status_t change_timestamp(connection conn, uint16_t request,
         || request == BEEP_USER_UPDATE_CANNOT_POST_UNTIL
         || request == BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL
         || request == BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL
+        || request == BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL
         || request == BEEP_USER_UPDATE_GHOSTED_UNTIL);
 
     struct user_change c = { .request = request, .id = id, .when = val };
@@ -238,6 +239,15 @@ status_t user_update_cannot_metamoderate_until(connection conn,
     assert(conn != NULL);
 
     return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL,
+        id, val);
+}
+
+status_t user_update_cannot_recommend_until(connection conn,
+    dbid_t id, timestamp val)
+{
+    assert(conn != NULL);
+
+    return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL,
         id, val);
 }
 

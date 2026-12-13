@@ -309,6 +309,52 @@ static void test_updates(void)
     user_free(u);
 }
 
+static void test_recommendations(void)
+{
+    tcp_client clnt = connect_db();
+    connection conn = tcp_client_connection(clnt);
+    User u = user_new();
+    CHECK(u != NULL);
+    user_set_name(u, "recommended_name");
+    user_set_nick(u, "recommended_nick");
+    user_set_email(u, "recommended@example.invalid");
+    user_set_created(u, test_created);
+    CHECK(user_recommended_by_user(u) == 0);
+    CHECK(user_cannot_recommend_until(u) == 0);
+
+    user_set_recommended_by_user(u, INT64_MAX);
+    CHECK(user_add(conn, u) == failure);
+    CHECK(errno == ENOENT);
+    CHECK(user_id(u) == 0);
+    CHECK(user_recommended_by_user(u) == INT64_MAX);
+    disconnect_db(clnt);
+
+    clnt = connect_db();
+    conn = tcp_client_connection(clnt);
+    CHECK(last_id > 0);
+    user_set_recommended_by_user(u, last_id);
+    errno = EDOM;
+    CHECK(user_add(conn, u) == success);
+    CHECK(errno == EDOM);
+    dbid_t id = user_id(u);
+    CHECK(id > last_id);
+    CHECK(user_update_cannot_recommend_until(conn, id, 1234) == success);
+    CHECK(user_update_flags(conn, id, 8, 0) == success);
+    CHECK(user_get_by_id(conn, id, u) == success);
+    CHECK(user_recommended_by_user(u) == last_id);
+    CHECK(user_cannot_recommend_until(u) == 1234);
+    CHECK(user_flags(u) == 8);
+    CHECK(user_update_cannot_recommend_until(conn, id, 0) == success);
+    CHECK(user_get_by_id(conn, id, u) == success);
+    CHECK(user_cannot_recommend_until(u) == 0);
+    CHECK(user_recommended_by_user(u) == last_id);
+    CHECK(user_flags(u) == 8);
+    CHECK(user_created(u) == test_created);
+    CHECK(strcmp(user_name(u), "recommended_name") == 0);
+    user_free(u);
+    disconnect_db(clnt);
+}
+
 int main(int argc, char *argv[])
 {
     int c;
@@ -332,5 +378,7 @@ int main(int argc, char *argv[])
     puts("user_add: 19 insert attempts passed");
     test_updates();
     puts("user_update: checks passed");
+    test_recommendations();
+    puts("user_recommendation: checks passed");
     return EXIT_SUCCESS;
 }

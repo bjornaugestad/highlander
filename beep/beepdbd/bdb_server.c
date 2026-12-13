@@ -301,6 +301,90 @@ static struct database databases[] = {
     { DB_NOTIFICATION_MESSAGE, NULL, NULL, "notifications_message.db",
         NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
         DEFAULT_MODE_FLAGS },
+    { DB_TAG, NULL, NULL, "tags.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_TAG_SEQUENCE, NULL, NULL, "tags_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_TAG_NAME, NULL, NULL, "tags_name.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_TAG, NULL, NULL, "post_tags.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_TAG_POST, NULL, NULL, "post_tags_post.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_TAG_TAG, NULL, NULL, "post_tags_tag.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_BLOB, NULL, NULL, "media_blobs.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_BLOB_SEQUENCE, NULL, NULL, "media_blobs_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_BLOB_SHA256, NULL, NULL, "media_blobs_sha256.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_BLOB_STATUS, NULL, NULL, "media_blobs_status.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA, NULL, NULL, "media.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_SEQUENCE, NULL, NULL, "media_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_BLOB_ID, NULL, NULL, "media_blob_id.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_USER, NULL, NULL, "media_user.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_SCAN, NULL, NULL, "media_scans.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_SCAN_SEQUENCE, NULL, NULL, "media_scans_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_SCAN_BLOB, NULL, NULL, "media_scans_blob.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_REVIEW, NULL, NULL, "media_reviews.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_REVIEW_SEQUENCE, NULL, NULL, "media_reviews_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_REVIEW_BLOB, NULL, NULL, "media_reviews_blob.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_MEDIA_REVIEW_REVIEWER, NULL, NULL, "media_reviews_reviewer.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_MEDIA, NULL, NULL, "post_media.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_MEDIA_POST, NULL, NULL, "post_media_post.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_POST_MEDIA_MEDIA, NULL, NULL, "post_media_media.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MEDIA, NULL, NULL, "comment_media.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MEDIA_COMMENT, NULL, NULL, "comment_media_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MEDIA_MEDIA, NULL, NULL, "comment_media_media.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+    { DB_USER_RECOMMENDER, NULL, NULL, "users_recommender.db",
+        NULL, DB_BTREE, DB_DUPSORT,
+        DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
 };
 
 static struct sequence {
@@ -334,6 +418,16 @@ static struct sequence {
         {0, }, "messages_sequence", 1},
     { DB_NOTIFICATION, DB_NOTIFICATION_SEQUENCE, NULL,
         {0, }, "notifications_sequence", 1},
+    { DB_TAG, DB_TAG_SEQUENCE, NULL,
+        {0, }, "tags_sequence", 1},
+    { DB_MEDIA_BLOB, DB_MEDIA_BLOB_SEQUENCE, NULL,
+        {0, }, "media_blobs_sequence", 1},
+    { DB_MEDIA, DB_MEDIA_SEQUENCE, NULL,
+        {0, }, "media_sequence", 1},
+    { DB_MEDIA_SCAN, DB_MEDIA_SCAN_SEQUENCE, NULL,
+        {0, }, "media_scans_sequence", 1},
+    { DB_MEDIA_REVIEW, DB_MEDIA_REVIEW_SEQUENCE, NULL,
+        {0, }, "media_reviews_sequence", 1},
 };
 
 static status_t close_databases(void)
@@ -590,6 +684,20 @@ INDEX_FIELD(get_messages_recipient_id,
 INDEX_FIELD(get_notifications_user_id,
     notification_tag, user_id, data, key)
 
+INDEX_FIELD(get_post_tag_post, post_tag_key, post_id, key, data)
+INDEX_FIELD(get_post_tag_tag, post_tag_key, tag_id, key, data)
+
+INDEX_FIELD(get_media_blob_status, media_blob_tag, status, data, key)
+INDEX_FIELD(get_media_blob_id, media_tag, content_id, data, key)
+INDEX_FIELD(get_media_user_id, media_tag, user_id, data, key)
+INDEX_FIELD(get_media_scan_blob_id, media_scan_tag, blob_id, data, key)
+INDEX_FIELD(get_media_review_blob_id, media_review_tag, blob_id, data, key)
+INDEX_FIELD(get_media_review_reviewer_id, media_review_tag, reviewer_id, data, key)
+INDEX_FIELD(get_post_media_post, post_media_key, post_id, key, data)
+INDEX_FIELD(get_post_media_media, post_media_key, media_id, key, data)
+INDEX_FIELD(get_comment_media_comment, comment_media_key, comment_id, key, data)
+INDEX_FIELD(get_comment_media_media, comment_media_key, media_id, key, data)
+
 #undef INDEX_FIELD
 
 // Optional references do not contribute a key when absent.
@@ -641,6 +749,8 @@ INDEX_OPTIONAL_ID(get_notifications_comment_id,
 INDEX_OPTIONAL_ID(get_notifications_message_id,
     notification_tag, message_id)
 
+INDEX_OPTIONAL_ID(get_user_recommender, user_tag, recommended_by_user)
+
 #undef INDEX_OPTIONAL_ID
 
 // Unique pairs borrow two adjacent dbid_t fields from the record.
@@ -686,6 +796,49 @@ static int get_comment_parent(DB *db, const DBT *key, const DBT *data,
     memcpy(&parent, out->data, sizeof parent);
     // Root comments have no parent; find them via the post index.
     return parent == 0 ? DB_DONOTINDEX : 0;
+}
+
+static int get_tag_name(DB *db, const DBT *key, const DBT *data, DBT *out)
+{
+    assert(db != NULL);
+    assert(key != NULL);
+    assert(data != NULL);
+    assert(out != NULL);
+    (void)db;
+    (void)key;
+    int ret = field_key(data, offsetof(struct tag_tag, name),
+        sizeof(name_t), out);
+    if (ret != 0)
+        return ret;
+    const char *end = memchr(out->data, '\0', out->size);
+    if (end == NULL || end == out->data)
+        return EINVAL;
+    out->size = (uint32_t)(end - (const char *)out->data) + 1;
+    return 0;
+}
+
+static int get_media_blob_sha256(DB *db, const DBT *key,
+    const DBT *data, DBT *out)
+{
+    assert(db != NULL);
+    assert(key != NULL);
+    assert(data != NULL);
+    assert(out != NULL);
+    (void)db;
+    (void)key;
+    int ret = field_key(data, offsetof(struct media_blob_tag, sha256),
+        sizeof(sha256_t), out);
+    if (ret != 0)
+        return ret;
+    const char *hex = out->data;
+    for (size_t i = 0; i < sizeof(sha256_t) - 1; i++) {
+        if (!((hex[i] >= '0' && hex[i] <= '9')
+        ||    (hex[i] >= 'a' && hex[i] <= 'f')))
+            return EINVAL;
+    }
+    if (hex[sizeof(sha256_t) - 1] != '\0')
+        return EINVAL;
+    return 0;
 }
 
 const struct association {
@@ -817,6 +970,36 @@ const struct association {
         get_notifications_comment_id, DB_AUTO_COMMIT | DB_CREATE },
     { DB_NOTIFICATION, DB_NOTIFICATION_MESSAGE,
         get_notifications_message_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_TAG, DB_TAG_NAME,
+        get_tag_name, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_TAG, DB_POST_TAG_POST,
+        get_post_tag_post, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_TAG, DB_POST_TAG_TAG,
+        get_post_tag_tag, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA_BLOB, DB_MEDIA_BLOB_SHA256,
+        get_media_blob_sha256, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA_BLOB, DB_MEDIA_BLOB_STATUS,
+        get_media_blob_status, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA, DB_MEDIA_BLOB_ID,
+        get_media_blob_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA, DB_MEDIA_USER,
+        get_media_user_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA_SCAN, DB_MEDIA_SCAN_BLOB,
+        get_media_scan_blob_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA_REVIEW, DB_MEDIA_REVIEW_BLOB,
+        get_media_review_blob_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MEDIA_REVIEW, DB_MEDIA_REVIEW_REVIEWER,
+        get_media_review_reviewer_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_MEDIA, DB_POST_MEDIA_POST,
+        get_post_media_post, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_MEDIA, DB_POST_MEDIA_MEDIA,
+        get_post_media_media, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_MEDIA, DB_COMMENT_MEDIA_COMMENT,
+        get_comment_media_comment, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_MEDIA, DB_COMMENT_MEDIA_MEDIA,
+        get_comment_media_media, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_USER_USER, DB_USER_RECOMMENDER,
+        get_user_recommender, DB_AUTO_COMMIT | DB_CREATE },
 };
 
 

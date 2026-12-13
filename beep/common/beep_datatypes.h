@@ -12,5 +12,7 @@ typedef char email_t[EMAIL_MAX + 1];
 typedef char nick_t[NICK_MAX + 1];
 typedef char text_t[TEXT_MAX + 1];
 
+// Lower-case hexadecimal SHA-256, including the terminating NUL.
+typedef char sha256_t[65];
 #endif
 

@@ -7,6 +7,12 @@
 #define NICK_MAX NAME_MAX
 #define TEXT_MAX 1023
 
+// Media blob publication state. Pending is the zero-initialized state.
+#define MEDIA_PENDING      0
+#define MEDIA_APPROVED     1
+#define MEDIA_QUARANTINED  2
+#define MEDIA_REJECTED     3
+
 // FIRST OF ALL, so we never forget: Message IDs. Each server request
 // has an ID which must be unique and will be used by the dispatcher
 // to locate the handler function.
@@ -29,6 +35,8 @@
 #define BEEP_USER_UPDATE_GHOSTED_UNTIL              0x0e
 #define BEEP_USER_UPDATE_FLAGS                      0x0f
 #define BEEP_USER_UPDATE_MODPOINTS                  0x10
+
+#define BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL     0x11
 
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0

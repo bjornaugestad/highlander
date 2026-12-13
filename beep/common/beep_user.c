@@ -358,6 +358,31 @@ uint32_t user_modpoints(User u)
     return u->modpoints;
 }
 
+void user_set_recommended_by_user(User u, dbid_t val)
+{
+    assert(u != NULL);
+    assert(val >= 0);
+    u->recommended_by_user = val;
+}
+
+dbid_t user_recommended_by_user(User u)
+{
+    assert(u != NULL);
+    return u->recommended_by_user;
+}
+
+void user_set_cannot_recommend_until(User u, timestamp val)
+{
+    assert(u != NULL);
+    u->cannot_recommend_until = val;
+}
+
+timestamp user_cannot_recommend_until(User u)
+{
+    assert(u != NULL);
+    return u->cannot_recommend_until;
+}
+
 // Serialize a record independently of its enclosing request or reply.
 status_t user_write(User u, connection conn)
 {
@@ -366,6 +391,7 @@ status_t user_write(User u, connection conn)
 
     if (!writebuf_object_start(conn)
     ||  !writebuf_int64(conn, user_id(u))
+    ||  !writebuf_int64(conn, u->recommended_by_user)
     ||  !writebuf_int64(conn, user_created(u))
     ||  !writebuf_int64(conn, u->modified)
     ||  !writebuf_int64(conn, u->deleted)
@@ -375,6 +401,7 @@ status_t user_write(User u, connection conn)
     ||  !writebuf_int64(conn, u->cannot_moderate_until)
     ||  !writebuf_int64(conn, u->cannot_metamoderate_until)
     ||  !writebuf_int64(conn, u->ghosted_until)
+    ||  !writebuf_int64(conn, u->cannot_recommend_until)
     ||  !writebuf_uint64(conn, u->posts)
     ||  !writebuf_uint64(conn, u->comments)
     ||  !writebuf_uint64(conn, u->post_upvotes)
@@ -415,6 +442,7 @@ status_t user_recv(User u, connection conn)
 
     if (!readbuf_object_start(conn)
     ||  !readbuf_int64(conn, &u->id)
+    ||  !readbuf_int64(conn, &u->recommended_by_user)
     ||  !readbuf_int64(conn, &u->created)
     ||  !readbuf_int64(conn, &u->modified)
     ||  !readbuf_int64(conn, &u->deleted)
@@ -424,6 +452,7 @@ status_t user_recv(User u, connection conn)
     ||  !readbuf_int64(conn, &u->cannot_moderate_until)
     ||  !readbuf_int64(conn, &u->cannot_metamoderate_until)
     ||  !readbuf_int64(conn, &u->ghosted_until)
+    ||  !readbuf_int64(conn, &u->cannot_recommend_until)
     ||  !readbuf_uint64(conn, &u->posts)
     ||  !readbuf_uint64(conn, &u->comments)
     ||  !readbuf_uint64(conn, &u->post_upvotes)
@@ -466,6 +495,7 @@ status_t user_change_write(connection conn, const struct user_change *c)
         case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
         case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
         case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL:
         case BEEP_USER_UPDATE_GHOSTED_UNTIL:
             if (!writebuf_int64(conn, c->when))
                 return failure;
@@ -506,6 +536,7 @@ status_t user_change_read(connection conn, struct user_change *c)
         case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
         case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
         case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL:
         case BEEP_USER_UPDATE_GHOSTED_UNTIL:
             if (!readbuf_int64(conn, &c->when))
                 return failure;

@@ -41,6 +41,17 @@
 #include <beep_ignored_user_internal.h>
 #include <beep_message_internal.h>
 #include <beep_notification_internal.h>
+#include <beep_tag_internal.h>
+#include <beep_post_tag_internal.h>
+#include <beep_post_tag_key.h>
+#include <beep_media_blob_internal.h>
+#include <beep_media_internal.h>
+#include <beep_post_media_key.h>
+#include <beep_post_media_internal.h>
+#include <beep_comment_media_key.h>
+#include <beep_comment_media_internal.h>
+#include <beep_media_scan_internal.h>
+#include <beep_media_review_internal.h>
 
 // So we have one Post, but what's many Posts?
 // Array? Linked list? That's what we're trying to find out. If we lean into
