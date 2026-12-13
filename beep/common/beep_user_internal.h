@@ -5,9 +5,6 @@
 
 struct user_tag {
     dbid_t id;
-    name_t name;
-    nick_t nick;
-    email_t email;
     timestamp created;
 
     timestamp modified;
@@ -34,17 +31,21 @@ struct user_tag {
 
     timestamp modpoints_expire;
     uint32_t modpoints;
+
+    name_t name;
+    nick_t nick;
+    email_t email;
 };
 
 // Internal request payload; never sent as a native struct.
 struct user_change {
-    uint16_t request;
     dbid_t id;
-    email_t text;
     timestamp when;
     uint64_t set_flags;
     uint64_t clear_flags;
     uint32_t points;
+    uint16_t request;
+    email_t text;
 };
 
 // Record serialization without request header or flush.

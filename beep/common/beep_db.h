@@ -17,26 +17,28 @@
 // Records shared by the client and the database server. New record layouts
 // are provisional until the database API is implemented. Do not send raw
 // structs over the wire; cbuf defines the wire representation.
+// Layout: primary key, foreign keys, numeric fields (widest first),
+// then strings (shortest first). Keep related fields together.
 struct sub_tag {
     dbid_t id;
-    name_t name;
-    text_t title;
-    text_t description;
     dbid_t creator_id;
     timestamp created;
     uint32_t flags;
+    name_t name;
+    text_t title;
+    text_t description;
 };
 
 typedef struct post_tag {
     dbid_t id;
     dbid_t user_id;
-    text_t text;
     dbid_t sub_id;
-    text_t title;
-    text_t url;
     timestamp created;
     timestamp modified;
     uint32_t flags;
+    text_t title;
+    text_t url;
+    text_t text;
 } Post;
 
 struct comment_tag {
@@ -44,10 +46,10 @@ struct comment_tag {
     dbid_t post_id;
     dbid_t parent_id;
     dbid_t user_id;
-    text_t text;
     timestamp created;
     timestamp modified;
     uint32_t flags;
+    text_t text;
 };
 
 struct rule_tag {
@@ -65,8 +67,8 @@ struct relation_key {
 };
 
 struct moderator_tag {
-    uint32_t permissions;
     timestamp created;
+    uint32_t permissions;
 };
 
 struct subscriber_tag {
@@ -75,14 +77,14 @@ struct subscriber_tag {
 
 struct blocked_user_tag {
     dbid_t moderator_id;
-    text_t reason;
     timestamp created;
     timestamp expires;
+    text_t reason;
 };
 
 struct vote_tag {
-    int32_t upvotes, downvotes;
     timestamp created;
+    int32_t upvotes, downvotes;
 };
 
 // So we have one Post, but what's many Posts?

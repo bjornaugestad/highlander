@@ -366,9 +366,6 @@ status_t user_write(User u, connection conn)
 
     if (!writebuf_object_start(conn)
     ||  !writebuf_int64(conn, user_id(u))
-    ||  !writebuf_string(conn, user_name(u))
-    ||  !writebuf_string(conn, user_nick(u))
-    ||  !writebuf_string(conn, user_email(u))
     ||  !writebuf_int64(conn, user_created(u))
     ||  !writebuf_int64(conn, u->modified)
     ||  !writebuf_int64(conn, u->deleted)
@@ -390,6 +387,9 @@ status_t user_write(User u, connection conn)
     ||  !writebuf_uint64(conn, u->metamoderations_disagreed)
     ||  !writebuf_int64(conn, u->modpoints_expire)
     ||  !writebuf_uint32(conn, u->modpoints)
+    ||  !writebuf_string(conn, user_name(u))
+    ||  !writebuf_string(conn, user_nick(u))
+    ||  !writebuf_string(conn, user_email(u))
     ||  !writebuf_object_end(conn))
         return failure;
 
@@ -415,9 +415,6 @@ status_t user_recv(User u, connection conn)
 
     if (!readbuf_object_start(conn)
     ||  !readbuf_int64(conn, &u->id)
-    ||  !readbuf_string(conn, u->name, sizeof u->name)
-    ||  !readbuf_string(conn, u->nick, sizeof u->nick)
-    ||  !readbuf_string(conn, u->email, sizeof u->email)
     ||  !readbuf_int64(conn, &u->created)
     ||  !readbuf_int64(conn, &u->modified)
     ||  !readbuf_int64(conn, &u->deleted)
@@ -439,6 +436,9 @@ status_t user_recv(User u, connection conn)
     ||  !readbuf_uint64(conn, &u->metamoderations_disagreed)
     ||  !readbuf_int64(conn, &u->modpoints_expire)
     ||  !readbuf_uint32(conn, &u->modpoints)
+    ||  !readbuf_string(conn, u->name, sizeof u->name)
+    ||  !readbuf_string(conn, u->nick, sizeof u->nick)
+    ||  !readbuf_string(conn, u->email, sizeof u->email)
     ||  !readbuf_object_end(conn))
         return failure;
 
@@ -476,8 +476,8 @@ status_t user_change_write(connection conn, const struct user_change *c)
                 return failure;
             break;
         case BEEP_USER_UPDATE_MODPOINTS:
-            if (!writebuf_uint32(conn, c->points)
-            ||  !writebuf_int64(conn, c->when))
+            if (!writebuf_int64(conn, c->when)
+            ||  !writebuf_uint32(conn, c->points))
                 return failure;
             break;
         default:
@@ -516,8 +516,8 @@ status_t user_change_read(connection conn, struct user_change *c)
                 return failure;
             break;
         case BEEP_USER_UPDATE_MODPOINTS:
-            if (!readbuf_uint32(conn, &c->points)
-            ||  !readbuf_int64(conn, &c->when))
+            if (!readbuf_int64(conn, &c->when)
+            ||  !readbuf_uint32(conn, &c->points))
                 return failure;
             break;
         default:
