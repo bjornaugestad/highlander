@@ -18,6 +18,13 @@
 #define BEEP_USER_UPD 0x03
 #define BEEP_USER_GET 0x04
 
+// Wire reply codes, independent of OS errno and BDB return values.
+#define BEEP_STATUS_OK      0
+#define BEEP_STATUS_INVALID 1
+#define BEEP_STATUS_EXISTS  2
+#define BEEP_STATUS_RETRY   3
+#define BEEP_STATUS_IO      4
+
 
 
 #endif

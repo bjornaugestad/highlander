@@ -1,6 +1,7 @@
 // Exercise the database client API using a persistent connection.
 
 #include <stdio.h>
+#include <time.h>
 
 #include <tcp_client.h>
 #include <beepdb_client.h>
@@ -27,9 +28,10 @@ int main(void)
         user_set_name(u, buf);
         user_set_nick(u, buf);
         user_set_email(u, buf);
-        dbid_t newid = user_add(conn, u);
-        if (newid == 0)
-            die("Did not get a valid dbid for the new user");
+        user_set_id(u, 0);
+        user_set_created(u, (timestamp)time(NULL));
+        if (!user_add(conn, u))
+            die_perror("user_add");
     }
 
     user_free(u);

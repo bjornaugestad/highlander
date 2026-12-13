@@ -3,9 +3,10 @@
 
 #include <beep_user.h>
 
-// Returns the assigned id, or 0 on failure. Does not modify u.
+// On success, assigns a positive id to u. On failure, sets errno
+// and leaves u unchanged. The caller supplies created.
 // The caller owns conn and must discard it on failure; a failed
 // exchange does not imply that the server rolled back the operation.
-dbid_t user_add(connection conn, User u);
+status_t user_add(connection conn, User u);
 
 #endif

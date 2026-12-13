@@ -56,9 +56,17 @@ static status_t read_header(connection conn, struct beep_header *h)
     return readbuf_header(conn, h);
 }
 
-// Read a User object off the stream. Format is { id name nick email },
-// but id isn't really needed as we're inserting a new user to the db and will
-// create the unique id using bdb sequence. 
+static uint16_t reply_status(int cause)
+{
+    switch (cause) {
+        case EINVAL: return BEEP_STATUS_INVALID;
+        case EEXIST: return BEEP_STATUS_EXISTS;
+        case EAGAIN: return BEEP_STATUS_RETRY;
+        default:     return BEEP_STATUS_IO;
+    }
+}
+
+// Insert the caller's record, assigning only its primary key.
 static status_t user_add_handler(connection conn)
 {
     struct user_tag record;
@@ -73,10 +81,12 @@ static status_t user_add_handler(connection conn)
     bdb_server db = connection_arg2(conn);
     assert(db != NULL);
 
-    dbid_t id = bdb_user_add(db, u);
-
-    // Send a reply to the client. KISS...
-    struct beep_reply r = { BEEP_VERSION, BEEP_USER_ADD, 0};
+    struct beep_reply r = { BEEP_VERSION, BEEP_USER_ADD, BEEP_STATUS_OK };
+    dbid_t id = 0;
+    if (bdb_user_add(db, u))
+        id = user_id(u);
+    else
+        r.status = reply_status(errno);
 
     if (!writebuf_reply(conn, &r)) {
         fprintf(stderr, "Could not send reply\n");

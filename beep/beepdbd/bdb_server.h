@@ -58,8 +58,8 @@ DB_TXN* bdb_server_begin(bdb_server p);
 status_t bdb_server_commit(bdb_server p, DB_TXN *txn);
 status_t bdb_server_rollback(bdb_server p, DB_TXN *txn);
 
-// Insert a new User record.
-dbid_t bdb_user_add(bdb_server srv, User u);
+// Assigns the id after commit; leaves u unchanged on failure.
+status_t bdb_user_add(bdb_server srv, User u);
 
 DB *bdb_server_get_db(bdb_server p, int id);
 
