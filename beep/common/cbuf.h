@@ -8,7 +8,7 @@
 #include <meta_common.h>
 #include <connection.h>
 
-#define BEEP_VERSION 0x01
+#define BEEP_VERSION 0x02
 struct beep_header {
     uint16_t version;
     uint16_t request;
