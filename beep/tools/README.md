@@ -77,6 +77,20 @@ edits leave it unchanged. Add/delete change the author's posts count.
 Deletion is restricted while dependent content remains. List prints
 post IDs in B-tree key order. Empty title/url/text are permitted.
 
+    beep_comment_add [-p port] post_id user_id parent_id created text
+    beep_comment_get [-p port] id field
+    beep_comment_update [-p port] id text value modified
+    beep_comment_update [-p port] id flags set clear
+    beep_comment_delete [-p port] id
+    beep_comment_list [-p port] by_post|by_user|by_parent id after limit
+
+Comment add prints its assigned ID. Parent ID zero means root; nonzero
+parents must belong to the same post. Get accepts all Comment getter
+names without the comment_ prefix. Text edits set modified; flags do
+not. Add/delete maintain User.comments. Deletion is restricted while
+replies or other dependent records remain. Lists return IDs in B-tree
+order; by_post includes all comments, by_parent only direct replies.
+
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a
 newline; update has no stdout output. String fields are printed raw.

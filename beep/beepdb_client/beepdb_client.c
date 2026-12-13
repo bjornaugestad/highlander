@@ -10,6 +10,7 @@
 #include <beep_rule_internal.h>
 #include <beep_blocked_user_internal.h>
 #include <beep_post_internal.h>
+#include <beep_comment_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -80,6 +81,206 @@ static status_t read_status(connection conn, uint16_t request)
     if (r.status != BEEP_STATUS_OK)
         return reply_error(r.status);
     return success;
+}
+
+status_t comment_add(connection conn, Comment p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+
+    if (comment_id(p) != 0 || comment_post_id(p) <= 0
+    || comment_parent_id(p) < 0 || comment_user_id(p) <= 0
+    || comment_upvotes(p) != 0 || comment_downvotes(p) != 0
+    || comment_positive_moderations(p) != 0
+    || comment_negative_moderations(p) != 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_COMMENT_ADD };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !comment_write(p, conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    dbid_t id;
+    errno = 0;
+    if (!readbuf_object_start(conn) || !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (id <= 0)
+        return fail(EPROTO);
+    comment_set_id(p, id);
+    errno = old_errno;
+    return success;
+}
+
+static status_t comment_request(connection conn, uint16_t request, dbid_t id,
+    const char *val, timestamp modified, uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_COMMENT_GET_BY_ID || request == BEEP_COMMENT_DELETE
+        || (request >= BEEP_COMMENT_UPDATE_TEXT
+            && request <= BEEP_COMMENT_UPDATE_FLAGS));
+    bool edit = request == BEEP_COMMENT_UPDATE_TEXT;
+    assert(!edit || val != NULL);
+    if (id <= 0 || (edit && strlen(val) > TEXT_MAX) || (set & clear) != 0)
+        return fail(EINVAL);
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  (edit && (!writebuf_string(conn, val)
+        || !writebuf_int64(conn, modified)))
+    ||  (request == BEEP_COMMENT_UPDATE_FLAGS
+        && (!writebuf_uint32(conn, set) || !writebuf_uint32(conn, clear)))
+    ||  !writebuf_object_end(conn) || !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    return read_status(conn, request);
+}
+
+status_t comment_get_by_id(connection conn, dbid_t id, Comment p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    int old_errno = errno;
+    if (!comment_request(conn, BEEP_COMMENT_GET_BY_ID, id, NULL, 0, 0, 0))
+        return failure;
+    struct comment_tag record;
+    comment_init(&record);
+    errno = 0;
+    if (!comment_recv(&record, conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (comment_id(&record) != id || comment_post_id(&record) <= 0
+    ||  comment_user_id(&record) <= 0 || comment_parent_id(&record) < 0)
+        return fail(EPROTO);
+    *p = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t comment_update_text(connection conn, dbid_t id, const char *val,
+    timestamp modified)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    int old_errno = errno;
+    if (!comment_request(conn, BEEP_COMMENT_UPDATE_TEXT, id, val, modified, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t comment_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!comment_request(conn, BEEP_COMMENT_UPDATE_FLAGS, id, NULL, 0, set, clear))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t comment_delete(connection conn, dbid_t id)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!comment_request(conn, BEEP_COMMENT_DELETE, id, NULL, 0, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+static status_t list_comments(connection conn, uint16_t request, dbid_t owner,
+    dbid_t after,
+    Comment *comments, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(comments != NULL);
+    assert(count != NULL);
+    assert(request == BEEP_COMMENT_LIST_BY_POST
+        || request == BEEP_COMMENT_LIST_BY_USER
+        || request == BEEP_COMMENT_LIST_BY_PARENT);
+    if (owner <= 0 || after < 0 || limit == 0
+    ||  limit > BEEP_COMMENT_PAGE_MAX)
+        return fail(EINVAL);
+    for (uint32_t i = 0; i < limit; i++) {
+        assert(comments[i] != NULL);
+        for (uint32_t j = 0; j < i; j++)
+            assert(comments[i] != comments[j]);
+    }
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, owner) || !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit) || !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    struct comment_tag records[BEEP_COMMENT_PAGE_MAX];
+    uint32_t n;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        comment_init(&records[i]);
+        if (!comment_recv(&records[i], conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t id = comment_id(&records[i]);
+        if (id <= 0 || id == after || (request == BEEP_COMMENT_LIST_BY_POST
+            ? comment_post_id(&records[i])
+            : request == BEEP_COMMENT_LIST_BY_USER ? comment_user_id(&records[i])
+            : comment_parent_id(&records[i])) != owner
+        || comment_parent_id(&records[i]) < 0
+        || comment_post_id(&records[i]) <= 0
+        || comment_user_id(&records[i]) <= 0)
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (comment_id(&records[j]) == id)
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    for (uint32_t i = 0; i < n; i++)
+        *comments[i] = records[i];
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t comment_list_by_post(connection conn, dbid_t post_id, dbid_t after,
+    Comment *comments, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(comments != NULL);
+    assert(count != NULL);
+    return list_comments(conn, BEEP_COMMENT_LIST_BY_POST, post_id, after,
+        comments, limit, count);
+}
+
+status_t comment_list_by_user(connection conn, dbid_t user_id, dbid_t after,
+    Comment *comments, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(comments != NULL);
+    assert(count != NULL);
+    return list_comments(conn, BEEP_COMMENT_LIST_BY_USER, user_id, after,
+        comments, limit, count);
+}
+
+status_t comment_list_by_parent(connection conn, dbid_t parent_id,
+    dbid_t after, Comment *comments, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(comments != NULL);
+    assert(count != NULL);
+    return list_comments(conn, BEEP_COMMENT_LIST_BY_PARENT, parent_id,
+        after, comments, limit, count);
 }
 
 status_t post_add(connection conn, Post p)

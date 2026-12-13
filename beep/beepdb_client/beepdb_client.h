@@ -8,10 +8,33 @@
 #include <beep_rule.h>
 #include <beep_blocked_user.h>
 #include <beep_post.h>
+#include <beep_comment.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Parent == 0 denotes a root comment; otherwise the parent must
+// already exist on the same post. ID, post, parent, author and created
+// are immutable. Add/delete maintain User.comments in one transaction.
+// Outputs and errno follow the same contract as Post operations.
+status_t comment_add(connection conn, Comment p);
+status_t comment_get_by_id(connection conn, dbid_t id, Comment p);
+status_t comment_update_text(connection conn, dbid_t id, const char *val,
+    timestamp modified);
+status_t comment_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear);
+status_t comment_delete(connection conn, dbid_t id);
+// B-tree order, 0 starts the scan. Use the last returned ID as after.
+// The by_post list includes roots and replies; by_parent lists direct
+// replies to a positive parent ID. Empty pages succeed. Limit is 1..64.
+// comments points to limit distinct initialized Comment objects.
+status_t comment_list_by_post(connection conn, dbid_t post_id, dbid_t after,
+    Comment *comments, uint32_t limit, uint32_t *count);
+status_t comment_list_by_user(connection conn, dbid_t user_id, dbid_t after,
+    Comment *comments, uint32_t limit, uint32_t *count);
+status_t comment_list_by_parent(connection conn, dbid_t parent_id,
+    dbid_t after, Comment *comments, uint32_t limit, uint32_t *count);
 
 // IDs, author, sub and created are immutable after insertion.
 // Add requires zero vote/moderation counters and assigns ID after commit.

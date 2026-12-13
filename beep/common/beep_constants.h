@@ -115,6 +115,18 @@
 
 #define BEEP_POST_PAGE_MAX 64u
 
+// Comment requests.
+#define BEEP_COMMENT_ADD             0x80
+#define BEEP_COMMENT_GET_BY_ID       0x81
+#define BEEP_COMMENT_UPDATE_TEXT     0x82
+#define BEEP_COMMENT_UPDATE_FLAGS    0x83
+#define BEEP_COMMENT_DELETE          0x84
+#define BEEP_COMMENT_LIST_BY_POST    0x85
+#define BEEP_COMMENT_LIST_BY_USER    0x86
+#define BEEP_COMMENT_LIST_BY_PARENT  0x87
+
+#define BEEP_COMMENT_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1
