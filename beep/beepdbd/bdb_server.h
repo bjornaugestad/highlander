@@ -6,6 +6,10 @@
 #include <beep_user.h>
 #include <db_user.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // So for our user database, we need the following databases. Primary is always zero.
 // Be precise for these are array indices!
 #define DB_USER_USER           0x00   // primary db
@@ -175,6 +179,10 @@ DB *bdb_server_get_db(bdb_server p, int id);
 
 // Here we want the id of e.g. DB_USER_SEQUENCE, not DB_USER_USER
 DB_SEQUENCE* bdb_server_get_sequence(bdb_server p, int id);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

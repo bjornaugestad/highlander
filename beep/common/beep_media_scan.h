@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct media_scan_tag *MediaScan;
 
 MediaScan media_scan_new(void);
@@ -36,5 +40,9 @@ const char *media_scan_details(MediaScan p);
 // Record serialization without request header or flush.
 status_t media_scan_write(MediaScan p, connection conn);
 status_t media_scan_recv(MediaScan p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

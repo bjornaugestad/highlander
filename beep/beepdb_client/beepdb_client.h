@@ -3,6 +3,10 @@
 
 #include <beep_user.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // On success, assigns a positive id to u and preserves errno.
 // On failure, sets errno and leaves u unchanged.
 // The caller supplies created.
@@ -49,5 +53,9 @@ status_t user_update_flags(connection conn, dbid_t id,
 // Replace a moderation allowance and its expiry in one transaction.
 status_t user_grant_modpoints(connection conn, dbid_t id,
     uint32_t points, timestamp expires);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

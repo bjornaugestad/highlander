@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct comment_tag *Comment;
 
 Comment comment_new(void);
@@ -44,5 +48,9 @@ const char *comment_text(Comment p);
 // Record serialization without request header or flush.
 status_t comment_write(Comment p, connection conn);
 status_t comment_recv(Comment p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct subscriber_tag *Subscriber;
 
 Subscriber subscriber_new(void);
@@ -22,5 +26,9 @@ timestamp subscriber_created(Subscriber p);
 // Record serialization without request header or flush.
 status_t subscriber_write(Subscriber p, connection conn);
 status_t subscriber_recv(Subscriber p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

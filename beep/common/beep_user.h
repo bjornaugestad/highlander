@@ -8,6 +8,10 @@
 
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct user_tag *User;
 
 // Some user functions
@@ -84,6 +88,10 @@ status_t user_recv(User, connection conn);
 status_t user_del(User);
 status_t user_get(name_t name, User);
 
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

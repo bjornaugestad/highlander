@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct ignored_user_tag *IgnoredUser;
 
 IgnoredUser ignored_user_new(void);
@@ -26,5 +30,9 @@ uint64_t ignored_user_flags(IgnoredUser p);
 // Record serialization without request header or flush.
 status_t ignored_user_write(IgnoredUser p, connection conn);
 status_t ignored_user_recv(IgnoredUser p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

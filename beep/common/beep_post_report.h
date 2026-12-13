@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct post_report_tag *PostReport;
 
 PostReport post_report_new(void);
@@ -40,5 +44,9 @@ const char *post_report_description(PostReport p);
 // Record serialization without request header or flush.
 status_t post_report_write(PostReport p, connection conn);
 status_t post_report_recv(PostReport p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

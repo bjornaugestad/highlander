@@ -8,6 +8,10 @@
 #include <meta_common.h>
 #include <connection.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define BEEP_VERSION 0x04
 struct beep_header {
     uint16_t version;
@@ -66,6 +70,10 @@ status_t readbuf_object_end(connection conn) __attribute__((warn_unused_result))
 status_t readbuf_string(connection conn, char *dest, size_t destsize) __attribute__((warn_unused_result));
 status_t readbuf_blob(connection conn, void *dest, size_t destsize) __attribute__((warn_unused_result));
 
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

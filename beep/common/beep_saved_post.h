@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct saved_post_tag *SavedPost;
 
 SavedPost saved_post_new(void);
@@ -22,5 +26,9 @@ timestamp saved_post_created(SavedPost p);
 // Record serialization without request header or flush.
 status_t saved_post_write(SavedPost p, connection conn);
 status_t saved_post_recv(SavedPost p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

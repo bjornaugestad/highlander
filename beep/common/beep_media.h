@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct media_tag *Media;
 
 Media media_new(void);
@@ -34,5 +38,9 @@ const char *media_filename(Media p);
 // Record serialization without request header or flush.
 status_t media_write(Media p, connection conn);
 status_t media_recv(Media p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct media_blob_tag *MediaBlob;
 
 MediaBlob media_blob_new(void);
@@ -44,5 +48,9 @@ const char *media_blob_sha256(MediaBlob p);
 // Record serialization without request header or flush.
 status_t media_blob_write(MediaBlob p, connection conn);
 status_t media_blob_recv(MediaBlob p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

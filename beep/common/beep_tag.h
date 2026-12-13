@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct tag_tag *Tag;
 
 Tag tag_new(void);
@@ -28,5 +32,9 @@ const char *tag_name(Tag p);
 // Record serialization without request header or flush.
 status_t tag_write(Tag p, connection conn);
 status_t tag_recv(Tag p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct post_moderation_tag *PostModeration;
 
 PostModeration post_moderation_new(void);
@@ -36,5 +40,9 @@ uint32_t post_moderation_reason(PostModeration p);
 // Record serialization without request header or flush.
 status_t post_moderation_write(PostModeration p, connection conn);
 status_t post_moderation_recv(PostModeration p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

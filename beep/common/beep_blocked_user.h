@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct blocked_user_tag *BlockedUser;
 
 BlockedUser blocked_user_new(void);
@@ -28,5 +32,9 @@ const char *blocked_user_reason(BlockedUser p);
 // Record serialization without request header or flush.
 status_t blocked_user_write(BlockedUser p, connection conn);
 status_t blocked_user_recv(BlockedUser p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

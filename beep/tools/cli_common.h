@@ -4,6 +4,10 @@
 #include <tcp_client.h>
 #include <beepdb_client.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Exit codes are independent of platform errno values.
 enum {
     CLI_ERROR = 1,
@@ -23,5 +27,9 @@ tcp_client cli_connect(uint16_t port);
 int cli_error(const char *operation, int cause);
 int cli_close(tcp_client clnt, const char *operation, int cause);
 int cli_output(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct moderation_log_tag *ModerationLog;
 
 ModerationLog moderation_log_new(void);
@@ -40,5 +44,9 @@ const char *moderation_log_reason(ModerationLog p);
 // Record serialization without request header or flush.
 status_t moderation_log_write(ModerationLog p, connection conn);
 status_t moderation_log_recv(ModerationLog p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

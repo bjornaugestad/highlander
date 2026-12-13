@@ -3,6 +3,10 @@
 
 #include <meta_common.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Big and important intro!
 // The serialiser reads and writes data to and from a format suitable for
 // transport over the network. It's a binary format with tags. It
@@ -62,6 +66,10 @@
 
 status_t beep_get_i8(const char *src, size_t srclen, char *dest);
 status_t beep_put_i8(char *dest, size_t destsize, char c);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

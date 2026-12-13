@@ -3,6 +3,10 @@
 
 #include <beep_user.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct user_tag {
     dbid_t id;
     dbid_t recommended_by_user;
@@ -54,5 +58,9 @@ struct user_change {
 status_t user_write(User u, connection conn);
 status_t user_change_write(connection conn, const struct user_change *c);
 status_t user_change_read(connection conn, struct user_change *c);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

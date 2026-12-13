@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct vote_tag *Vote;
 
 Vote vote_new(void);
@@ -26,5 +30,9 @@ int32_t vote_downvotes(Vote p);
 // Record serialization without request header or flush.
 status_t vote_write(Vote p, connection conn);
 status_t vote_recv(Vote p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

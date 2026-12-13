@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct message_tag *Message;
 
 Message message_new(void);
@@ -38,5 +42,9 @@ const char *message_text(Message p);
 // Record serialization without request header or flush.
 status_t message_write(Message p, connection conn);
 status_t message_recv(Message p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

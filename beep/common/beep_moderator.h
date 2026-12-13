@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct moderator_tag *Moderator;
 
 Moderator moderator_new(void);
@@ -24,5 +28,9 @@ uint32_t moderator_permissions(Moderator p);
 // Record serialization without request header or flush.
 status_t moderator_write(Moderator p, connection conn);
 status_t moderator_recv(Moderator p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

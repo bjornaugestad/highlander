@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct notification_tag *Notification;
 
 Notification notification_new(void);
@@ -38,5 +42,9 @@ uint32_t notification_type(Notification p);
 // Record serialization without request header or flush.
 status_t notification_write(Notification p, connection conn);
 status_t notification_recv(Notification p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

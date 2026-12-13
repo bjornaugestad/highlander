@@ -5,6 +5,10 @@
 #include <connection.h>
 #include <beep_datatypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct sub_tag *Sub;
 
 Sub sub_new(void);
@@ -34,5 +38,9 @@ const char *sub_description(Sub p);
 // Record serialization without request header or flush.
 status_t sub_write(Sub p, connection conn);
 status_t sub_recv(Sub p, connection conn);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
