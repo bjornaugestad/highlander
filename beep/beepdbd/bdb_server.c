@@ -1023,6 +1023,179 @@ static status_t associate_databases(void)
     return success;
 }
 
+// Foreign keys are defined on secondary indexes. Only independent leaf
+// records can be deleted by BDB itself. Operations that affect counters,
+// history or shared content must explicitly remove/reassign references
+// in the same transaction before deleting the referenced record.
+static const struct foreign_association {
+    int foreign;
+    int secondary;
+    uint32_t flags;
+} foreign_associations[] = {
+    { DB_USER_USER,
+        DB_SUB_CREATOR, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_COMMENT_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_MODERATOR_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_SUBSCRIBER_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_BLOCKED_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_BLOCKED_MODERATOR, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_VOTE_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_COMMENT_VOTE_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_MODERATION_MODERATOR, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_METAMODERATION_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_REPORT_REPORTER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_POST_REPORT_RESOLVER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_SAVED_POST_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_COMMENT_MODERATION_MODERATOR, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_COMMENT_METAMODERATION_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_COMMENT_REPORT_REPORTER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_COMMENT_REPORT_RESOLVER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_SAVED_COMMENT_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_MODERATION_LOG_MODERATOR, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_MODERATION_LOG_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_IGNORED_USER_TARGET, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_IGNORED_USER_OWNER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_MESSAGE_SENDER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_MESSAGE_RECIPIENT, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_NOTIFICATION_USER, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_NOTIFICATION_ACTOR, DB_FOREIGN_CASCADE },
+    { DB_USER_USER,
+        DB_MEDIA_USER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_MEDIA_REVIEW_REVIEWER, DB_FOREIGN_ABORT },
+    { DB_USER_USER,
+        DB_USER_RECOMMENDER, DB_FOREIGN_ABORT },
+
+    { DB_SUB_SUB,
+        DB_POST_SUB, DB_FOREIGN_ABORT },
+    { DB_SUB_SUB,
+        DB_RULE_SUB, DB_FOREIGN_CASCADE },
+    { DB_SUB_SUB,
+        DB_MODERATOR_SUB, DB_FOREIGN_CASCADE },
+    { DB_SUB_SUB,
+        DB_SUBSCRIBER_SUB, DB_FOREIGN_CASCADE },
+    { DB_SUB_SUB,
+        DB_BLOCKED_SUB, DB_FOREIGN_CASCADE },
+    { DB_SUB_SUB,
+        DB_POST_REPORT_SUB, DB_FOREIGN_ABORT },
+    { DB_SUB_SUB,
+        DB_COMMENT_REPORT_SUB, DB_FOREIGN_ABORT },
+    { DB_SUB_SUB,
+        DB_MODERATION_LOG_SUB, DB_FOREIGN_ABORT },
+
+    { DB_SUB_POST,
+        DB_COMMENT_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_POST_VOTE_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_POST_MODERATION_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_POST_REPORT_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_SAVED_POST_POST, DB_FOREIGN_CASCADE },
+    { DB_SUB_POST,
+        DB_MODERATION_LOG_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_NOTIFICATION_POST, DB_FOREIGN_CASCADE },
+    { DB_SUB_POST,
+        DB_POST_TAG_POST, DB_FOREIGN_ABORT },
+    { DB_SUB_POST,
+        DB_POST_MEDIA_POST, DB_FOREIGN_ABORT },
+
+    { DB_SUB_POST_COMMENT,
+        DB_COMMENT_PARENT, DB_FOREIGN_ABORT },
+    { DB_SUB_POST_COMMENT,
+        DB_COMMENT_VOTE_COMMENT, DB_FOREIGN_ABORT },
+    { DB_SUB_POST_COMMENT,
+        DB_COMMENT_MODERATION_COMMENT, DB_FOREIGN_ABORT },
+    { DB_SUB_POST_COMMENT,
+        DB_COMMENT_REPORT_COMMENT, DB_FOREIGN_ABORT },
+    { DB_SUB_POST_COMMENT,
+        DB_SAVED_COMMENT_COMMENT, DB_FOREIGN_CASCADE },
+    { DB_SUB_POST_COMMENT,
+        DB_MODERATION_LOG_COMMENT, DB_FOREIGN_ABORT },
+    { DB_SUB_POST_COMMENT,
+        DB_NOTIFICATION_COMMENT, DB_FOREIGN_CASCADE },
+    { DB_SUB_POST_COMMENT,
+        DB_COMMENT_MEDIA_COMMENT, DB_FOREIGN_ABORT },
+
+    { DB_POST_MODERATION,
+        DB_POST_METAMODERATION_MODERATION, DB_FOREIGN_ABORT },
+
+    { DB_COMMENT_MODERATION,
+        DB_COMMENT_METAMODERATION_MODERATION, DB_FOREIGN_ABORT },
+
+    { DB_MESSAGE,
+        DB_MESSAGE_PARENT, DB_FOREIGN_ABORT },
+    { DB_MESSAGE,
+        DB_NOTIFICATION_MESSAGE, DB_FOREIGN_CASCADE },
+
+    { DB_TAG,
+        DB_POST_TAG_TAG, DB_FOREIGN_ABORT },
+
+    { DB_MEDIA_BLOB,
+        DB_MEDIA_BLOB_ID, DB_FOREIGN_ABORT },
+    { DB_MEDIA_BLOB,
+        DB_MEDIA_SCAN_BLOB, DB_FOREIGN_ABORT },
+    { DB_MEDIA_BLOB,
+        DB_MEDIA_REVIEW_BLOB, DB_FOREIGN_ABORT },
+
+    { DB_MEDIA,
+        DB_POST_MEDIA_MEDIA, DB_FOREIGN_ABORT },
+    { DB_MEDIA,
+        DB_COMMENT_MEDIA_MEDIA, DB_FOREIGN_ABORT },
+};
+
+static status_t associate_foreign_databases(void)
+{
+    size_t n = sizeof foreign_associations / sizeof *foreign_associations;
+    for (size_t i = 0; i < n; i++) {
+        const struct foreign_association *a = &foreign_associations[i];
+        DB *foreign = databases[a->foreign].dbp;
+        DB *secondary = databases[a->secondary].dbp;
+        assert(foreign != NULL);
+        assert(secondary != NULL);
+
+        int ret = foreign->associate_foreign(foreign, secondary,
+            NULL, a->flags);
+        if (ret != 0) {
+            fprintf(stderr, "foreign association %s -> %s: %s\n",
+                databases[a->secondary].diskfile,
+                databases[a->foreign].diskfile, db_strerror(ret));
+            return failure;
+        }
+    }
+
+    return success;
+}
+
 // create and open the databases, sequences and associations
 static status_t open_databases(void)
 {
@@ -1042,10 +1215,12 @@ static status_t open_databases(void)
         }
     }
 
-    status_t ret =  associate_databases();
-    if (ret == failure)
+    if (!associate_databases() || !associate_foreign_databases()) {
         close_databases();
-    return ret;
+        return failure;
+    }
+
+    return success;
 }
 
 // Set up the environment

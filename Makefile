@@ -156,6 +156,8 @@ BEEPD_O := $(call objects,$(BEEPD_SRC))
 BEEPTEST_O := $(call objects,$(BEEPTEST_SRC))
 BEEPUSERTEST_O := $(call objects,beep/tests/user_add.c)
 BEEP_USER_ADD_TEST := $(OUTDIR)/beep_user_add_check
+BEEPFKTEST_O := $(call objects,beep/tests/foreign_keys.c)
+BEEP_FK_TEST := $(OUTDIR)/beep_foreign_keys_check
 ECHO_O := $(call objects,apps/echoserver/main.c)
 HELLO_O := $(call objects,apps/helloworld/main.c)
 
@@ -196,8 +198,9 @@ $(FLAGS): FORCE
 
 # Private flags cannot propagate to other prerequisites of a target.
 $(BEEPCOMMON_O) $(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) \
-$(BEEPD_O) $(BEEPTEST_O) $(BEEPUSERTEST_O): private EXTRA_CPPFLAGS = -Ibeep/common
-$(BEEPDBD_O): private EXTRA_CPPFLAGS += -Ibeep/beepdbd
+$(BEEPD_O) $(BEEPTEST_O) $(BEEPUSERTEST_O) \
+$(BEEPFKTEST_O): private EXTRA_CPPFLAGS = -Ibeep/common
+$(BEEPDBD_O) $(BEEPFKTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdbd
 $(BEEPDB_CLIENT_O) $(BEEPTEST_O) $(BEEPUSERTEST_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client
 $(BEEP_CLIENT_O): private EXTRA_CPPFLAGS += -Ibeep/beep_client
 $(BEEPD_O): private EXTRA_CPPFLAGS += -Ibeep/beepdb_client -Ibeep/beep_client
@@ -231,7 +234,11 @@ ifneq ($(wildcard beep/beepd/main.c),)
 $(OUTDIR)/beepd: $(BEEPD_O) $(BEEPDB_CLIENT) $(HTTP) $(META)
 endif
 $(BEEP_USER_ADD_TEST): $(BEEPUSERTEST_O) $(BEEPDB_CLIENT) $(META)
-$(APPS) $(BEEP_USER_ADD_TEST): Makefile $(FLAGS)
+$(BEEP_FK_TEST): $(BEEPFKTEST_O) \
+	$(filter-out $(OUTDIR)/beep/beepdbd/main.o,$(BEEPDBD_O)) \
+	$(BEEPCOMMON_O) $(META)
+$(BEEP_FK_TEST): private APP_LIBS = $(BDBLIBS)
+$(APPS) $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST): Makefile $(FLAGS)
 	@mkdir -p $(@D)
 	$(LINK.c) -o $@ $(filter %.o %.a,$^) $(APP_LIBS) $(SYSLIBS)
 
@@ -305,7 +312,9 @@ check-integration: all $(INTEGRATION_TESTS) $(if $(filter check check-all,$(MAKE
 check-all: check check-integration
 
 # Run against a private, disposable database and listener.
-check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST)
+check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST)
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf -- "$$dir"' EXIT; \
+		(cd "$$dir" && "$(abspath $(BEEP_FK_TEST))")
 	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
 		"$(abspath $(BEEP_USER_ADD_TEST))"
 
@@ -326,7 +335,8 @@ clean:
 
 ALL_O := $(META_O) $(HTTP_O) $(CHOPPED_O) $(BEEPCOMMON_O) \
 	$(BEEPDBD_O) $(BEEPDB_CLIENT_O) $(BEEP_CLIENT_O) $(BEEPD_O) \
-	$(BEEPTEST_O) $(BEEPUSERTEST_O) $(ECHO_O) $(HELLO_O) $(TEST_O)
+	$(BEEPTEST_O) $(BEEPUSERTEST_O) $(BEEPFKTEST_O) \
+	$(ECHO_O) $(HELLO_O) $(TEST_O)
 -include $(addsuffix .d,$(ALL_O))
 
 endif
