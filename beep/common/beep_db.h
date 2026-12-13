@@ -10,7 +10,7 @@
 
 // Going old-school here, ditching flatcc, xdr, and what else.
 // We can always change our minds later.
-// Note that this file is the truth file!
+// Internal aggregate header for persistent record definitions.
 // boa@20251122
 //
 
@@ -19,204 +19,28 @@
 // structs over the wire; cbuf defines the wire representation.
 // Layout: primary key, foreign keys, numeric fields (widest first),
 // then strings (shortest first). Keep related fields together.
-struct sub_tag {
-    dbid_t id;
-    dbid_t creator_id;
-    timestamp created;
-    uint32_t flags;
-    name_t name;
-    text_t title;
-    text_t description;
-};
-
-typedef struct post_tag {
-    dbid_t id;
-    dbid_t user_id;
-    dbid_t sub_id;
-    timestamp created;
-    timestamp modified;
-    uint64_t upvotes;
-    uint64_t downvotes;
-    uint64_t positive_moderations;
-    uint64_t negative_moderations;
-    uint32_t flags;
-    text_t title;
-    text_t url;
-    text_t text;
-} Post;
-
-struct comment_tag {
-    dbid_t id;
-    dbid_t post_id;
-    dbid_t parent_id;
-    dbid_t user_id;
-    timestamp created;
-    timestamp modified;
-    uint64_t upvotes;
-    uint64_t downvotes;
-    uint64_t positive_moderations;
-    uint64_t negative_moderations;
-    uint32_t flags;
-    text_t text;
-};
-
-struct rule_tag {
-    dbid_t id;
-    dbid_t sub_id;
-    uint32_t position;
-    text_t text;
-};
-
-// Composite primary keys, with the object ID first for prefix scans.
-// Like existing User IDs, these use the host byte order on disk.
-struct relation_key {
-    dbid_t object_id;
-    dbid_t user_id;
-};
-
-struct moderator_tag {
-    timestamp created;
-    uint32_t permissions;
-};
-
-struct subscriber_tag {
-    timestamp created;
-};
-
-struct blocked_user_tag {
-    dbid_t moderator_id;
-    timestamp created;
-    timestamp expires;
-    text_t reason;
-};
-
-struct vote_tag {
-    timestamp created;
-    int32_t upvotes, downvotes;
-};
-
-struct post_moderation_tag {
-    dbid_t id;
-    dbid_t post_id;
-    dbid_t moderator_id;
-    timestamp created;
-    uint64_t fair;
-    uint64_t unfair;
-    int32_t score;
-    uint32_t reason;
-};
-
-struct post_metamoderation_tag {
-    dbid_t id;
-    dbid_t moderation_id;
-    dbid_t user_id;
-    timestamp created;
-    int32_t verdict;
-};
-
-// sub_id must match the target; resolved_by is zero until resolved.
-struct post_report_tag {
-    dbid_t id;
-    dbid_t post_id;
-    dbid_t sub_id;
-    dbid_t reporter_id;
-    dbid_t resolved_by;
-    timestamp created;
-    timestamp resolved;
-    uint32_t reason;
-    uint32_t resolution;
-    text_t description;
-};
-
-// Primary key: relation_key (object_id, user_id).
-struct saved_post_tag {
-    timestamp created;
-};
-
-struct comment_moderation_tag {
-    dbid_t id;
-    dbid_t comment_id;
-    dbid_t moderator_id;
-    timestamp created;
-    uint64_t fair;
-    uint64_t unfair;
-    int32_t score;
-    uint32_t reason;
-};
-
-struct comment_metamoderation_tag {
-    dbid_t id;
-    dbid_t moderation_id;
-    dbid_t user_id;
-    timestamp created;
-    int32_t verdict;
-};
-
-// sub_id must match the target; resolved_by is zero until resolved.
-struct comment_report_tag {
-    dbid_t id;
-    dbid_t comment_id;
-    dbid_t sub_id;
-    dbid_t reporter_id;
-    dbid_t resolved_by;
-    timestamp created;
-    timestamp resolved;
-    uint32_t reason;
-    uint32_t resolution;
-    text_t description;
-};
-
-// Primary key: relation_key (object_id, user_id).
-struct saved_comment_tag {
-    timestamp created;
-};
-
-// Optional target IDs are zero; action defines the required target.
-struct moderation_log_tag {
-    dbid_t id;
-    dbid_t moderator_id;
-    dbid_t user_id;
-    dbid_t sub_id;
-    dbid_t post_id;
-    dbid_t comment_id;
-    timestamp created;
-    timestamp expires;
-    uint32_t action;
-    text_t reason;
-};
-
-// Primary key: relation_key (ignored user, ignoring user).
-struct ignored_user_tag {
-    timestamp created;
-    timestamp expires;
-    uint64_t flags;
-};
-
-// parent_id is zero for a new conversation.
-struct message_tag {
-    dbid_t id;
-    dbid_t sender_id;
-    dbid_t recipient_id;
-    dbid_t parent_id;
-    timestamp created;
-    timestamp read;
-    uint64_t flags;
-    text_t subject;
-    text_t text;
-};
-
-// actor_id and content references are optional (zero means absent).
-struct notification_tag {
-    dbid_t id;
-    dbid_t user_id;
-    dbid_t actor_id;
-    dbid_t post_id;
-    dbid_t comment_id;
-    dbid_t message_id;
-    timestamp created;
-    timestamp read;
-    uint32_t type;
-};
+#include <beep_user_internal.h>
+#include <beep_relation_key.h>
+#include <beep_sub_internal.h>
+#include <beep_post_internal.h>
+#include <beep_comment_internal.h>
+#include <beep_rule_internal.h>
+#include <beep_moderator_internal.h>
+#include <beep_subscriber_internal.h>
+#include <beep_blocked_user_internal.h>
+#include <beep_vote_internal.h>
+#include <beep_post_moderation_internal.h>
+#include <beep_post_metamoderation_internal.h>
+#include <beep_post_report_internal.h>
+#include <beep_saved_post_internal.h>
+#include <beep_comment_moderation_internal.h>
+#include <beep_comment_metamoderation_internal.h>
+#include <beep_comment_report_internal.h>
+#include <beep_saved_comment_internal.h>
+#include <beep_moderation_log_internal.h>
+#include <beep_ignored_user_internal.h>
+#include <beep_message_internal.h>
+#include <beep_notification_internal.h>
 
 // So we have one Post, but what's many Posts?
 // Array? Linked list? That's what we're trying to find out. If we lean into

@@ -137,7 +137,7 @@ CHOPPED_SRC := $(addprefix http/src/, \
 	meta_process.c meta_misc.c meta_convert.c meta_configfile.c \
 	meta_error.c meta_pair.c miscssl.c cstring.c threadpool.c \
 	gensocket.c meta_seccomp.c)
-BEEPCOMMON_SRC := beep/common/beep_user.c beep/common/cbuf.c
+BEEPCOMMON_SRC := $(wildcard beep/common/*.c)
 BEEPDBD_SRC := $(addprefix beep/beepdbd/,main.c bdb_server.c db_user.c)
 BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
@@ -188,6 +188,7 @@ $(FLAGS): FORCE
 		$(call quote,LINK=$(LINK.c)) \
 		$(call quote,SYSLIBS=$(SYSLIBS)) \
 		$(call quote,BDBLIBS=$(BDBLIBS)) \
+		$(call quote,BEEPCOMMON_SRC=$(BEEPCOMMON_SRC)) \
 		$(call quote,BEEPDB_CLIENT_SRC=$(BEEPDB_CLIENT_SRC)) \
 		$(call quote,BEEP_CLIENT_SRC=$(BEEP_CLIENT_SRC)) \
 		$(call quote,BEEPD_SRC=$(BEEPD_SRC)) > $@.tmp
