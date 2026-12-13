@@ -3,10 +3,30 @@
 
 #include <beep_user.h>
 #include <beep_sub.h>
+#include <beep_subscriber.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Both IDs must be positive. Created is supplied by the caller.
+// A duplicate subscription fails with EEXIST. Get/delete of a missing
+// subscription fails with ENOENT. Get leaves p unchanged on failure.
+// All operations preserve errno on success.
+status_t subscriber_add(connection conn, dbid_t sub_id, dbid_t user_id,
+    Subscriber p);
+status_t subscriber_get(connection conn, dbid_t sub_id, dbid_t user_id,
+    Subscriber p);
+status_t subscriber_delete(connection conn, dbid_t sub_id, dbid_t user_id);
+// B-tree key order. after is the last returned counterpart ID (0 first).
+// Entries and count are unchanged on failure; empty pages succeed.
+// An unknown positive sub/user ID returns an empty page.
+status_t subscriber_list_by_sub(connection conn, dbid_t sub_id,
+    dbid_t after, struct subscriber_entry *entries,
+    uint32_t limit, uint32_t *count);
+status_t subscriber_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct subscriber_entry *entries,
+    uint32_t limit, uint32_t *count);
 
 // Sub operations follow the same ownership and errno rules as User.
 // Add assigns id only after commit; creator_id and created are immutable.

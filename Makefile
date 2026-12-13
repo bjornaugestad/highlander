@@ -140,13 +140,14 @@ CHOPPED_SRC := $(addprefix http/src/, \
 BEEPCOMMON_SRC := $(wildcard beep/common/*.c)
 BEEPDBD_SRC := $(addprefix beep/beepdbd/, \
 	main.c dispatch.c handlers_user.c bdb_server.c db_user.c \
-	handlers_sub.c db_sub.c)
+	handlers_sub.c db_sub.c handlers_subscriber.c db_subscriber.c)
 BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
 BEEPTEST_SRC := beep/tests/bdb_client.c
 BEEPCLI_NAMES := user_add user_get user_update user_delete user_list \
-	sub_add sub_get sub_update sub_delete sub_list
+	sub_add sub_get sub_update sub_delete sub_list \
+	subscriber_add subscriber_get subscriber_delete subscriber_list
 BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
 	beep/tools/cli_common.c
 
@@ -334,6 +335,7 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 		"$(abspath beep/tests/user_parallel.sh)" \
 		"$(abspath beep/tests/sub_cli.sh)" \
 		"$(abspath beep/tests/sub_list.sh)" \
+		"$(abspath beep/tests/subscriber_cli.sh)" \
 		"$(abspath beep/tests/user_persistence.sh)" --restart \
 		"$(abspath beep/tests/user_persistence.sh)"
 

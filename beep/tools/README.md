@@ -21,6 +21,14 @@ is 3000; specify `-p port` before positional arguments to override it.
     beep_sub_delete [-p port] id
     beep_sub_list [-p port] after limit
     beep_sub_list [-p port] by_creator creator after limit
+    beep_subscriber_add [-p port] sub_id user_id created
+    beep_subscriber_get [-p port] sub_id user_id
+    beep_subscriber_delete [-p port] sub_id user_id
+    beep_subscriber_list [-p port] by_sub|by_user id after limit
+
+Subscriber add/delete produce no stdout; get prints created.
+List prints counterpart IDs, one per line, in B-tree key order.
+The list API returns both IDs and created for each subscription.
 
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a

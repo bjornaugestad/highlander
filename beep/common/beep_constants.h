@@ -62,6 +62,15 @@
 
 #define BEEP_SUB_PAGE_MAX 64u
 
+// Subscriber requests.
+#define BEEP_SUBSCRIBER_ADD          0x30
+#define BEEP_SUBSCRIBER_GET          0x31
+#define BEEP_SUBSCRIBER_DELETE       0x32
+#define BEEP_SUBSCRIBER_LIST_BY_SUB  0x33
+#define BEEP_SUBSCRIBER_LIST_BY_USER 0x34
+
+#define BEEP_SUBSCRIBER_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

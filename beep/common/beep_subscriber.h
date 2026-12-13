@@ -11,6 +11,13 @@ extern "C" {
 
 typedef struct subscriber_tag *Subscriber;
 
+// A list result contains the primary key as well as the record data.
+struct subscriber_entry {
+    dbid_t sub_id;
+    dbid_t user_id;
+    timestamp created;
+};
+
 Subscriber subscriber_new(void);
 void subscriber_free(Subscriber p);
 uint32_t subscriber_size(void);
