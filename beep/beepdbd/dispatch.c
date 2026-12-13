@@ -12,6 +12,7 @@
 #include <handlers_moderator.h>
 #include <handlers_rule.h>
 #include <handlers_blocked_user.h>
+#include <handlers_post.h>
 
 typedef status_t (*request_handler)(connection, uint16_t);
 
@@ -50,6 +51,15 @@ static const request_handler handlers[] = {
     [BEEP_BLOCKED_USER_LIST_BY_USER] = blocked_user_list_handler,
     [BEEP_BLOCKED_USER_UPDATE_EXPIRES] = blocked_user_update_handler,
     [BEEP_BLOCKED_USER_UPDATE_REASON] = blocked_user_update_handler,
+    [BEEP_POST_ADD] = post_add_handler,
+    [BEEP_POST_GET_BY_ID] = post_get_handler,
+    [BEEP_POST_UPDATE_TITLE] = post_change_handler,
+    [BEEP_POST_UPDATE_URL] = post_change_handler,
+    [BEEP_POST_UPDATE_TEXT] = post_change_handler,
+    [BEEP_POST_UPDATE_FLAGS] = post_change_handler,
+    [BEEP_POST_DELETE] = post_change_handler,
+    [BEEP_POST_LIST_BY_SUB] = post_list_handler,
+    [BEEP_POST_LIST_BY_USER] = post_list_handler,
     [BEEP_USER_ADD] = user_add_handler,
     [BEEP_USER_GET_BY_ID] = user_get_by_id_handler,
     [BEEP_USER_GET_BY_NAME] = user_get_by_key_handler,

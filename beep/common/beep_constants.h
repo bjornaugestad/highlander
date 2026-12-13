@@ -102,6 +102,19 @@
 
 #define BEEP_BLOCKED_USER_PAGE_MAX 64u
 
+// Post requests.
+#define BEEP_POST_ADD                  0x70
+#define BEEP_POST_GET_BY_ID            0x71
+#define BEEP_POST_UPDATE_TITLE         0x72
+#define BEEP_POST_UPDATE_URL           0x73
+#define BEEP_POST_UPDATE_TEXT          0x74
+#define BEEP_POST_UPDATE_FLAGS         0x75
+#define BEEP_POST_DELETE               0x76
+#define BEEP_POST_LIST_BY_SUB          0x77
+#define BEEP_POST_LIST_BY_USER         0x78
+
+#define BEEP_POST_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

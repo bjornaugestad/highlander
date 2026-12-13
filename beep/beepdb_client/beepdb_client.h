@@ -7,10 +7,35 @@
 #include <beep_moderator.h>
 #include <beep_rule.h>
 #include <beep_blocked_user.h>
+#include <beep_post.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// IDs, author, sub and created are immutable after insertion.
+// Add requires zero vote/moderation counters and assigns ID after commit.
+// Add/delete update the author's post count in the same transaction.
+// All operations preserve errno on success. Failed reads leave outputs
+// unchanged. Text edits also set the caller-supplied modified timestamp.
+status_t post_add(connection conn, Post p);
+status_t post_get_by_id(connection conn, dbid_t id, Post p);
+status_t post_update_title(connection conn, dbid_t id, const char *val,
+    timestamp modified);
+status_t post_update_url(connection conn, dbid_t id, const char *val,
+    timestamp modified);
+status_t post_update_text(connection conn, dbid_t id, const char *val,
+    timestamp modified);
+status_t post_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear);
+status_t post_delete(connection conn, dbid_t id);
+// B-tree key order. after == 0 starts the scan. Use the last returned ID.
+// posts contains limit distinct initialized Post objects. Empty pages
+// succeed. On failure, posts and count are unchanged.
+status_t post_list_by_sub(connection conn, dbid_t sub_id, dbid_t after,
+    Post *posts, uint32_t limit, uint32_t *count);
+status_t post_list_by_user(connection conn, dbid_t user_id, dbid_t after,
+    Post *posts, uint32_t limit, uint32_t *count);
 
 // IDs must be positive. Created and moderator_id are immutable.
 // Time values are caller supplied; expired records remain queryable.

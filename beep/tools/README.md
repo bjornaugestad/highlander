@@ -64,6 +64,19 @@ Deleting a blocked User or Sub cascades; deleting an issuer with
 remaining references fails with EBUSY. The application determines
 moderator authorization and expiration policy.
 
+    beep_post_add [-p port] sub_id user_id created title url text
+    beep_post_get [-p port] id field
+    beep_post_update [-p port] id title|url|text value modified
+    beep_post_update [-p port] id flags set clear
+    beep_post_delete [-p port] id
+    beep_post_list [-p port] by_sub|by_user id after limit
+
+Post add prints the assigned ID. Get accepts all Post getter names
+without the post_ prefix. Text edits set modified atomically; flags
+edits leave it unchanged. Add/delete change the author's posts count.
+Deletion is restricted while dependent content remains. List prints
+post IDs in B-tree key order. Empty title/url/text are permitted.
+
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a
 newline; update has no stdout output. String fields are printed raw.

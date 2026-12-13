@@ -9,6 +9,7 @@
 #include <beep_moderator_internal.h>
 #include <beep_rule_internal.h>
 #include <beep_blocked_user_internal.h>
+#include <beep_post_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -79,6 +80,214 @@ static status_t read_status(connection conn, uint16_t request)
     if (r.status != BEEP_STATUS_OK)
         return reply_error(r.status);
     return success;
+}
+
+status_t post_add(connection conn, Post p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+
+    if (post_id(p) != 0 || post_sub_id(p) <= 0 || post_user_id(p) <= 0
+    || post_upvotes(p) != 0 || post_downvotes(p) != 0
+    || post_positive_moderations(p) != 0
+    || post_negative_moderations(p) != 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_POST_ADD };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !post_write(p, conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    dbid_t id;
+    errno = 0;
+    if (!readbuf_object_start(conn) || !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (id <= 0)
+        return fail(EPROTO);
+    post_set_id(p, id);
+    errno = old_errno;
+    return success;
+}
+
+static status_t post_request(connection conn, uint16_t request, dbid_t id,
+    const char *val, timestamp modified, uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_POST_GET_BY_ID || request == BEEP_POST_DELETE
+        || (request >= BEEP_POST_UPDATE_TITLE
+            && request <= BEEP_POST_UPDATE_FLAGS));
+    bool edit = request >= BEEP_POST_UPDATE_TITLE
+        && request <= BEEP_POST_UPDATE_TEXT;
+    assert(!edit || val != NULL);
+    if (id <= 0 || (edit && strlen(val) > TEXT_MAX) || (set & clear) != 0)
+        return fail(EINVAL);
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  (edit && (!writebuf_string(conn, val)
+        || !writebuf_int64(conn, modified)))
+    ||  (request == BEEP_POST_UPDATE_FLAGS
+        && (!writebuf_uint32(conn, set) || !writebuf_uint32(conn, clear)))
+    ||  !writebuf_object_end(conn) || !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    return read_status(conn, request);
+}
+
+status_t post_get_by_id(connection conn, dbid_t id, Post p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_GET_BY_ID, id, NULL, 0, 0, 0))
+        return failure;
+    struct post_tag record;
+    post_init(&record);
+    errno = 0;
+    if (!post_recv(&record, conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (post_id(&record) != id || post_sub_id(&record) <= 0
+    ||  post_user_id(&record) <= 0)
+        return fail(EPROTO);
+    *p = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_update_title(connection conn, dbid_t id, const char *val,
+    timestamp modified)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_UPDATE_TITLE, id, val, modified, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_update_url(connection conn, dbid_t id, const char *val,
+    timestamp modified)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_UPDATE_URL, id, val, modified, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_update_text(connection conn, dbid_t id, const char *val,
+    timestamp modified)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_UPDATE_TEXT, id, val, modified, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_update_flags(connection conn, dbid_t id,
+    uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_UPDATE_FLAGS, id, NULL, 0, set, clear))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_delete(connection conn, dbid_t id)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!post_request(conn, BEEP_POST_DELETE, id, NULL, 0, 0, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+static status_t list_posts(connection conn, uint16_t request, dbid_t owner,
+    dbid_t after,
+    Post *posts, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(posts != NULL);
+    assert(count != NULL);
+    assert(request == BEEP_POST_LIST_BY_SUB
+        || request == BEEP_POST_LIST_BY_USER);
+    if (owner <= 0 || after < 0 || limit == 0
+    ||  limit > BEEP_POST_PAGE_MAX)
+        return fail(EINVAL);
+    for (uint32_t i = 0; i < limit; i++) {
+        assert(posts[i] != NULL);
+        for (uint32_t j = 0; j < i; j++)
+            assert(posts[i] != posts[j]);
+    }
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, owner) || !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit) || !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    struct post_tag records[BEEP_POST_PAGE_MAX];
+    uint32_t n;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        post_init(&records[i]);
+        if (!post_recv(&records[i], conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t id = post_id(&records[i]);
+        if (id <= 0 || id == after || (request == BEEP_POST_LIST_BY_SUB
+            ? post_sub_id(&records[i]) : post_user_id(&records[i])) != owner)
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (post_id(&records[j]) == id)
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    for (uint32_t i = 0; i < n; i++)
+        *posts[i] = records[i];
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_list_by_sub(connection conn, dbid_t sub_id, dbid_t after,
+    Post *posts, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(posts != NULL);
+    assert(count != NULL);
+    return list_posts(conn, BEEP_POST_LIST_BY_SUB, sub_id, after,
+        posts, limit, count);
+}
+
+status_t post_list_by_user(connection conn, dbid_t user_id, dbid_t after,
+    Post *posts, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(posts != NULL);
+    assert(count != NULL);
+    return list_posts(conn, BEEP_POST_LIST_BY_USER, user_id, after,
+        posts, limit, count);
 }
 
 static status_t list_subs(connection conn, uint16_t request,
