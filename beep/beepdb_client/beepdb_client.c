@@ -20,6 +20,7 @@ status_t user_add(connection conn, User u)
     assert(conn != NULL);
     assert(u != NULL);
 
+    int old_errno = errno;
     errno = 0;
     if (!user_send(u, conn))
         return fail(errno != 0 ? errno : EIO);
@@ -49,5 +50,6 @@ status_t user_add(connection conn, User u)
         return fail(EPROTO);
 
     user_set_id(u, id);
+    errno = old_errno;
     return success;
 }

@@ -46,10 +46,12 @@ static dbid_t add(tcp_client clnt, const char *name, const char *nick,
     user_set_id(u, id);
     user_set_created(u, created);
 
-    errno = 0;
-    status_t rc = user_add(tcp_client_connection(clnt), u);
+    connection conn = tcp_client_connection(clnt);
+    errno = EDOM;
+    status_t rc = user_add(conn, u);
     if (expected_errno == 0) {
         CHECK(rc == success);
+        CHECK(errno == EDOM);
         CHECK(user_id(u) > 0);
     } else {
         CHECK(rc == failure);
