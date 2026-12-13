@@ -327,7 +327,10 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 	BEEP_CLI_DIR="$(abspath $(OUTDIR))" \
 	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
 		"$(abspath $(BEEP_USER_ADD_TEST))" \
-		"$(abspath beep/tests/user_cli.sh)"
+		"$(abspath beep/tests/user_cli.sh)" \
+		"$(abspath beep/tests/user_parallel.sh)" \
+		"$(abspath beep/tests/user_persistence.sh)" --restart \
+		"$(abspath beep/tests/user_persistence.sh)"
 
 # Only the public Meta and Highlander libraries are currently installed.
 INSTALL_SUFFIX ?= $(if $(filter release,$(BUILD)),,_$(BUILD))
