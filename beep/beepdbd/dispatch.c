@@ -1,0 +1,68 @@
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+
+#include <cbuf.h>
+#include <beep_constants.h>
+
+#include <dispatch.h>
+#include <handlers_user.h>
+
+typedef status_t (*request_handler)(connection, uint16_t);
+
+static const request_handler handlers[] = {
+    [BEEP_USER_ADD] = user_add_handler,
+    [BEEP_USER_GET_BY_ID] = user_get_by_id_handler,
+    [BEEP_USER_UPDATE_NAME] = user_change_handler,
+    [BEEP_USER_UPDATE_NICK] = user_change_handler,
+    [BEEP_USER_UPDATE_EMAIL] = user_change_handler,
+    [BEEP_USER_UPDATE_DELETED] = user_change_handler,
+    [BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_CANNOT_POST_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_CANNOT_RECOMMEND_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_GHOSTED_UNTIL] = user_change_handler,
+    [BEEP_USER_UPDATE_FLAGS] = user_change_handler,
+    [BEEP_USER_UPDATE_MODPOINTS] = user_change_handler,
+};
+
+uint16_t reply_status(int cause)
+{
+    assert(cause != 0);
+
+    switch (cause) {
+        case EINVAL: return BEEP_STATUS_INVALID;
+        case EEXIST: return BEEP_STATUS_EXISTS;
+        case EAGAIN: return BEEP_STATUS_RETRY;
+        case ENOENT: return BEEP_STATUS_NOTFOUND;
+        default:     return BEEP_STATUS_IO;
+    }
+}
+
+// A handler's failure terminates the current connection.
+void *beep_callback(void *arg)
+{
+    assert(arg != NULL);
+
+    connection conn = arg;
+    struct beep_header h;
+
+    while (readbuf_header(conn, &h)) {
+        if (h.version != BEEP_VERSION) {
+            fprintf(stderr, "Unknown protocol version %d\n", h.version);
+            break;
+        }
+
+        if (h.request >= sizeof handlers / sizeof *handlers
+        ||  handlers[h.request] == NULL) {
+            fprintf(stderr, "Unknown request %d\n", h.request);
+            break;
+        }
+
+        if (!handlers[h.request](conn, h.request))
+            break;
+    }
+
+    return NULL;
+}

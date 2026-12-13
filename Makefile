@@ -138,7 +138,8 @@ CHOPPED_SRC := $(addprefix http/src/, \
 	meta_error.c meta_pair.c miscssl.c cstring.c threadpool.c \
 	gensocket.c meta_seccomp.c)
 BEEPCOMMON_SRC := $(wildcard beep/common/*.c)
-BEEPDBD_SRC := $(addprefix beep/beepdbd/,main.c bdb_server.c db_user.c)
+BEEPDBD_SRC := $(addprefix beep/beepdbd/, \
+	main.c dispatch.c handlers_user.c bdb_server.c db_user.c)
 BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
