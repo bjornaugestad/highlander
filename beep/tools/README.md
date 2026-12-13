@@ -51,6 +51,19 @@ produce no stdout. List prints rule IDs in B-tree key order, not display
 position order. Position is a caller-managed uint32_t; duplicates and
 empty text are permitted. Deleting a Sub cascades to its rules.
 
+    beep_blocked_user_add [-p port] sub_id user_id moderator_id created expires reason
+    beep_blocked_user_get [-p port] sub_id user_id moderator_id|created|expires|reason
+    beep_blocked_user_update [-p port] sub_id user_id expires|reason value
+    beep_blocked_user_delete [-p port] sub_id user_id
+    beep_blocked_user_list [-p port] by_sub|by_user id after limit
+
+Add/delete/update produce no stdout. Get prints one field. List prints
+counterpart IDs, as for subscribers. Expiration is stored as supplied;
+records are not filtered by time. Issuer and created are immutable.
+Deleting a blocked User or Sub cascades; deleting an issuer with
+remaining references fails with EBUSY. The application determines
+moderator authorization and expiration policy.
+
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a
 newline; update has no stdout output. String fields are printed raw.

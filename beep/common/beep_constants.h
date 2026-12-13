@@ -91,6 +91,17 @@
 
 #define BEEP_RULE_PAGE_MAX 64u
 
+// Blocked user requests.
+#define BEEP_BLOCKED_USER_ADD            0x60
+#define BEEP_BLOCKED_USER_GET            0x61
+#define BEEP_BLOCKED_USER_DELETE         0x62
+#define BEEP_BLOCKED_USER_LIST_BY_SUB    0x63
+#define BEEP_BLOCKED_USER_LIST_BY_USER   0x64
+#define BEEP_BLOCKED_USER_UPDATE_EXPIRES 0x65
+#define BEEP_BLOCKED_USER_UPDATE_REASON  0x66
+
+#define BEEP_BLOCKED_USER_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

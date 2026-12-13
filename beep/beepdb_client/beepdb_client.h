@@ -6,10 +6,32 @@
 #include <beep_subscriber.h>
 #include <beep_moderator.h>
 #include <beep_rule.h>
+#include <beep_blocked_user.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// IDs must be positive. Created and moderator_id are immutable.
+// Time values are caller supplied; expired records remain queryable.
+// Duplicate pairs fail with EEXIST; missing records with ENOENT.
+// On failure, output objects and counts are unchanged.
+status_t blocked_user_add(connection conn, dbid_t sub_id, dbid_t user_id,
+    BlockedUser p);
+status_t blocked_user_get(connection conn, dbid_t sub_id, dbid_t user_id,
+    BlockedUser p);
+status_t blocked_user_delete(connection conn, dbid_t sub_id, dbid_t user_id);
+status_t blocked_user_update_expires(connection conn, dbid_t sub_id,
+    dbid_t user_id, timestamp expires);
+status_t blocked_user_update_reason(connection conn, dbid_t sub_id,
+    dbid_t user_id, const char *reason);
+// B-tree order, 0 starts the scan. after is the last counterpart ID.
+status_t blocked_user_list_by_sub(connection conn, dbid_t sub_id,
+    dbid_t after, struct blocked_user_entry *entries,
+    uint32_t limit, uint32_t *count);
+status_t blocked_user_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct blocked_user_entry *entries,
+    uint32_t limit, uint32_t *count);
 
 // Rule ID and sub_id are immutable after insertion. Position is a
 // caller-managed display order; duplicate positions are permitted.

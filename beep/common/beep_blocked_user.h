@@ -11,6 +11,16 @@ extern "C" {
 
 typedef struct blocked_user_tag *BlockedUser;
 
+// List results include the primary key and the complete record.
+struct blocked_user_entry {
+    dbid_t sub_id;
+    dbid_t user_id;
+    dbid_t moderator_id;
+    timestamp created;
+    timestamp expires;
+    text_t reason;
+};
+
 BlockedUser blocked_user_new(void);
 void blocked_user_free(BlockedUser p);
 uint32_t blocked_user_size(void);
