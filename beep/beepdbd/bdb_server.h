@@ -60,6 +60,9 @@ status_t bdb_server_rollback(bdb_server p, DB_TXN *txn);
 
 // Assigns the id after commit; leaves u unchanged on failure.
 status_t bdb_user_add(bdb_server srv, User u);
+status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u);
+struct user_change;
+status_t bdb_user_change(bdb_server srv, const struct user_change *c);
 
 DB *bdb_server_get_db(bdb_server p, int id);
 

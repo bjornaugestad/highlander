@@ -168,6 +168,131 @@ static void test_max_lengths(void)
     disconnect_db(clnt);
 }
 
+static void test_updates(void)
+{
+    puts("user_update: independent changes and readback");
+    tcp_client a = connect_db();
+    tcp_client b = connect_db();
+    connection ca = tcp_client_connection(a);
+    connection cb = tcp_client_connection(b);
+    User u = user_new();
+    User snapshot = user_new();
+    CHECK(u != NULL && snapshot != NULL);
+    user_set_name(u, "update_name");
+    user_set_nick(u, "update_nick");
+    user_set_email(u, "update@example.invalid");
+    user_set_created(u, test_created);
+    user_set_modified(u, 77);
+    user_set_posts(u, 42);
+    user_set_comment_upvotes(u, 99);
+    CHECK(user_add(ca, u) == success);
+    dbid_t id = user_id(u);
+    CHECK(user_get_by_id(cb, id, snapshot) == success);
+    CHECK(user_posts(snapshot) == 42);
+
+    errno = EDOM;
+    CHECK(user_update_name(ca, id, "new_name") == success);
+    CHECK(errno == EDOM);
+    CHECK(user_update_nick(cb, id, "new_nick") == success);
+    CHECK(user_update_email(ca, id, "new@example.invalid") == success);
+    CHECK(user_update_email(cb, id, "new@example.invalid") == success);
+    CHECK(user_update_flags(ca, id, 3, 0) == success);
+    CHECK(user_update_flags(cb, id, 4, 1) == success);
+    CHECK(user_grant_modpoints(ca, id, 5, 800) == success);
+    CHECK(user_update_deleted(cb,
+        id, 100) == success);
+    CHECK(user_update_cannot_log_in_until(cb,
+        id, 101) == success);
+    CHECK(user_update_cannot_post_until(cb,
+        id, 102) == success);
+    CHECK(user_update_cannot_moderate_until(cb,
+        id, 103) == success);
+    CHECK(user_update_cannot_metamoderate_until(cb,
+        id, 104) == success);
+    CHECK(user_update_ghosted_until(cb,
+        id, 105) == success);
+
+    errno = ERANGE;
+    CHECK(user_get_by_id(cb, id, u) == success);
+    CHECK(errno == ERANGE);
+    CHECK(user_id(u) == id);
+    CHECK(strcmp(user_name(u), "new_name") == 0);
+    CHECK(strcmp(user_nick(u), "new_nick") == 0);
+    CHECK(strcmp(user_email(u), "new@example.invalid") == 0);
+    CHECK(user_created(u) == test_created);
+    CHECK(user_modified(u) == 77);
+    CHECK(user_posts(u) == 42);
+    CHECK(user_comment_upvotes(u) == 99);
+    CHECK(user_flags(u) == 6);
+    CHECK(user_modpoints(u) == 5);
+    CHECK(user_modpoints_expire(u) == 800);
+    CHECK(user_deleted(u) == 100);
+    CHECK(user_cannot_log_in_until(u) == 101);
+    CHECK(user_cannot_post_until(u) == 102);
+    CHECK(user_cannot_moderate_until(u) == 103);
+    CHECK(user_cannot_metamoderate_until(u) == 104);
+    CHECK(user_ghosted_until(u) == 105);
+
+    CHECK(strcmp(user_nick(snapshot), "update_nick") == 0);
+    disconnect_db(b);
+
+    // A conflicting new secondary key must not remove the old one.
+    CHECK(user_update_name(ca, id, "tdd_name1") == failure);
+    CHECK(errno == EEXIST);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_get_by_id(ca, id, u) == success);
+    CHECK(strcmp(user_name(u), "new_name") == 0);
+    // The old keys were released by successful updates.
+    check_insert(a, "update_name", "update_nick",
+        "update@example.invalid");
+    CHECK(user_update_nick(ca, id, "tdd_nick1") == failure);
+    CHECK(errno == EEXIST);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_update_email(ca, id, "tdd1@example.invalid") == failure);
+    CHECK(errno == EEXIST);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_get_by_id(ca, id, u) == success);
+    CHECK(strcmp(user_nick(u), "new_nick") == 0);
+    CHECK(strcmp(user_email(u), "new@example.invalid") == 0);
+    CHECK(user_update_flags(ca, id, 1, 1) == failure);
+    CHECK(errno == EINVAL);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_get_by_id(ca, id, u) == success);
+    CHECK(user_flags(u) == 6);
+    CHECK(user_update_name(ca, id, "") == failure);
+    CHECK(errno == EINVAL);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_get_by_id(ca, INT64_MAX, u) == failure);
+    CHECK(errno == ENOENT);
+    CHECK(user_id(u) == id);
+    CHECK(strcmp(user_name(u), "new_name") == 0);
+    disconnect_db(a);
+
+    a = connect_db();
+    ca = tcp_client_connection(a);
+    CHECK(user_update_flags(ca, INT64_MAX, 1, 0) == failure);
+    CHECK(errno == ENOENT);
+    disconnect_db(a);
+
+    user_free(snapshot);
+    user_free(u);
+}
+
 int main(int argc, char *argv[])
 {
     int c;
@@ -189,5 +314,7 @@ int main(int argc, char *argv[])
     test_timestamps();
     test_max_lengths();
     puts("user_add: 19 insert attempts passed");
+    test_updates();
+    puts("user_update: checks passed");
     return EXIT_SUCCESS;
 }

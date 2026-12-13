@@ -15,8 +15,20 @@
 // MUST be unique so parsing of payload works as expected.
 #define BEEP_USER_ADD 0x01
 #define BEEP_USER_DEL 0x02
-#define BEEP_USER_UPD 0x03
 #define BEEP_USER_GET 0x04
+// 0x03 was reserved for whole-record updates; do not reuse it.
+#define BEEP_USER_GET_BY_ID 0x05
+#define BEEP_USER_UPDATE_NAME                       0x06
+#define BEEP_USER_UPDATE_NICK                       0x07
+#define BEEP_USER_UPDATE_EMAIL                      0x08
+#define BEEP_USER_UPDATE_DELETED                    0x09
+#define BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL        0x0a
+#define BEEP_USER_UPDATE_CANNOT_POST_UNTIL          0x0b
+#define BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL      0x0c
+#define BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL  0x0d
+#define BEEP_USER_UPDATE_GHOSTED_UNTIL              0x0e
+#define BEEP_USER_UPDATE_FLAGS                      0x0f
+#define BEEP_USER_UPDATE_MODPOINTS                  0x10
 
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
@@ -24,6 +36,7 @@
 #define BEEP_STATUS_EXISTS  2
 #define BEEP_STATUS_RETRY   3
 #define BEEP_STATUS_IO      4
+#define BEEP_STATUS_NOTFOUND 5
 
 
 

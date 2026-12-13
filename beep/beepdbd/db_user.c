@@ -169,3 +169,154 @@ err:
     return fail(cause);
 }
 
+// Read into caller-owned, correctly aligned storage. BDB checks ulen.
+static int load_user(DB *db, DB_TXN *txn, dbid_t id, User u,
+    uint32_t flags)
+{
+    DBT key = {0}, data = {0};
+    key.data = &id;
+    key.size = sizeof id;
+    data.data = u;
+    data.ulen = user_size();
+    data.flags = DB_DBT_USERMEM;
+
+    int ret = db->get(db, txn, &key, &data, flags);
+    if (ret == DB_NOTFOUND)
+        return ENOENT;
+    if (ret != 0)
+        return user_db_errno(ret);
+    if (data.size != user_size() || user_id(u) != id)
+        return EIO;
+    return 0;
+}
+
+static status_t abort_user(bdb_server srv, DB_TXN *txn, int cause)
+{
+    if (!bdb_server_rollback(srv, txn))
+        cause = EIO;
+    return fail(cause);
+}
+
+status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u)
+{
+    assert(u != NULL);
+    if (id <= 0)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    struct user_tag record;
+    DB *db = bdb_server_get_db(srv, DB_USER_USER);
+    int cause = load_user(db, txn, id, &record, 0);
+    if (cause != 0)
+        return abort_user(srv, txn, cause);
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
+    *u = record;
+    errno = old_errno;
+    return success;
+}
+
+static int change_key(bdb_server srv, DB_TXN *txn, int index,
+    char *dest, size_t size, const char *val)
+{
+    size_t n = strlen(val);
+    if (n == 0 || n >= size)
+        return EINVAL;
+    if (strcmp(dest, val) == 0)
+        return 0;
+
+    int cause = check_unique(srv, txn, index, val);
+    if (cause != 0)
+        return cause;
+
+    memset(dest, 0, size);
+    memcpy(dest, val, n + 1);
+    return 0;
+}
+
+static int apply_change(bdb_server srv, DB_TXN *txn, User u,
+    const struct user_change *c)
+{
+    switch (c->request) {
+        case BEEP_USER_UPDATE_NAME:
+            return change_key(srv, txn, DB_USER_NAME,
+                u->name, sizeof u->name, c->text);
+        case BEEP_USER_UPDATE_NICK:
+            return change_key(srv, txn, DB_USER_NICK,
+                u->nick, sizeof u->nick, c->text);
+        case BEEP_USER_UPDATE_EMAIL:
+            return change_key(srv, txn, DB_USER_EMAIL,
+                u->email, sizeof u->email, c->text);
+        case BEEP_USER_UPDATE_DELETED:
+            user_set_deleted(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL:
+            user_set_cannot_log_in_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
+            user_set_cannot_post_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
+            user_set_cannot_moderate_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+            user_set_cannot_metamoderate_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_GHOSTED_UNTIL:
+            user_set_ghosted_until(u, c->when);
+            break;
+        case BEEP_USER_UPDATE_FLAGS:
+            if ((c->set_flags & c->clear_flags) != 0)
+                return EINVAL;
+            u->flags = (u->flags | c->set_flags) & ~c->clear_flags;
+            break;
+        case BEEP_USER_UPDATE_MODPOINTS:
+            user_set_modpoints(u, c->points);
+            user_set_modpoints_expire(u, c->when);
+            break;
+        default:
+            return EINVAL;
+    }
+    return 0;
+}
+
+// Every change starts from the current record, never a caller snapshot.
+status_t bdb_user_change(bdb_server srv, const struct user_change *c)
+{
+    assert(c != NULL);
+    if (c->id <= 0)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    DB *db = bdb_server_get_db(srv, DB_USER_USER);
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    struct user_tag record;
+    int cause = load_user(db, txn, c->id, &record, DB_RMW);
+    if (cause == 0)
+        cause = apply_change(srv, txn, &record, c);
+    if (cause != 0)
+        return abort_user(srv, txn, cause);
+
+    dbid_t id = c->id;
+    DBT key = {0}, data = {0};
+    key.data = &id;
+    key.size = sizeof id;
+    data.data = &record;
+    data.size = user_size();
+    int ret = db->put(db, txn, &key, &data, 0);
+    if (ret != 0)
+        return abort_user(srv, txn, user_db_errno(ret));
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
+    errno = old_errno;
+    return success;
+}

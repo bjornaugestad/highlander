@@ -36,4 +36,20 @@ struct user_tag {
     uint32_t modpoints;
 };
 
+// Internal request payload; never sent as a native struct.
+struct user_change {
+    uint16_t request;
+    dbid_t id;
+    email_t text;
+    timestamp when;
+    uint64_t set_flags;
+    uint64_t clear_flags;
+    uint32_t points;
+};
+
+// Record serialization without request header or flush.
+status_t user_write(User u, connection conn);
+status_t user_change_write(connection conn, const struct user_change *c);
+status_t user_change_read(connection conn, struct user_change *c);
+
 #endif

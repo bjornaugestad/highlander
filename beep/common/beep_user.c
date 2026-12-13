@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -353,16 +354,10 @@ uint32_t user_modpoints(User u)
     return u->modpoints;
 }
 
-// Send the user to the server for insertion into the database.
-// We need a version, a request id, as well as payload.
-status_t user_send(User u, connection conn)
+// Serialize a record independently of its enclosing request or reply.
+status_t user_write(User u, connection conn)
 {
     assert(u != NULL);
-
-    struct beep_header h = {BEEP_VERSION, BEEP_USER_ADD};
-
-    if (!writebuf_header(conn, &h))
-        return failure;
 
     if (!writebuf_object_start(conn)
     ||  !writebuf_int64(conn, user_id(u))
@@ -393,10 +388,18 @@ status_t user_send(User u, connection conn)
     ||  !writebuf_object_end(conn))
         return failure;
 
+    return success;
+}
+
+status_t user_send(User u, connection conn)
+{
+    struct beep_header h = { BEEP_VERSION, BEEP_USER_ADD };
+    if (!writebuf_header(conn, &h) || !user_write(u, conn))
+        return failure;
     return connection_flush(conn);
 }
 
-// Read the user record in the same order as user_send().
+// Read the user record in the same order as user_write().
 status_t user_recv(User u, connection conn)
 {
     if (!readbuf_object_start(conn)
@@ -430,4 +433,78 @@ status_t user_recv(User u, connection conn)
 
     // Cool we now may have a deserialized User object.
     return success;
+}
+
+status_t user_change_write(connection conn, const struct user_change *c)
+{
+    if (!writebuf_object_start(conn) || !writebuf_int64(conn, c->id))
+        return failure;
+
+    switch (c->request) {
+        case BEEP_USER_UPDATE_NAME:
+        case BEEP_USER_UPDATE_NICK:
+        case BEEP_USER_UPDATE_EMAIL:
+            if (!writebuf_string(conn, c->text))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_DELETED:
+        case BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+        case BEEP_USER_UPDATE_GHOSTED_UNTIL:
+            if (!writebuf_int64(conn, c->when))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_FLAGS:
+            if (!writebuf_uint64(conn, c->set_flags)
+            ||  !writebuf_uint64(conn, c->clear_flags))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_MODPOINTS:
+            if (!writebuf_uint32(conn, c->points)
+            ||  !writebuf_int64(conn, c->when))
+                return failure;
+            break;
+        default:
+            return fail(EINVAL);
+    }
+    return writebuf_object_end(conn);
+}
+
+status_t user_change_read(connection conn, struct user_change *c)
+{
+    if (!readbuf_object_start(conn) || !readbuf_int64(conn, &c->id))
+        return failure;
+
+    switch (c->request) {
+        case BEEP_USER_UPDATE_NAME:
+        case BEEP_USER_UPDATE_NICK:
+        case BEEP_USER_UPDATE_EMAIL:
+            if (!readbuf_string(conn, c->text, sizeof c->text))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_DELETED:
+        case BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
+        case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+        case BEEP_USER_UPDATE_GHOSTED_UNTIL:
+            if (!readbuf_int64(conn, &c->when))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_FLAGS:
+            if (!readbuf_uint64(conn, &c->set_flags)
+            ||  !readbuf_uint64(conn, &c->clear_flags))
+                return failure;
+            break;
+        case BEEP_USER_UPDATE_MODPOINTS:
+            if (!readbuf_uint32(conn, &c->points)
+            ||  !readbuf_int64(conn, &c->when))
+                return failure;
+            break;
+        default:
+            return fail(EPROTO);
+    }
+    return readbuf_object_end(conn);
 }

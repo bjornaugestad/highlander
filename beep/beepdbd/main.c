@@ -62,6 +62,7 @@ static uint16_t reply_status(int cause)
         case EINVAL: return BEEP_STATUS_INVALID;
         case EEXIST: return BEEP_STATUS_EXISTS;
         case EAGAIN: return BEEP_STATUS_RETRY;
+        case ENOENT: return BEEP_STATUS_NOTFOUND;
         default:     return BEEP_STATUS_IO;
     }
 }
@@ -105,6 +106,42 @@ static status_t user_add_handler(connection conn)
     return success;
 }
 
+static status_t user_get_by_id_handler(connection conn)
+{
+    dbid_t id;
+    if (!readbuf_object_start(conn)
+    ||  !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return failure;
+
+    struct user_tag record;
+    bdb_server db = connection_arg2(conn);
+    struct beep_reply r = { BEEP_VERSION, BEEP_USER_GET_BY_ID,
+        BEEP_STATUS_OK };
+    if (!bdb_user_get_by_id(db, id, &record))
+        r.status = reply_status(errno);
+    if (!writebuf_reply(conn, &r))
+        return failure;
+    if (r.status != BEEP_STATUS_OK)
+        return success;
+    if (!user_write(&record, conn))
+        return failure;
+    return connection_flush(conn);
+}
+
+static status_t user_change_handler(connection conn, uint16_t request)
+{
+    struct user_change c = { .request = request };
+    if (!user_change_read(conn, &c))
+        return failure;
+
+    bdb_server db = connection_arg2(conn);
+    struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
+    if (!bdb_user_change(db, &c))
+        r.status = reply_status(errno);
+    return writebuf_reply(conn, &r);
+}
+
 // This callback function kinda expects a serial format defined by us. We have our cbuf code
 // already and can amend to that code. We need header parsing, requests, 
 //
@@ -124,6 +161,24 @@ static void *beep_callback(void *arg)
         switch(h.request) {
             case BEEP_USER_ADD: 
                 status = user_add_handler(conn);
+                break;
+
+            case BEEP_USER_GET_BY_ID:
+                status = user_get_by_id_handler(conn);
+                break;
+
+            case BEEP_USER_UPDATE_NAME:
+            case BEEP_USER_UPDATE_NICK:
+            case BEEP_USER_UPDATE_EMAIL:
+            case BEEP_USER_UPDATE_DELETED:
+            case BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL:
+            case BEEP_USER_UPDATE_CANNOT_POST_UNTIL:
+            case BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL:
+            case BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL:
+            case BEEP_USER_UPDATE_GHOSTED_UNTIL:
+            case BEEP_USER_UPDATE_FLAGS:
+            case BEEP_USER_UPDATE_MODPOINTS:
+                status = user_change_handler(conn, h.request);
                 break;
 
             default:

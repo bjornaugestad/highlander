@@ -79,7 +79,6 @@ status_t user_recv(User, connection conn);
 
 status_t user_del(User);
 status_t user_get(name_t name, User);
-status_t user_update(User);
 
 
 #endif
