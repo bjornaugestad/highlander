@@ -86,3 +86,43 @@ status_t sub_change_handler(connection conn, uint16_t request)
         r.status = reply_status(errno);
     return writebuf_reply(conn, &r);
 }
+
+status_t sub_list_handler(connection conn, uint16_t request)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_SUB_LIST
+        || request == BEEP_SUB_LIST_BY_CREATOR);
+
+    bool secondary = request == BEEP_SUB_LIST_BY_CREATOR;
+    dbid_t creator = 0, after;
+    uint32_t limit;
+    if (!readbuf_object_start(conn)
+    ||  (secondary && !readbuf_int64(conn, &creator))
+    ||  !readbuf_int64(conn, &after)
+    ||  !readbuf_uint32(conn, &limit)
+    ||  !readbuf_object_end(conn))
+        return failure;
+
+    bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+    struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
+    struct sub_tag records[BEEP_SUB_PAGE_MAX];
+    uint32_t count = 0;
+    if (secondary && creator <= 0)
+        r.status = BEEP_STATUS_INVALID;
+    else if (!bdb_sub_list(db, creator, after, records, limit, &count))
+        r.status = reply_status(errno);
+    if (!writebuf_reply(conn, &r))
+        return failure;
+    if (r.status != BEEP_STATUS_OK)
+        return success;
+
+    if (!writebuf_array_start(conn) || !writebuf_uint32(conn, count))
+        return failure;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!sub_write(&records[i], conn))
+            return failure;
+    }
+    return writebuf_array_end(conn) && connection_flush(conn)
+        ? success : failure;
+}

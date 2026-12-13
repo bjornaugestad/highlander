@@ -20,6 +20,15 @@ status_t sub_update_description(connection conn, dbid_t id,
 status_t sub_update_flags(connection conn, dbid_t id,
     uint32_t set, uint32_t clear);
 status_t sub_delete(connection conn, dbid_t id);
+// B-tree key order; after == 0 starts the scan. Use the last returned ID
+// for the next page. Each page is a separate transaction.
+// subs points to limit distinct initialized Sub objects. Limit is 1..64.
+// On failure, subs and count are unchanged. Empty pages succeed.
+// An unknown positive creator returns an empty page.
+status_t sub_list(connection conn, dbid_t after, Sub *subs,
+    uint32_t limit, uint32_t *count);
+status_t sub_list_by_creator(connection conn, dbid_t creator,
+    dbid_t after, Sub *subs, uint32_t limit, uint32_t *count);
 
 
 // On success, assigns a positive id to u and preserves errno.

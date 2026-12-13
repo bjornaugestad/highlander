@@ -57,6 +57,10 @@
 #define BEEP_SUB_UPDATE_DESCRIPTION 0x25
 #define BEEP_SUB_UPDATE_FLAGS       0x26
 #define BEEP_SUB_DELETE             0x27
+#define BEEP_SUB_LIST               0x28
+#define BEEP_SUB_LIST_BY_CREATOR    0x29
+
+#define BEEP_SUB_PAGE_MAX 64u
 
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0

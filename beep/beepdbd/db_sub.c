@@ -262,3 +262,85 @@ status_t bdb_sub_delete(bdb_server srv, dbid_t id)
     errno = old_errno;
     return success;
 }
+
+// Read a bounded page in the existing B-tree key order. Cursors and
+// transactions are closed before any network writes take place.
+status_t bdb_sub_list(bdb_server srv, dbid_t creator, dbid_t after,
+    Sub records, uint32_t limit, uint32_t *count)
+{
+    assert(srv != NULL);
+    assert(records != NULL);
+    assert(count != NULL);
+
+    if (creator < 0 || after < 0 || limit == 0
+    ||  limit > BEEP_SUB_PAGE_MAX)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    bool secondary = creator != 0;
+    DB *db = bdb_server_get_db(srv,
+        secondary ? DB_SUB_CREATOR : DB_SUB_SUB);
+    DB_TXN *txn = bdb_server_begin(srv);
+    if (txn == NULL)
+        return fail(EIO);
+
+    DBC *cursor;
+    int ret = db->cursor(db, txn, &cursor, 0);
+    if (ret != 0)
+        return abort_sub(srv, txn, sub_db_errno(ret));
+
+    dbid_t id = after;
+    dbid_t index_key = creator;
+    DBT primary = {0}, key = {0}, data = {0};
+    primary.data = &id;
+    primary.size = sizeof id;
+    primary.ulen = sizeof id;
+    primary.flags = DB_DBT_USERMEM;
+    key.data = &index_key;
+    key.size = sizeof index_key;
+    key.ulen = sizeof index_key;
+    key.flags = DB_DBT_USERMEM;
+    data.ulen = sub_size();
+    data.flags = DB_DBT_USERMEM;
+
+    uint32_t op = secondary
+        ? (after == 0 ? DB_SET : DB_GET_BOTH_RANGE)
+        : (after == 0 ? DB_FIRST : DB_SET_RANGE);
+    uint32_t n = 0;
+    int cause = 0;
+    while (n < limit) {
+        data.data = &records[n];
+        ret = secondary ? cursor->pget(cursor, &key, &primary, &data, op)
+            : cursor->get(cursor, &primary, &data, op);
+        if (ret == DB_NOTFOUND)
+            break;
+        if (ret != 0) {
+            cause = sub_db_errno(ret);
+            break;
+        }
+        if (primary.size != sizeof id || id <= 0
+        ||  data.size != sub_size() || records[n].id != id
+        ||  (secondary && (key.size != sizeof index_key
+            || index_key != creator
+            || records[n].creator_id != creator))) {
+            cause = EIO;
+            break;
+        }
+        op = secondary ? DB_NEXT_DUP : DB_NEXT;
+        // Range lookup is inclusive; the public continuation is exclusive.
+        if (id != after)
+            n++;
+    }
+
+    ret = cursor->close(cursor);
+    if (ret != 0 && cause == 0)
+        cause = sub_db_errno(ret);
+    if (cause != 0)
+        return abort_sub(srv, txn, cause);
+    if (!bdb_server_commit(srv, txn))
+        return fail(EIO);
+
+    *count = n;
+    errno = old_errno;
+    return success;
+}

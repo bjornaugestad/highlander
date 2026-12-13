@@ -19,6 +19,8 @@ is 3000; specify `-p port` before positional arguments to override it.
     beep_sub_update [-p port] id name|title|description value
     beep_sub_update [-p port] id flags set clear
     beep_sub_delete [-p port] id
+    beep_sub_list [-p port] after limit
+    beep_sub_list [-p port] by_creator creator after limit
 
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a

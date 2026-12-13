@@ -77,6 +77,89 @@ static status_t read_status(connection conn, uint16_t request)
     return success;
 }
 
+static status_t list_subs(connection conn, uint16_t request,
+    dbid_t creator, dbid_t after, Sub *subs,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_SUB_LIST
+        || request == BEEP_SUB_LIST_BY_CREATOR);
+    assert(subs != NULL);
+    assert(count != NULL);
+
+    bool secondary = request == BEEP_SUB_LIST_BY_CREATOR;
+    if ((secondary && creator <= 0) || after < 0
+    ||  limit == 0 || limit > BEEP_SUB_PAGE_MAX)
+        return fail(EINVAL);
+    for (uint32_t i = 0; i < limit; i++) {
+        assert(subs[i] != NULL);
+    }
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  (secondary && !writebuf_int64(conn, creator))
+    ||  !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+
+    // Stage the entire page so that a failed exchange changes no Sub.
+    struct sub_tag records[BEEP_SUB_PAGE_MAX];
+    uint32_t n;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        sub_init(&records[i]);
+        if (!sub_recv(&records[i], conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t id = sub_id(&records[i]);
+        if (id <= 0 || id == after || (secondary
+        && sub_creator_id(&records[i]) != creator))
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (sub_id(&records[j]) == id)
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    for (uint32_t i = 0; i < n; i++)
+        *subs[i] = records[i];
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t sub_list(connection conn, dbid_t after, Sub *subs,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(subs != NULL);
+    assert(count != NULL);
+
+    return list_subs(conn, BEEP_SUB_LIST, 0, after, subs, limit, count);
+}
+
+status_t sub_list_by_creator(connection conn, dbid_t creator,
+    dbid_t after, Sub *subs, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(subs != NULL);
+    assert(count != NULL);
+
+    return list_subs(conn, BEEP_SUB_LIST_BY_CREATOR, creator,
+        after, subs, limit, count);
+}
+
 status_t sub_add(connection conn, Sub p)
 {
     assert(conn != NULL);
