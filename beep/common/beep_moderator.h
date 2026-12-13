@@ -11,6 +11,14 @@ extern "C" {
 
 typedef struct moderator_tag *Moderator;
 
+// A list result contains the primary key as well as the record data.
+struct moderator_entry {
+    dbid_t sub_id;
+    dbid_t user_id;
+    timestamp created;
+    uint32_t permissions;
+};
+
 Moderator moderator_new(void);
 void moderator_free(Moderator p);
 uint32_t moderator_size(void);

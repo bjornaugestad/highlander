@@ -30,6 +30,16 @@ Subscriber add/delete produce no stdout; get prints created.
 List prints counterpart IDs, one per line, in B-tree key order.
 The list API returns both IDs and created for each subscription.
 
+    beep_moderator_add [-p port] sub_id user_id created permissions
+    beep_moderator_get [-p port] sub_id user_id created|permissions
+    beep_moderator_delete [-p port] sub_id user_id
+    beep_moderator_list [-p port] by_sub|by_user id after limit
+    beep_moderator_update [-p port] sub_id user_id set clear
+
+Moderator add/delete/update produce no stdout. Get prints one field.
+Permissions are uint32_t bitmasks; set and clear must be disjoint.
+List prints counterpart IDs, as for subscribers.
+
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a
 newline; update has no stdout output. String fields are printed raw.

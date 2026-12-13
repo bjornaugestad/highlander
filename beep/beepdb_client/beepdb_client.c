@@ -6,6 +6,7 @@
 #include <beep_user_internal.h>
 #include <beep_sub_internal.h>
 #include <beep_subscriber_internal.h>
+#include <beep_moderator_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -304,6 +305,177 @@ status_t subscriber_list_by_user(connection conn, dbid_t user_id,
     assert(count != NULL);
     return list_subscribers(conn, BEEP_SUBSCRIBER_LIST_BY_USER, user_id,
         after, entries, limit, count);
+}
+
+// Add/get/delete share the same composite-key request prefix.
+static status_t moderator_request(connection conn, uint16_t request,
+    dbid_t sub_id, dbid_t user_id, Moderator p)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_MODERATOR_ADD
+        || request == BEEP_MODERATOR_GET
+        || request == BEEP_MODERATOR_DELETE);
+    assert(request == BEEP_MODERATOR_DELETE || p != NULL);
+
+    if (sub_id <= 0 || user_id <= 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, sub_id)
+    ||  !writebuf_int64(conn, user_id)
+    ||  (request == BEEP_MODERATOR_ADD && !moderator_write(p, conn))
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+
+    if (request == BEEP_MODERATOR_GET) {
+        struct moderator_tag record;
+        moderator_init(&record);
+        errno = 0;
+        if (!moderator_recv(&record, conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        *p = record;
+    }
+    errno = old_errno;
+    return success;
+}
+
+status_t moderator_add(connection conn, dbid_t sub_id, dbid_t user_id,
+    Moderator p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    return moderator_request(conn, BEEP_MODERATOR_ADD, sub_id,
+        user_id, p);
+}
+
+status_t moderator_get(connection conn, dbid_t sub_id, dbid_t user_id,
+    Moderator p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    return moderator_request(conn, BEEP_MODERATOR_GET, sub_id,
+        user_id, p);
+}
+
+status_t moderator_delete(connection conn, dbid_t sub_id, dbid_t user_id)
+{
+    assert(conn != NULL);
+    return moderator_request(conn, BEEP_MODERATOR_DELETE, sub_id,
+        user_id, NULL);
+}
+
+static status_t list_moderators(connection conn, uint16_t request,
+    dbid_t id, dbid_t after, struct moderator_entry *entries,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_MODERATOR_LIST_BY_SUB
+        || request == BEEP_MODERATOR_LIST_BY_USER);
+    assert(entries != NULL);
+    assert(count != NULL);
+    if (id <= 0 || after < 0 || limit == 0
+    ||  limit > BEEP_MODERATOR_PAGE_MAX)
+        return fail(EINVAL);
+
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+
+    struct moderator_entry records[BEEP_MODERATOR_PAGE_MAX];
+    uint32_t n;
+    bool by_sub = request == BEEP_MODERATOR_LIST_BY_SUB;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        struct moderator_entry *e = &records[i];
+        if (!readbuf_object_start(conn)
+        ||  !readbuf_int64(conn, &e->sub_id)
+        ||  !readbuf_int64(conn, &e->user_id)
+        ||  !readbuf_int64(conn, &e->created)
+        ||  !readbuf_uint32(conn, &e->permissions)
+        ||  !readbuf_object_end(conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t other = by_sub ? e->user_id : e->sub_id;
+        if (other <= 0 || other == after
+        ||  (by_sub ? e->sub_id : e->user_id) != id)
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (other == (by_sub ? records[j].user_id : records[j].sub_id))
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    memcpy(entries, records, n * sizeof *entries);
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t moderator_list_by_sub(connection conn, dbid_t sub_id,
+    dbid_t after, struct moderator_entry *entries,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(entries != NULL);
+    assert(count != NULL);
+    return list_moderators(conn, BEEP_MODERATOR_LIST_BY_SUB, sub_id,
+        after, entries, limit, count);
+}
+
+status_t moderator_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct moderator_entry *entries,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(entries != NULL);
+    assert(count != NULL);
+    return list_moderators(conn, BEEP_MODERATOR_LIST_BY_USER, user_id,
+        after, entries, limit, count);
+}
+
+status_t moderator_update_permissions(connection conn, dbid_t sub_id,
+    dbid_t user_id, uint32_t set, uint32_t clear)
+{
+    assert(conn != NULL);
+    if (sub_id <= 0 || user_id <= 0 || (set & clear) != 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION,
+        BEEP_MODERATOR_UPDATE_PERMISSIONS };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, sub_id)
+    ||  !writebuf_int64(conn, user_id)
+    ||  !writebuf_uint32(conn, set)
+    ||  !writebuf_uint32(conn, clear)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    errno = old_errno;
+    return success;
 }
 
 status_t sub_add(connection conn, Sub p)

@@ -71,6 +71,16 @@
 
 #define BEEP_SUBSCRIBER_PAGE_MAX 64u
 
+// Moderator requests.
+#define BEEP_MODERATOR_ADD                0x40
+#define BEEP_MODERATOR_GET                0x41
+#define BEEP_MODERATOR_DELETE             0x42
+#define BEEP_MODERATOR_LIST_BY_SUB        0x43
+#define BEEP_MODERATOR_LIST_BY_USER       0x44
+#define BEEP_MODERATOR_UPDATE_PERMISSIONS 0x45
+
+#define BEEP_MODERATOR_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

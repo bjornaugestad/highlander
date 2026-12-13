@@ -4,6 +4,7 @@
 #include <beep_user.h>
 #include <beep_sub.h>
 #include <beep_subscriber.h>
+#include <beep_moderator.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,28 @@ status_t subscriber_list_by_sub(connection conn, dbid_t sub_id,
     uint32_t limit, uint32_t *count);
 status_t subscriber_list_by_user(connection conn, dbid_t user_id,
     dbid_t after, struct subscriber_entry *entries,
+    uint32_t limit, uint32_t *count);
+
+// Both IDs must be positive. Created is supplied by the caller.
+// A duplicate moderator relation fails with EEXIST. Get/delete of a missing
+// moderator relation fails with ENOENT. Get leaves p unchanged on failure.
+// All operations preserve errno on success.
+status_t moderator_add(connection conn, dbid_t sub_id, dbid_t user_id,
+    Moderator p);
+status_t moderator_get(connection conn, dbid_t sub_id, dbid_t user_id,
+    Moderator p);
+status_t moderator_delete(connection conn, dbid_t sub_id, dbid_t user_id);
+// Set/clear disjoint permission bits atomically; created is immutable.
+status_t moderator_update_permissions(connection conn, dbid_t sub_id,
+    dbid_t user_id, uint32_t set, uint32_t clear);
+// B-tree key order. after is the last returned counterpart ID (0 first).
+// Entries and count are unchanged on failure; empty pages succeed.
+// An unknown positive sub/user ID returns an empty page.
+status_t moderator_list_by_sub(connection conn, dbid_t sub_id,
+    dbid_t after, struct moderator_entry *entries,
+    uint32_t limit, uint32_t *count);
+status_t moderator_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct moderator_entry *entries,
     uint32_t limit, uint32_t *count);
 
 // Sub operations follow the same ownership and errno rules as User.
