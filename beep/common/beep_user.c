@@ -29,6 +29,8 @@ User user_new(void)
 
 User user_init(void *mem)
 {
+    assert(mem != NULL);
+
     User u = mem;
     memset(u, 0, sizeof *u);
     return u;
@@ -43,6 +45,8 @@ void user_free(User u)
 
 size_t user_size_t(User u)
 {
+    assert(u != NULL);
+
     return sizeof *u;
 }
 
@@ -357,6 +361,7 @@ uint32_t user_modpoints(User u)
 // Serialize a record independently of its enclosing request or reply.
 status_t user_write(User u, connection conn)
 {
+    assert(conn != NULL);
     assert(u != NULL);
 
     if (!writebuf_object_start(conn)
@@ -393,6 +398,9 @@ status_t user_write(User u, connection conn)
 
 status_t user_send(User u, connection conn)
 {
+    assert(u != NULL);
+    assert(conn != NULL);
+
     struct beep_header h = { BEEP_VERSION, BEEP_USER_ADD };
     if (!writebuf_header(conn, &h) || !user_write(u, conn))
         return failure;
@@ -402,6 +410,9 @@ status_t user_send(User u, connection conn)
 // Read the user record in the same order as user_write().
 status_t user_recv(User u, connection conn)
 {
+    assert(u != NULL);
+    assert(conn != NULL);
+
     if (!readbuf_object_start(conn)
     ||  !readbuf_int64(conn, &u->id)
     ||  !readbuf_string(conn, u->name, sizeof u->name)
@@ -437,6 +448,9 @@ status_t user_recv(User u, connection conn)
 
 status_t user_change_write(connection conn, const struct user_change *c)
 {
+    assert(conn != NULL);
+    assert(c != NULL);
+
     if (!writebuf_object_start(conn) || !writebuf_int64(conn, c->id))
         return failure;
 
@@ -474,6 +488,9 @@ status_t user_change_write(connection conn, const struct user_change *c)
 
 status_t user_change_read(connection conn, struct user_change *c)
 {
+    assert(conn != NULL);
+    assert(c != NULL);
+
     if (!readbuf_object_start(conn) || !readbuf_int64(conn, &c->id))
         return failure;
 

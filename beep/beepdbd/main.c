@@ -53,11 +53,16 @@ static void parse_command_line(int argc, char *argv[])
 
 static status_t read_header(connection conn, struct beep_header *h)
 {
+    assert(conn != NULL);
+    assert(h != NULL);
+
     return readbuf_header(conn, h);
 }
 
 static uint16_t reply_status(int cause)
 {
+    assert(cause != 0);
+
     switch (cause) {
         case EINVAL: return BEEP_STATUS_INVALID;
         case EEXIST: return BEEP_STATUS_EXISTS;
@@ -70,6 +75,8 @@ static uint16_t reply_status(int cause)
 // Insert the caller's record, assigning only its primary key.
 static status_t user_add_handler(connection conn)
 {
+    assert(conn != NULL);
+
     struct user_tag record;
     User u = user_init(&record);
 
@@ -108,6 +115,8 @@ static status_t user_add_handler(connection conn)
 
 static status_t user_get_by_id_handler(connection conn)
 {
+    assert(conn != NULL);
+
     dbid_t id;
     if (!readbuf_object_start(conn)
     ||  !readbuf_int64(conn, &id)
@@ -116,6 +125,8 @@ static status_t user_get_by_id_handler(connection conn)
 
     struct user_tag record;
     bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+
     struct beep_reply r = { BEEP_VERSION, BEEP_USER_GET_BY_ID,
         BEEP_STATUS_OK };
     if (!bdb_user_get_by_id(db, id, &record))
@@ -131,11 +142,15 @@ static status_t user_get_by_id_handler(connection conn)
 
 static status_t user_change_handler(connection conn, uint16_t request)
 {
+    assert(conn != NULL);
+
     struct user_change c = { .request = request };
     if (!user_change_read(conn, &c))
         return failure;
 
     bdb_server db = connection_arg2(conn);
+    assert(db != NULL);
+
     struct beep_reply r = { BEEP_VERSION, request, BEEP_STATUS_OK };
     if (!bdb_user_change(db, &c))
         r.status = reply_status(errno);
@@ -147,6 +162,8 @@ static status_t user_change_handler(connection conn, uint16_t request)
 //
 static void *beep_callback(void *arg)
 {
+    assert(arg != NULL);
+
     connection conn = arg;
     struct beep_header h;
 

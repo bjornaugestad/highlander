@@ -8,6 +8,8 @@
 
 static status_t reply_error(uint16_t status)
 {
+    assert(status != BEEP_STATUS_OK);
+
     switch (status) {
         case BEEP_STATUS_INVALID: return fail(EINVAL);
         case BEEP_STATUS_EXISTS:  return fail(EEXIST);
@@ -59,6 +61,9 @@ status_t user_add(connection conn, User u)
 
 static status_t read_status(connection conn, uint16_t request)
 {
+    assert(conn != NULL);
+    assert(request != 0);
+
     struct beep_reply r;
     errno = 0;
     if (!readbuf_reply(conn, &r))
@@ -74,6 +79,7 @@ status_t user_get_by_id(connection conn, dbid_t id, User u)
 {
     assert(conn != NULL);
     assert(u != NULL);
+
     if (id <= 0)
         return fail(EINVAL);
 
@@ -106,6 +112,8 @@ status_t user_get_by_id(connection conn, dbid_t id, User u)
 static status_t send_change(connection conn, const struct user_change *c)
 {
     assert(conn != NULL);
+    assert(c != NULL);
+
     if (c->id <= 0)
         return fail(EINVAL);
 
@@ -127,7 +135,13 @@ static status_t send_change(connection conn, const struct user_change *c)
 static status_t change_string(connection conn, uint16_t request,
     dbid_t id, const char *val, size_t maxlen)
 {
+    assert(conn != NULL);
+    assert(request == BEEP_USER_UPDATE_NAME
+        || request == BEEP_USER_UPDATE_NICK
+        || request == BEEP_USER_UPDATE_EMAIL);
+    assert(maxlen > 0 && maxlen <= EMAIL_MAX);
     assert(val != NULL);
+
     size_t n = strlen(val);
     if (n == 0 || n > maxlen)
         return fail(EINVAL);
@@ -140,6 +154,9 @@ static status_t change_string(connection conn, uint16_t request,
 status_t user_update_name(connection conn, dbid_t id,
     const char *val)
 {
+    assert(conn != NULL);
+    assert(val != NULL);
+
     return change_string(conn, BEEP_USER_UPDATE_NAME, id,
         val, NAME_MAX);
 }
@@ -147,6 +164,9 @@ status_t user_update_name(connection conn, dbid_t id,
 status_t user_update_nick(connection conn, dbid_t id,
     const char *val)
 {
+    assert(conn != NULL);
+    assert(val != NULL);
+
     return change_string(conn, BEEP_USER_UPDATE_NICK, id,
         val, NICK_MAX);
 }
@@ -154,6 +174,9 @@ status_t user_update_nick(connection conn, dbid_t id,
 status_t user_update_email(connection conn, dbid_t id,
     const char *val)
 {
+    assert(conn != NULL);
+    assert(val != NULL);
+
     return change_string(conn, BEEP_USER_UPDATE_EMAIL, id,
         val, EMAIL_MAX);
 }
@@ -161,6 +184,14 @@ status_t user_update_email(connection conn, dbid_t id,
 static status_t change_timestamp(connection conn, uint16_t request,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+    assert(request == BEEP_USER_UPDATE_DELETED
+        || request == BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL
+        || request == BEEP_USER_UPDATE_CANNOT_POST_UNTIL
+        || request == BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL
+        || request == BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL
+        || request == BEEP_USER_UPDATE_GHOSTED_UNTIL);
+
     struct user_change c = { .request = request, .id = id, .when = val };
     return send_change(conn, &c);
 }
@@ -168,6 +199,8 @@ static status_t change_timestamp(connection conn, uint16_t request,
 status_t user_update_deleted(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_DELETED,
         id, val);
 }
@@ -175,6 +208,8 @@ status_t user_update_deleted(connection conn,
 status_t user_update_cannot_log_in_until(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_LOG_IN_UNTIL,
         id, val);
 }
@@ -182,6 +217,8 @@ status_t user_update_cannot_log_in_until(connection conn,
 status_t user_update_cannot_post_until(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_POST_UNTIL,
         id, val);
 }
@@ -189,6 +226,8 @@ status_t user_update_cannot_post_until(connection conn,
 status_t user_update_cannot_moderate_until(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_MODERATE_UNTIL,
         id, val);
 }
@@ -196,6 +235,8 @@ status_t user_update_cannot_moderate_until(connection conn,
 status_t user_update_cannot_metamoderate_until(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_CANNOT_METAMODERATE_UNTIL,
         id, val);
 }
@@ -203,6 +244,8 @@ status_t user_update_cannot_metamoderate_until(connection conn,
 status_t user_update_ghosted_until(connection conn,
     dbid_t id, timestamp val)
 {
+    assert(conn != NULL);
+
     return change_timestamp(conn, BEEP_USER_UPDATE_GHOSTED_UNTIL,
         id, val);
 }
@@ -210,6 +253,8 @@ status_t user_update_ghosted_until(connection conn,
 status_t user_update_flags(connection conn, dbid_t id,
     uint64_t set, uint64_t clear)
 {
+    assert(conn != NULL);
+
     if ((set & clear) != 0)
         return fail(EINVAL);
     struct user_change c = {
@@ -222,6 +267,8 @@ status_t user_update_flags(connection conn, dbid_t id,
 status_t user_grant_modpoints(connection conn, dbid_t id,
     uint32_t points, timestamp expires)
 {
+    assert(conn != NULL);
+
     struct user_change c = {
         .request = BEEP_USER_UPDATE_MODPOINTS, .id = id,
         .points = points, .when = expires

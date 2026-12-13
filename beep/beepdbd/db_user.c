@@ -84,6 +84,8 @@ static bool user_valid_for_insert(User u)
 // Translate BDB errors at the storage boundary.
 static int user_db_errno(int ret)
 {
+    assert(ret != 0);
+
     switch (ret) {
         case DB_KEYEXIST:       return EEXIST;
         case DB_LOCK_DEADLOCK:
@@ -97,6 +99,12 @@ static int user_db_errno(int ret)
 static int check_unique(bdb_server srv, DB_TXN *txn, int index,
     const char *value)
 {
+    assert(srv != NULL);
+    assert(txn != NULL);
+    assert(index == DB_USER_NAME || index == DB_USER_NICK
+        || index == DB_USER_EMAIL);
+    assert(value != NULL);
+
     DB *db = bdb_server_get_db(srv, index);
     DBT key = {0};
     key.data = (void *)value;
@@ -112,6 +120,7 @@ static int check_unique(bdb_server srv, DB_TXN *txn, int index,
 
 status_t bdb_user_add(bdb_server srv, User u)
 {
+    assert(srv != NULL);
     assert(u != NULL);
 
     if (!user_valid_for_insert(u))
@@ -173,6 +182,12 @@ err:
 static int load_user(DB *db, DB_TXN *txn, dbid_t id, User u,
     uint32_t flags)
 {
+    assert(db != NULL);
+    assert(txn != NULL);
+    assert(id > 0);
+    assert(u != NULL);
+    assert(flags == 0 || flags == DB_RMW);
+
     DBT key = {0}, data = {0};
     key.data = &id;
     key.size = sizeof id;
@@ -192,6 +207,10 @@ static int load_user(DB *db, DB_TXN *txn, dbid_t id, User u,
 
 static status_t abort_user(bdb_server srv, DB_TXN *txn, int cause)
 {
+    assert(srv != NULL);
+    assert(txn != NULL);
+    assert(cause != 0);
+
     if (!bdb_server_rollback(srv, txn))
         cause = EIO;
     return fail(cause);
@@ -199,7 +218,9 @@ static status_t abort_user(bdb_server srv, DB_TXN *txn, int cause)
 
 status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u)
 {
+    assert(srv != NULL);
     assert(u != NULL);
+
     if (id <= 0)
         return fail(EINVAL);
 
@@ -224,6 +245,14 @@ status_t bdb_user_get_by_id(bdb_server srv, dbid_t id, User u)
 static int change_key(bdb_server srv, DB_TXN *txn, int index,
     char *dest, size_t size, const char *val)
 {
+    assert(srv != NULL);
+    assert(txn != NULL);
+    assert(index == DB_USER_NAME || index == DB_USER_NICK
+        || index == DB_USER_EMAIL);
+    assert(dest != NULL);
+    assert(size > 0);
+    assert(val != NULL);
+
     size_t n = strlen(val);
     if (n == 0 || n >= size)
         return EINVAL;
@@ -242,6 +271,11 @@ static int change_key(bdb_server srv, DB_TXN *txn, int index,
 static int apply_change(bdb_server srv, DB_TXN *txn, User u,
     const struct user_change *c)
 {
+    assert(srv != NULL);
+    assert(txn != NULL);
+    assert(u != NULL);
+    assert(c != NULL);
+
     switch (c->request) {
         case BEEP_USER_UPDATE_NAME:
             return change_key(srv, txn, DB_USER_NAME,
@@ -288,7 +322,9 @@ static int apply_change(bdb_server srv, DB_TXN *txn, User u,
 // Every change starts from the current record, never a caller snapshot.
 status_t bdb_user_change(bdb_server srv, const struct user_change *c)
 {
+    assert(srv != NULL);
     assert(c != NULL);
+
     if (c->id <= 0)
         return fail(EINVAL);
 
