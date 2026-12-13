@@ -101,6 +101,206 @@ static struct database databases[] = {
         DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
     { DB_RULE_SEQUENCE,        NULL, NULL, "rules_sequence.db", NULL,
         DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS, DEFAULT_MODE_FLAGS },
+
+    // Moderation, reporting, messaging and relationship indexes.
+    { DB_MODERATOR_SUB, NULL, NULL, "moderators_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SUBSCRIBER_SUB, NULL, NULL, "subscribers_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_BLOCKED_SUB, NULL, NULL, "blocked_users_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_VOTE_POST, NULL, NULL, "post_votes_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_VOTE_COMMENT, NULL, NULL, "comment_votes_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_BLOCKED_MODERATOR, NULL, NULL, "blocked_users_moderator.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_MODERATION, NULL, NULL, "post_moderations.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_MODERATION_SEQUENCE, NULL, NULL, "post_moderations_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_MODERATION_POST, NULL, NULL, "post_moderations_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_MODERATION_MODERATOR, NULL, NULL, "post_moderations_moderator.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_MODERATION_UNIQUE, NULL, NULL, "post_moderations_unique.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_METAMODERATION, NULL, NULL, "post_metamoderations.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_METAMODERATION_SEQUENCE, NULL, NULL, "post_metamoderations_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_METAMODERATION_MODERATION, NULL, NULL, "post_metamoderations_moderation.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_METAMODERATION_USER, NULL, NULL, "post_metamoderations_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_METAMODERATION_UNIQUE, NULL, NULL, "post_metamoderations_unique.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT, NULL, NULL, "post_reports.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT_SEQUENCE, NULL, NULL, "post_reports_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT_POST, NULL, NULL, "post_reports_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT_SUB, NULL, NULL, "post_reports_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT_REPORTER, NULL, NULL, "post_reports_reporter.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_POST_REPORT_RESOLVER, NULL, NULL, "post_reports_resolver.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_POST, NULL, NULL, "saved_posts.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_POST_POST, NULL, NULL, "saved_posts_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_POST_USER, NULL, NULL, "saved_posts_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MODERATION, NULL, NULL, "comment_moderations.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MODERATION_SEQUENCE, NULL, NULL, "comment_moderations_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MODERATION_COMMENT, NULL, NULL, "comment_moderations_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MODERATION_MODERATOR, NULL, NULL, "comment_moderations_moderator.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_MODERATION_UNIQUE, NULL, NULL, "comment_moderations_unique.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_METAMODERATION, NULL, NULL, "comment_metamoderations.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_METAMODERATION_SEQUENCE, NULL, NULL, "comment_metamoderations_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_METAMODERATION_MODERATION, NULL, NULL, "comment_metamoderations_moderation.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_METAMODERATION_USER, NULL, NULL, "comment_metamoderations_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_METAMODERATION_UNIQUE, NULL, NULL, "comment_metamoderations_unique.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT, NULL, NULL, "comment_reports.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT_SEQUENCE, NULL, NULL, "comment_reports_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT_COMMENT, NULL, NULL, "comment_reports_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT_SUB, NULL, NULL, "comment_reports_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT_REPORTER, NULL, NULL, "comment_reports_reporter.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_COMMENT_REPORT_RESOLVER, NULL, NULL, "comment_reports_resolver.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_COMMENT, NULL, NULL, "saved_comments.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_COMMENT_COMMENT, NULL, NULL, "saved_comments_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_SAVED_COMMENT_USER, NULL, NULL, "saved_comments_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG, NULL, NULL, "moderation_log.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_SEQUENCE, NULL, NULL, "moderation_log_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_MODERATOR, NULL, NULL, "moderation_log_moderator.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_USER, NULL, NULL, "moderation_log_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_SUB, NULL, NULL, "moderation_log_sub.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_POST, NULL, NULL, "moderation_log_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MODERATION_LOG_COMMENT, NULL, NULL, "moderation_log_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_IGNORED_USER, NULL, NULL, "ignored_users.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_IGNORED_USER_TARGET, NULL, NULL, "ignored_users_target.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_IGNORED_USER_OWNER, NULL, NULL, "ignored_users_owner.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MESSAGE, NULL, NULL, "messages.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MESSAGE_SEQUENCE, NULL, NULL, "messages_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MESSAGE_SENDER, NULL, NULL, "messages_sender.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MESSAGE_RECIPIENT, NULL, NULL, "messages_recipient.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_MESSAGE_PARENT, NULL, NULL, "messages_parent.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION, NULL, NULL, "notifications.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_SEQUENCE, NULL, NULL, "notifications_sequence.db",
+        NULL, DB_BTREE, DEFAULT_SET_FLAGS, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_USER, NULL, NULL, "notifications_user.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_ACTOR, NULL, NULL, "notifications_actor.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_POST, NULL, NULL, "notifications_post.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_COMMENT, NULL, NULL, "notifications_comment.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
+    { DB_NOTIFICATION_MESSAGE, NULL, NULL, "notifications_message.db",
+        NULL, DB_BTREE, DB_DUPSORT, DEFAULT_OPEN_FLAGS,
+        DEFAULT_MODE_FLAGS },
 };
 
 static struct sequence {
@@ -116,6 +316,24 @@ static struct sequence {
     { DB_SUB_POST_COMMENT, DB_COMMENT_SEQUENCE, NULL, {0, },
         "comment_sequence", 1},
     { DB_SUB_RULES, DB_RULE_SEQUENCE, NULL, {0, }, "rule_sequence", 1},
+    { DB_POST_MODERATION, DB_POST_MODERATION_SEQUENCE, NULL,
+        {0, }, "post_moderations_sequence", 1},
+    { DB_POST_METAMODERATION, DB_POST_METAMODERATION_SEQUENCE, NULL,
+        {0, }, "post_metamoderations_sequence", 1},
+    { DB_POST_REPORT, DB_POST_REPORT_SEQUENCE, NULL,
+        {0, }, "post_reports_sequence", 1},
+    { DB_COMMENT_MODERATION, DB_COMMENT_MODERATION_SEQUENCE, NULL,
+        {0, }, "comment_moderations_sequence", 1},
+    { DB_COMMENT_METAMODERATION, DB_COMMENT_METAMODERATION_SEQUENCE, NULL,
+        {0, }, "comment_metamoderations_sequence", 1},
+    { DB_COMMENT_REPORT, DB_COMMENT_REPORT_SEQUENCE, NULL,
+        {0, }, "comment_reports_sequence", 1},
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_SEQUENCE, NULL,
+        {0, }, "moderation_log_sequence", 1},
+    { DB_MESSAGE, DB_MESSAGE_SEQUENCE, NULL,
+        {0, }, "messages_sequence", 1},
+    { DB_NOTIFICATION, DB_NOTIFICATION_SEQUENCE, NULL,
+        {0, }, "notifications_sequence", 1},
 };
 
 static status_t close_databases(void)
@@ -278,7 +496,12 @@ static status_t configure_databases(void)
 // need not be suitably aligned for a C struct pointer.
 static int field_key(const DBT *src, size_t offset, size_t size, DBT *dst)
 {
-    if (offset > src->size || size > src->size - offset)
+    assert(src != NULL);
+    assert(dst != NULL);
+    assert(size != 0);
+
+    if (src->data == NULL || offset > src->size
+    ||  size > src->size - offset)
         return EINVAL;
 
     memset(dst, 0, sizeof *dst);
@@ -308,6 +531,10 @@ static int get_sub_name(DB *db, const DBT *key, const DBT *data, DBT *out)
 #define INDEX_FIELD(fn, type, field, source, unused) \
 static int fn(DB *db, const DBT *key, const DBT *data, DBT *out) \
 { \
+    assert(db != NULL); \
+    assert(key != NULL); \
+    assert(data != NULL); \
+    assert(out != NULL); \
     (void)db; \
     (void)unused; \
     return field_key(source, offsetof(struct type, field), \
@@ -322,7 +549,128 @@ INDEX_FIELD(get_comment_user, comment_tag, user_id, data, key)
 INDEX_FIELD(get_rule_sub, rule_tag, sub_id, data, key)
 INDEX_FIELD(get_relation_user, relation_key, user_id, key, data)
 
+INDEX_FIELD(get_relation_object,
+    relation_key, object_id, key, data)
+INDEX_FIELD(get_blocked_moderator,
+    blocked_user_tag, moderator_id, data, key)
+INDEX_FIELD(get_post_moderations_post_id,
+    post_moderation_tag, post_id, data, key)
+INDEX_FIELD(get_post_moderations_moderator_id,
+    post_moderation_tag, moderator_id, data, key)
+INDEX_FIELD(get_post_metamoderations_moderation_id,
+    post_metamoderation_tag, moderation_id, data, key)
+INDEX_FIELD(get_post_metamoderations_user_id,
+    post_metamoderation_tag, user_id, data, key)
+INDEX_FIELD(get_post_reports_post_id,
+    post_report_tag, post_id, data, key)
+INDEX_FIELD(get_post_reports_sub_id,
+    post_report_tag, sub_id, data, key)
+INDEX_FIELD(get_post_reports_reporter_id,
+    post_report_tag, reporter_id, data, key)
+INDEX_FIELD(get_comment_moderations_comment_id,
+    comment_moderation_tag, comment_id, data, key)
+INDEX_FIELD(get_comment_moderations_moderator_id,
+    comment_moderation_tag, moderator_id, data, key)
+INDEX_FIELD(get_comment_metamoderations_moderation_id,
+    comment_metamoderation_tag, moderation_id, data, key)
+INDEX_FIELD(get_comment_metamoderations_user_id,
+    comment_metamoderation_tag, user_id, data, key)
+INDEX_FIELD(get_comment_reports_comment_id,
+    comment_report_tag, comment_id, data, key)
+INDEX_FIELD(get_comment_reports_sub_id,
+    comment_report_tag, sub_id, data, key)
+INDEX_FIELD(get_comment_reports_reporter_id,
+    comment_report_tag, reporter_id, data, key)
+INDEX_FIELD(get_moderation_log_moderator_id,
+    moderation_log_tag, moderator_id, data, key)
+INDEX_FIELD(get_messages_sender_id,
+    message_tag, sender_id, data, key)
+INDEX_FIELD(get_messages_recipient_id,
+    message_tag, recipient_id, data, key)
+INDEX_FIELD(get_notifications_user_id,
+    notification_tag, user_id, data, key)
+
 #undef INDEX_FIELD
+
+// Optional references do not contribute a key when absent.
+static int optional_id_key(const DBT *data, size_t offset, DBT *out)
+{
+    assert(data != NULL);
+    assert(out != NULL);
+
+    dbid_t id;
+    int ret = field_key(data, offset, sizeof id, out);
+    if (ret != 0)
+        return ret;
+    memcpy(&id, out->data, sizeof id);
+    return id == 0 ? DB_DONOTINDEX : 0;
+}
+
+#define INDEX_OPTIONAL_ID(fn, type, field) \
+static int fn(DB *db, const DBT *key, const DBT *data, DBT *out) \
+{ \
+    assert(db != NULL); \
+    assert(key != NULL); \
+    assert(data != NULL); \
+    assert(out != NULL); \
+    (void)db; \
+    (void)key; \
+    return optional_id_key(data, offsetof(struct type, field), out); \
+}
+
+INDEX_OPTIONAL_ID(get_post_reports_resolved_by,
+    post_report_tag, resolved_by)
+INDEX_OPTIONAL_ID(get_comment_reports_resolved_by,
+    comment_report_tag, resolved_by)
+INDEX_OPTIONAL_ID(get_moderation_log_user_id,
+    moderation_log_tag, user_id)
+INDEX_OPTIONAL_ID(get_moderation_log_sub_id,
+    moderation_log_tag, sub_id)
+INDEX_OPTIONAL_ID(get_moderation_log_post_id,
+    moderation_log_tag, post_id)
+INDEX_OPTIONAL_ID(get_moderation_log_comment_id,
+    moderation_log_tag, comment_id)
+INDEX_OPTIONAL_ID(get_messages_parent_id,
+    message_tag, parent_id)
+INDEX_OPTIONAL_ID(get_notifications_actor_id,
+    notification_tag, actor_id)
+INDEX_OPTIONAL_ID(get_notifications_post_id,
+    notification_tag, post_id)
+INDEX_OPTIONAL_ID(get_notifications_comment_id,
+    notification_tag, comment_id)
+INDEX_OPTIONAL_ID(get_notifications_message_id,
+    notification_tag, message_id)
+
+#undef INDEX_OPTIONAL_ID
+
+// Unique pairs borrow two adjacent dbid_t fields from the record.
+#define INDEX_PAIR(fn, type, first, second) \
+_Static_assert(offsetof(struct type, second) == \
+    offsetof(struct type, first) + sizeof(dbid_t), \
+    "Noncontiguous index fields"); \
+static int fn(DB *db, const DBT *key, const DBT *data, DBT *out) \
+{ \
+    assert(db != NULL); \
+    assert(key != NULL); \
+    assert(data != NULL); \
+    assert(out != NULL); \
+    (void)db; \
+    (void)key; \
+    return field_key(data, offsetof(struct type, first), \
+        2 * sizeof(dbid_t), out); \
+}
+
+INDEX_PAIR(get_post_moderations_unique,
+    post_moderation_tag, post_id, moderator_id)
+INDEX_PAIR(get_post_metamoderations_unique,
+    post_metamoderation_tag, moderation_id, user_id)
+INDEX_PAIR(get_comment_moderations_unique,
+    comment_moderation_tag, comment_id, moderator_id)
+INDEX_PAIR(get_comment_metamoderations_unique,
+    comment_metamoderation_tag, moderation_id, user_id)
+
+#undef INDEX_PAIR
+
 
 static int get_comment_parent(DB *db, const DBT *key, const DBT *data,
     DBT *out)
@@ -377,6 +725,98 @@ const struct association {
         get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
     { DB_COMMENT_VOTE, DB_COMMENT_VOTE_USER,
         get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+
+    // Each foreign-key field has an index for later FK association.
+    { DB_SUB_MODERATORS, DB_MODERATOR_SUB,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_SUBSCRIBERS, DB_SUBSCRIBER_SUB,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_BLOCKED_USERS, DB_BLOCKED_SUB,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_VOTE, DB_POST_VOTE_POST,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_VOTE, DB_COMMENT_VOTE_COMMENT,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SUB_BLOCKED_USERS, DB_BLOCKED_MODERATOR,
+        get_blocked_moderator, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_MODERATION, DB_POST_MODERATION_POST,
+        get_post_moderations_post_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_MODERATION, DB_POST_MODERATION_MODERATOR,
+        get_post_moderations_moderator_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_MODERATION, DB_POST_MODERATION_UNIQUE,
+        get_post_moderations_unique, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_METAMODERATION, DB_POST_METAMODERATION_MODERATION,
+        get_post_metamoderations_moderation_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_METAMODERATION, DB_POST_METAMODERATION_USER,
+        get_post_metamoderations_user_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_METAMODERATION, DB_POST_METAMODERATION_UNIQUE,
+        get_post_metamoderations_unique, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_REPORT, DB_POST_REPORT_POST,
+        get_post_reports_post_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_REPORT, DB_POST_REPORT_SUB,
+        get_post_reports_sub_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_REPORT, DB_POST_REPORT_REPORTER,
+        get_post_reports_reporter_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_POST_REPORT, DB_POST_REPORT_RESOLVER,
+        get_post_reports_resolved_by, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SAVED_POST, DB_SAVED_POST_POST,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SAVED_POST, DB_SAVED_POST_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_MODERATION, DB_COMMENT_MODERATION_COMMENT,
+        get_comment_moderations_comment_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_MODERATION, DB_COMMENT_MODERATION_MODERATOR,
+        get_comment_moderations_moderator_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_MODERATION, DB_COMMENT_MODERATION_UNIQUE,
+        get_comment_moderations_unique, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_METAMODERATION, DB_COMMENT_METAMODERATION_MODERATION,
+        get_comment_metamoderations_moderation_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_METAMODERATION, DB_COMMENT_METAMODERATION_USER,
+        get_comment_metamoderations_user_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_METAMODERATION, DB_COMMENT_METAMODERATION_UNIQUE,
+        get_comment_metamoderations_unique, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_REPORT, DB_COMMENT_REPORT_COMMENT,
+        get_comment_reports_comment_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_REPORT, DB_COMMENT_REPORT_SUB,
+        get_comment_reports_sub_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_REPORT, DB_COMMENT_REPORT_REPORTER,
+        get_comment_reports_reporter_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_COMMENT_REPORT, DB_COMMENT_REPORT_RESOLVER,
+        get_comment_reports_resolved_by, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SAVED_COMMENT, DB_SAVED_COMMENT_COMMENT,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_SAVED_COMMENT, DB_SAVED_COMMENT_USER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_MODERATOR,
+        get_moderation_log_moderator_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_USER,
+        get_moderation_log_user_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_SUB,
+        get_moderation_log_sub_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_POST,
+        get_moderation_log_post_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MODERATION_LOG, DB_MODERATION_LOG_COMMENT,
+        get_moderation_log_comment_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_IGNORED_USER, DB_IGNORED_USER_TARGET,
+        get_relation_object, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_IGNORED_USER, DB_IGNORED_USER_OWNER,
+        get_relation_user, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MESSAGE, DB_MESSAGE_SENDER,
+        get_messages_sender_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MESSAGE, DB_MESSAGE_RECIPIENT,
+        get_messages_recipient_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_MESSAGE, DB_MESSAGE_PARENT,
+        get_messages_parent_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_NOTIFICATION, DB_NOTIFICATION_USER,
+        get_notifications_user_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_NOTIFICATION, DB_NOTIFICATION_ACTOR,
+        get_notifications_actor_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_NOTIFICATION, DB_NOTIFICATION_POST,
+        get_notifications_post_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_NOTIFICATION, DB_NOTIFICATION_COMMENT,
+        get_notifications_comment_id, DB_AUTO_COMMIT | DB_CREATE },
+    { DB_NOTIFICATION, DB_NOTIFICATION_MESSAGE,
+        get_notifications_message_id, DB_AUTO_COMMIT | DB_CREATE },
 };
 
 

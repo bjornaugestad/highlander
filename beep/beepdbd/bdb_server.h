@@ -42,6 +42,74 @@
 #define DB_COMMENT_SEQUENCE      0x1d
 #define DB_RULE_SEQUENCE         0x1e
 
+// Additional entity and relationship databases.
+#define DB_MODERATOR_SUB                     0x1f
+#define DB_SUBSCRIBER_SUB                    0x20
+#define DB_BLOCKED_SUB                       0x21
+#define DB_POST_VOTE_POST                    0x22
+#define DB_COMMENT_VOTE_COMMENT              0x23
+#define DB_BLOCKED_MODERATOR                 0x24
+#define DB_POST_MODERATION                   0x25
+#define DB_POST_MODERATION_SEQUENCE          0x26
+#define DB_POST_MODERATION_POST              0x27
+#define DB_POST_MODERATION_MODERATOR         0x28
+#define DB_POST_MODERATION_UNIQUE            0x29
+#define DB_POST_METAMODERATION               0x2a
+#define DB_POST_METAMODERATION_SEQUENCE      0x2b
+#define DB_POST_METAMODERATION_MODERATION    0x2c
+#define DB_POST_METAMODERATION_USER          0x2d
+#define DB_POST_METAMODERATION_UNIQUE        0x2e
+#define DB_POST_REPORT                       0x2f
+#define DB_POST_REPORT_SEQUENCE              0x30
+#define DB_POST_REPORT_POST                  0x31
+#define DB_POST_REPORT_SUB                   0x32
+#define DB_POST_REPORT_REPORTER              0x33
+#define DB_POST_REPORT_RESOLVER              0x34
+#define DB_SAVED_POST                        0x35
+#define DB_SAVED_POST_POST                   0x36
+#define DB_SAVED_POST_USER                   0x37
+#define DB_COMMENT_MODERATION                0x38
+#define DB_COMMENT_MODERATION_SEQUENCE       0x39
+#define DB_COMMENT_MODERATION_COMMENT        0x3a
+#define DB_COMMENT_MODERATION_MODERATOR      0x3b
+#define DB_COMMENT_MODERATION_UNIQUE         0x3c
+#define DB_COMMENT_METAMODERATION            0x3d
+#define DB_COMMENT_METAMODERATION_SEQUENCE   0x3e
+#define DB_COMMENT_METAMODERATION_MODERATION 0x3f
+#define DB_COMMENT_METAMODERATION_USER       0x40
+#define DB_COMMENT_METAMODERATION_UNIQUE     0x41
+#define DB_COMMENT_REPORT                    0x42
+#define DB_COMMENT_REPORT_SEQUENCE           0x43
+#define DB_COMMENT_REPORT_COMMENT            0x44
+#define DB_COMMENT_REPORT_SUB                0x45
+#define DB_COMMENT_REPORT_REPORTER           0x46
+#define DB_COMMENT_REPORT_RESOLVER           0x47
+#define DB_SAVED_COMMENT                     0x48
+#define DB_SAVED_COMMENT_COMMENT             0x49
+#define DB_SAVED_COMMENT_USER                0x4a
+#define DB_MODERATION_LOG                    0x4b
+#define DB_MODERATION_LOG_SEQUENCE           0x4c
+#define DB_MODERATION_LOG_MODERATOR          0x4d
+#define DB_MODERATION_LOG_USER               0x4e
+#define DB_MODERATION_LOG_SUB                0x4f
+#define DB_MODERATION_LOG_POST               0x50
+#define DB_MODERATION_LOG_COMMENT            0x51
+#define DB_IGNORED_USER                      0x52
+#define DB_IGNORED_USER_TARGET               0x53
+#define DB_IGNORED_USER_OWNER                0x54
+#define DB_MESSAGE                           0x55
+#define DB_MESSAGE_SEQUENCE                  0x56
+#define DB_MESSAGE_SENDER                    0x57
+#define DB_MESSAGE_RECIPIENT                 0x58
+#define DB_MESSAGE_PARENT                    0x59
+#define DB_NOTIFICATION                      0x5a
+#define DB_NOTIFICATION_SEQUENCE             0x5b
+#define DB_NOTIFICATION_USER                 0x5c
+#define DB_NOTIFICATION_ACTOR                0x5d
+#define DB_NOTIFICATION_POST                 0x5e
+#define DB_NOTIFICATION_COMMENT              0x5f
+#define DB_NOTIFICATION_MESSAGE              0x60
+
 // Stuff we need to integrate bdb_server with meta_process
 typedef struct bdb_server_tag *bdb_server;
 
