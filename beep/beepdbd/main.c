@@ -224,7 +224,7 @@ int main(int argc, char *argv[])
 
     bdb_server db = bdb_server_new();
     tcp_server srv = tcp_server_new(SOCKTYPE_TCP); // Chill with TLS
-    tcp_server_set_worker_threads(srv, 4);
+    tcp_server_set_worker_threads(srv, 40);
     tcp_server_set_queue_size(srv, 10);
     tcp_server_set_block_when_full(srv, true);
     tcp_server_set_retries(srv, 0, 0);
