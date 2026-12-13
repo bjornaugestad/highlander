@@ -7,6 +7,7 @@
 #include <beep_sub_internal.h>
 #include <beep_subscriber_internal.h>
 #include <beep_moderator_internal.h>
+#include <beep_rule_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -474,6 +475,158 @@ status_t moderator_update_permissions(connection conn, dbid_t sub_id,
         return fail(errno != 0 ? errno : EIO);
     if (!read_status(conn, h.request))
         return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t rule_add(connection conn, Rule p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+
+    if (rule_id(p) != 0 || rule_sub_id(p) <= 0)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_RULE_ADD };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !rule_write(p, conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    dbid_t id;
+    errno = 0;
+    if (!readbuf_object_start(conn) || !readbuf_int64(conn, &id)
+    ||  !readbuf_object_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (id <= 0)
+        return fail(EPROTO);
+    rule_set_id(p, id);
+    errno = old_errno;
+    return success;
+}
+
+static status_t rule_request(connection conn, uint16_t request, dbid_t id,
+    const char *val, uint32_t position)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_RULE_GET_BY_ID || request == BEEP_RULE_DELETE
+        || request == BEEP_RULE_UPDATE_TEXT
+        || request == BEEP_RULE_UPDATE_POSITION);
+    assert(request != BEEP_RULE_UPDATE_TEXT || val != NULL);
+    if (id <= 0 || (request == BEEP_RULE_UPDATE_TEXT
+        && strlen(val) > TEXT_MAX))
+        return fail(EINVAL);
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  (request == BEEP_RULE_UPDATE_TEXT && !writebuf_string(conn, val))
+    ||  (request == BEEP_RULE_UPDATE_POSITION
+        && !writebuf_uint32(conn, position))
+    ||  !writebuf_object_end(conn) || !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    return read_status(conn, request);
+}
+
+status_t rule_get_by_id(connection conn, dbid_t id, Rule p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    int old_errno = errno;
+    if (!rule_request(conn, BEEP_RULE_GET_BY_ID, id, NULL, 0))
+        return failure;
+    struct rule_tag record;
+    rule_init(&record);
+    errno = 0;
+    if (!rule_recv(&record, conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (rule_id(&record) != id || rule_sub_id(&record) <= 0)
+        return fail(EPROTO);
+    *p = record;
+    errno = old_errno;
+    return success;
+}
+
+status_t rule_update_text(connection conn, dbid_t id, const char *val)
+{
+    assert(conn != NULL);
+    assert(val != NULL);
+    int old_errno = errno;
+    if (!rule_request(conn, BEEP_RULE_UPDATE_TEXT, id, val, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t rule_update_position(connection conn, dbid_t id, uint32_t val)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!rule_request(conn, BEEP_RULE_UPDATE_POSITION, id, NULL, val))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t rule_delete(connection conn, dbid_t id)
+{
+    assert(conn != NULL);
+    int old_errno = errno;
+    if (!rule_request(conn, BEEP_RULE_DELETE, id, NULL, 0))
+        return failure;
+    errno = old_errno;
+    return success;
+}
+
+status_t rule_list_by_sub(connection conn, dbid_t sub_id, dbid_t after,
+    Rule *rules, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(rules != NULL);
+    assert(count != NULL);
+    if (sub_id <= 0 || after < 0 || limit == 0
+    ||  limit > BEEP_RULE_PAGE_MAX)
+        return fail(EINVAL);
+    for (uint32_t i = 0; i < limit; i++) {
+        assert(rules[i] != NULL);
+        for (uint32_t j = 0; j < i; j++)
+            assert(rules[i] != rules[j]);
+    }
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, BEEP_RULE_LIST_BY_SUB };
+    errno = 0;
+    if (!writebuf_header(conn, &h) || !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, sub_id) || !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit) || !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, h.request))
+        return failure;
+    struct rule_tag records[BEEP_RULE_PAGE_MAX];
+    uint32_t n;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        rule_init(&records[i]);
+        if (!rule_recv(&records[i], conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t id = rule_id(&records[i]);
+        if (id <= 0 || id == after || rule_sub_id(&records[i]) != sub_id)
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (rule_id(&records[j]) == id)
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    for (uint32_t i = 0; i < n; i++)
+        *rules[i] = records[i];
+    *count = n;
     errno = old_errno;
     return success;
 }

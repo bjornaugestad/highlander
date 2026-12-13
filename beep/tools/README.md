@@ -40,6 +40,17 @@ Moderator add/delete/update produce no stdout. Get prints one field.
 Permissions are uint32_t bitmasks; set and clear must be disjoint.
 List prints counterpart IDs, as for subscribers.
 
+    beep_rule_add [-p port] sub_id position text
+    beep_rule_get [-p port] id id|sub_id|position|text
+    beep_rule_update [-p port] id position|text value
+    beep_rule_delete [-p port] id
+    beep_rule_list [-p port] sub_id after limit
+
+Rule add prints its assigned ID. Get prints one field. Update/delete
+produce no stdout. List prints rule IDs in B-tree key order, not display
+position order. Position is a caller-managed uint32_t; duplicates and
+empty text are permitted. Deleting a Sub cascades to its rules.
+
 All numeric arguments are decimal. Timestamps are supplied by the
 caller. Add prints the assigned ID; get prints one field followed by a
 newline; update has no stdout output. String fields are printed raw.

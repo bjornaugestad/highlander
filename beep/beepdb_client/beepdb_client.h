@@ -5,10 +5,24 @@
 #include <beep_sub.h>
 #include <beep_subscriber.h>
 #include <beep_moderator.h>
+#include <beep_rule.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Rule ID and sub_id are immutable after insertion. Position is a
+// caller-managed display order; duplicate positions are permitted.
+status_t rule_add(connection conn, Rule p);
+status_t rule_get_by_id(connection conn, dbid_t id, Rule p);
+status_t rule_update_text(connection conn, dbid_t id, const char *val);
+status_t rule_update_position(connection conn, dbid_t id, uint32_t val);
+status_t rule_delete(connection conn, dbid_t id);
+// B-tree key order, not position order. after == 0 starts the scan.
+// rules points to limit distinct initialized Rule objects. On failure,
+// rules and count are unchanged. Empty pages succeed.
+status_t rule_list_by_sub(connection conn, dbid_t sub_id, dbid_t after,
+    Rule *rules, uint32_t limit, uint32_t *count);
 
 // Both IDs must be positive. Created is supplied by the caller.
 // A duplicate subscription fails with EEXIST. Get/delete of a missing

@@ -81,6 +81,16 @@
 
 #define BEEP_MODERATOR_PAGE_MAX 64u
 
+// Rule requests.
+#define BEEP_RULE_ADD              0x50
+#define BEEP_RULE_GET_BY_ID        0x51
+#define BEEP_RULE_UPDATE_TEXT      0x52
+#define BEEP_RULE_UPDATE_POSITION  0x53
+#define BEEP_RULE_DELETE           0x54
+#define BEEP_RULE_LIST_BY_SUB      0x55
+
+#define BEEP_RULE_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

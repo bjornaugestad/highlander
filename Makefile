@@ -141,7 +141,7 @@ BEEPCOMMON_SRC := $(wildcard beep/common/*.c)
 BEEPDBD_SRC := $(addprefix beep/beepdbd/, \
 	main.c dispatch.c handlers_user.c bdb_server.c db_user.c \
 	handlers_sub.c db_sub.c handlers_subscriber.c db_subscriber.c \
-	handlers_moderator.c db_moderator.c)
+	handlers_moderator.c db_moderator.c handlers_rule.c db_rule.c)
 BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
@@ -150,7 +150,7 @@ BEEPCLI_NAMES := user_add user_get user_update user_delete user_list \
 	sub_add sub_get sub_update sub_delete sub_list \
 	subscriber_add subscriber_get subscriber_delete subscriber_list \
 	moderator_add moderator_get moderator_delete moderator_list \
-	moderator_update
+	moderator_update rule_add rule_get rule_update rule_delete rule_list
 BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
 	beep/tools/cli_common.c
 
@@ -340,6 +340,7 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 		"$(abspath beep/tests/sub_list.sh)" \
 		"$(abspath beep/tests/subscriber_cli.sh)" \
 		"$(abspath beep/tests/moderator_cli.sh)" \
+		"$(abspath beep/tests/rule_cli.sh)" \
 		"$(abspath beep/tests/user_persistence.sh)" --restart \
 		"$(abspath beep/tests/user_persistence.sh)"
 
