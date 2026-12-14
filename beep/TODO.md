@@ -10,13 +10,13 @@ and the actual Git revision at the start of each session. The tree
 above records the source snapshot used when writing this document;
 it is not a commit ID or a claim that later changes were reviewed.
 
-The current task is **20 - Votes**. Continue building and qualifying
-beepdbd before implementing beepd. No GUI is required.
+The current task is **21 - Tags and PostTag**. Continue building and
+qualifying beepdbd before implementing beepd. No GUI is required.
 
 ## 1. Completed work
 
-Checked items are implemented in the reviewed tree. Test status is
-based on the maintainer's reported Fedora results through patch 20b,
+Checked items are implemented in the reviewed source. Test status is
+based on the maintainer's reported Fedora verification through 20e,
 not an independent rerun on this date. This is functional test
 coverage, not a certification of all code paths or concurrency.
 
@@ -37,6 +37,9 @@ coverage, not a certification of all code paths or concurrency.
 - [x] 19 - Comments: CRUD, tree relations, three list directions and
   User.comments accounting. Tests include rejected Post/Comment
   deletes and rollback of associated counters.
+- [x] 20 - Votes: PostVote and CommentVote, transactional counters,
+  concurrent mutations, graceful restart, deadlock detection and
+  request draining before BDB shutdown (20a through 20e).
 
 The tables and ADTs for most remaining entities already exist. Their
 presence in common/ or in bdb_server.c does not mean that their storage
@@ -71,7 +74,7 @@ The restart marker is a run-tests.sh argument, not an argument to the
 persistence test. No crash-recovery or power-loss claim follows from
 this controlled restart. Ordinary check-beep selects the debug build.
 
-## 2. Next task: 20 - Votes
+## 2. Completed task: 20 - Votes
 
 ### Existing code and storage
 
@@ -117,12 +120,11 @@ and comment_downvotes.
   sequential integration tests. Maintainer reports success.
 - [x] 20b - CommentVote equivalent operations and tests. Maintainer
   reports success, including PostVote counter isolation.
-- [ ] 20c - Concurrent mutations and graceful restart tests. First
-  maintainer run failed after comment_vote_cli. Rerun after 20d/20e.
-- [ ] 20d - Enable automatic deadlock detection; native regression
-  test supplied. Build and runtime verification pending.
-- [ ] 20e - Drain TCP workers before closing BDB (root C-P0.003).
-  Core dump confirms close_databases ran with active Vote transactions.
+- [x] 20c - Concurrent mutations and graceful restart tests, verified
+  after the 20d/20e fixes.
+- [x] 20d - Automatic deadlock detection and native regression test.
+- [x] 20e - Close request admission and drain admitted requests before
+  closing BDB (root C-P0.003). Maintainer reports verification.
   Full database qualification remains Q4/Q5.
 - [x] Existing relation-key/index patterns and stable request IDs.
   PostVote uses 0x90..0x94; CommentVote uses 0xa0..0xa4.
@@ -143,14 +145,14 @@ and comment_downvotes.
   exact target and author totals. Cover different authors and self-votes.
 - [x] Test failed target/voter deletes while votes exist and ensure
   tested records/counters are unchanged after rollback.
-- [ ] Test simultaneous votes on the same target, different targets
+- [x] Test simultaneous votes on the same target, different targets
   by the same author, and concurrent replacements/removals. Handle
   explicit retry outcomes according to the agreed semantics; do not
   retry uncertain transport failures blindly.
-- [ ] Verify a graceful restart preserves votes, indexes and totals.
+- [x] Verify a graceful restart preserves votes, indexes and totals.
   vote_persistence.sh checks before/after state and subsequent mutations.
-- [ ] Maintainer runs make -sj8 and make -s check-beep, reviews and
-  commits the change; then mark task 20 completed here.
+- [x] Maintainer verification through 20e; source changes are present
+  on master at 89ddefc3a7a7d68f287cd95ff508c26190cbabc5.
 
 20c source baseline: c71f80143b10a582bb33679ee4b95adba2465f4e.
 The parallel suite has bounded retries for CLI_RETRY and runs under
@@ -159,7 +161,7 @@ The first 20c run ended with SIGSEGV in __db_refresh during database
 shutdown, while PostVote and CommentVote workers waited for BDB locks.
 This confirms overlapping shutdown and database use, but not the exact
 lock cycle or original timeout. Patch 20d enables DB_LOCK_DEFAULT;
-20e will address shutdown separately. Rerun 20c before completion.
+20e closes admission and drains admitted requests before teardown.
 Do not treat a graceful restart as a crash-recovery test.
 
 ## 3. Remaining database implementation
@@ -317,8 +319,8 @@ merely because every entity has CRUD functions.
   including counter updates, unique keys, foreign keys and cursors.
   Test multi-record lock ordering and explicit retry behavior.
 - [ ] Qualify BDB deadlock detection/timeouts and the production
-  locking policy. 20d configures DB_LOCK_DEFAULT and adds a native
-  two-transaction regression test. Run it and the Vote parallel tests;
+  locking policy. 20d configures DB_LOCK_DEFAULT. The native and Vote
+  parallel regression tests are covered by maintainer verification;
   lock timeout policy and broader contention tests remain open.
 - [ ] Decide production durability settings. The current environment
   sets DB_TXN_WRITE_NOSYNC; a graceful restart is not proof of

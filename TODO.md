@@ -30,11 +30,10 @@ individual issues. AGENTS.md governs all changes.
 
 ## Current work and priorities
 
-The maintainer reports successful builds and check-beep runs through
-PostVote and CommentVote (patches 20a and 20b). The first 20c run
-failed during shutdown with active Vote transactions. 20d enables
-BDB deadlock detection; 20e addresses C-P0.003. Both need runtime
-verification before 20c can be considered complete.
+The maintainer reports successful verification through patch 20e.
+Votes (20a through 20e) is complete. 20d enables BDB deadlock
+detection and 20e addresses C-P0.003 by draining admitted requests
+before database teardown. The next task is 21 - Tags and PostTag.
 Follow beep/TODO.md for remaining milestones. Do not start beepd
 before database qualification.
 
@@ -88,7 +87,7 @@ of health for the present tree.
 
 Maintainer-reported evidence: the unified Makefile builds debug,
 release and sanitizer variants; make check was reported successful;
-make check-beep was reported successful through CommentVote (20b).
+make check-beep was reported successful through Votes (20e).
 Integration fixtures are still outstanding. Graceful restart tests do
 not prove crash or power-loss durability. The normal check-beep entry
 point selects debug; other configurations need separate runtime checks.
@@ -97,10 +96,10 @@ point selects debug; other configurations need separate runtime checks.
 
 | Status | Count |
 |---|---:|
-| OPEN | 78 |
+| OPEN | 77 |
 | PARTIAL | 2 |
 | DECISION | 5 |
-| ADDRESSED | 20 |
+| ADDRESSED | 21 |
 | Total | 105 |
 
 The historical tasks in the final section are separate from these
@@ -672,15 +671,15 @@ second fix for the same issue.
 
 ### beep/beepdbd/main.c
 
-- [ ] C-P0.003 OPEN - Database teardown precedes the last client
+- [x] C-P0.003 ADDRESSED - Database teardown precedes the last client
   callback
   beep/beepdbd/main.c main 157
   Codex: confirmed.
   On 2026-12-14, the first 20c run crashed in __db_refresh from
   close_databases while Vote workers still waited in BDB. Patch 20e
   closes request admission and drains admitted handlers before BDB
-  teardown, and frees the TCP server before the BDB object. Native
-  regression test supplied; maintainer runtime verification pending.
+  teardown, and frees the TCP server before the BDB object. The
+  maintainer reports verification of 20e including its regression test.
   Queue closure, socket wakeup and bounded shutdown remain separate
   Meta lifecycle tasks.
 
