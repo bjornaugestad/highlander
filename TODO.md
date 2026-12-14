@@ -30,10 +30,11 @@ individual issues. AGENTS.md governs all changes.
 
 ## Current work and priorities
 
-The maintainer has completed Beep CRUD through Comments (patch 19)
-and reported successful builds and check-beep runs. The next feature
-is Votes (patch 20); follow beep/TODO.md for its design questions and
-remaining milestones. Do not start beepd before database qualification.
+The maintainer reports successful builds and check-beep runs through
+PostVote and CommentVote (patches 20a and 20b). Patch 20c supplies
+concurrent vote and graceful restart tests; execution is pending.
+Follow beep/TODO.md for remaining milestones. Do not start beepd
+before database qualification.
 
 For Highlander maintenance, the suggested order is:
 
@@ -85,10 +86,10 @@ of health for the present tree.
 
 Maintainer-reported evidence: the unified Makefile builds debug,
 release and sanitizer variants; make check was reported successful;
-make check-beep was reported successful through Comments. Integration
-fixtures are still outstanding. Graceful restart tests do not prove
-crash or power-loss durability. The normal check-beep entry point
-selects debug; the other configurations need separate runtime checks.
+make check-beep was reported successful through CommentVote (20b).
+Integration fixtures are still outstanding. Graceful restart tests do
+not prove crash or power-loss durability. The normal check-beep entry
+point selects debug; other configurations need separate runtime checks.
 
 ### Codex backlog status
 

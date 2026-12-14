@@ -357,8 +357,11 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 		"$(abspath beep/tests/comment_cli.sh)" \
 		"$(abspath beep/tests/post_vote_cli.sh)" \
 		"$(abspath beep/tests/comment_vote_cli.sh)" \
-		"$(abspath beep/tests/user_persistence.sh)" --restart \
-		"$(abspath beep/tests/user_persistence.sh)"
+		"$(abspath beep/tests/vote_parallel.sh)" \
+		"$(abspath beep/tests/user_persistence.sh)" \
+		"$(abspath beep/tests/vote_persistence.sh)" --restart \
+		"$(abspath beep/tests/user_persistence.sh)" \
+		"$(abspath beep/tests/vote_persistence.sh)"
 
 # Only the public Meta and Highlander libraries are currently installed.
 INSTALL_SUFFIX ?= $(if $(filter release,$(BUILD)),,_$(BUILD))

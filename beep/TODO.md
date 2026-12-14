@@ -16,7 +16,7 @@ beepdbd before implementing beepd. No GUI is required.
 ## 1. Completed work
 
 Checked items are implemented in the reviewed tree. Test status is
-based on the maintainer's reported Fedora results through patch 19,
+based on the maintainer's reported Fedora results through patch 20b,
 not an independent rerun on this date. This is functional test
 coverage, not a certification of all code paths or concurrency.
 
@@ -62,7 +62,10 @@ then a fresh daemon environment for user_add.c and the shell suites:
     comment_cli.sh
     post_vote_cli.sh
     comment_vote_cli.sh
-    user_persistence.sh --restart user_persistence.sh
+    vote_parallel.sh
+    user_persistence.sh
+    vote_persistence.sh --restart user_persistence.sh
+    vote_persistence.sh
 
 The restart marker is a run-tests.sh argument, not an argument to the
 persistence test. No crash-recovery or power-loss claim follows from
@@ -112,35 +115,44 @@ and comment_downvotes.
 
 - [x] 20a - PostVote set/get/delete and two-way lists, CLI and
   sequential integration tests. Maintainer reports success.
-- [ ] 20b - CommentVote equivalent operations and tests supplied;
-  maintainer build/test pending. Includes PostVote counter isolation.
-- [ ] 20c - Concurrent mutations, restart and final qualification.
-- [ ] Use existing relation-key/index patterns and stable new request
-  IDs. PostVote uses 0x90..0x94; reserve 0xa0..0xa4 for CommentVote.
-- [ ] Read the old vote, affected target and affected author under
+- [x] 20b - CommentVote equivalent operations and tests. Maintainer
+  reports success, including PostVote counter isolation.
+- [ ] 20c - Concurrent mutations and graceful restart tests supplied;
+  maintainer check-beep run pending. Full database qualification is Q4/Q5.
+- [x] Existing relation-key/index patterns and stable request IDs.
+  PostVote uses 0x90..0x94; CommentVote uses 0xa0..0xa4.
+- [x] Read the old vote, affected target and affected author under
   one transaction. Calculate the delta from the old and new values;
   update the vote record, target totals and author totals together.
   Use DB_RMW for modified records. Validate the delta and prevent
   impossible counter underflow/overflow. Abort on any failure.
-- [ ] Preserve unrelated User fields, other target counters and
+  Verified by source inspection; boundary fault injection remains Q4.
+- [x] Preserve unrelated User fields, other target counters and
   moderation counters. Do not independently write derived statistics.
-- [ ] Add CLI tools using libbeepdb_client.a and test scripts in
+- [x] Add CLI tools using libbeepdb_client.a and test scripts in
   check-beep. Preserve the existing errno and output conventions.
-- [ ] Test insert, readback, duplicate/replacement, identical vote,
+- [x] Test insert, readback, duplicate/replacement, identical vote,
   vote reversal, removal, missing references, invalid values,
   pagination and deleted continuation keys in both directions.
-- [ ] Test votes from several users on several targets and verify
-  exact target and author totals. Cover different authors, and
-  self-votes if the agreed storage contract permits them.
-- [ ] Test failed target/voter deletes while votes exist and ensure
-  all affected records/counters are unchanged after rollback.
+- [x] Test votes from several users on several targets and verify
+  exact target and author totals. Cover different authors and self-votes.
+- [x] Test failed target/voter deletes while votes exist and ensure
+  tested records/counters are unchanged after rollback.
 - [ ] Test simultaneous votes on the same target, different targets
   by the same author, and concurrent replacements/removals. Handle
   explicit retry outcomes according to the agreed semantics; do not
   retry uncertain transport failures blindly.
 - [ ] Verify a graceful restart preserves votes, indexes and totals.
+  vote_persistence.sh checks before/after state and subsequent mutations.
 - [ ] Maintainer runs make -sj8 and make -s check-beep, reviews and
   commits the change; then mark task 20 completed here.
+
+20c source baseline: c71f80143b10a582bb33679ee4b95adba2465f4e.
+The parallel suite has bounded retries for CLI_RETRY and runs under
+run-tests.sh's 60-second timeout. It does not retry other failures.
+The current BDB setup has no explicit deadlock detector configured;
+if contention causes a timeout, investigate Q4 before declaring 20c
+complete. Do not treat a graceful restart as a crash-recovery test.
 
 ## 3. Remaining database implementation
 
