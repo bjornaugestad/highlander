@@ -1,6 +1,7 @@
 // Exercise BDB constraints directly, without the client validation.
 // Run only in a fresh, disposable database directory.
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <db.h>
@@ -83,6 +84,114 @@ static int exists(bdb_server srv, int id, void *key, size_t keysize)
 #define PUT(srv, db, rec) put(srv, db, &(rec).id, sizeof (rec).id, \
     &(rec), sizeof (rec))
 
+// Use independent files so the first writes cannot contend on a page.
+// Both transactions hold a write lock before either requests the other.
+struct deadlock_writer {
+    bdb_server srv;
+    DB *first;
+    DB *second;
+    pthread_barrier_t *barrier;
+    uint32_t value;
+    int result;
+};
+
+static int deadlock_put(DB *db, DB_TXN *txn, uint32_t id, uint32_t val)
+{
+    assert(db != NULL);
+    assert(txn != NULL);
+    DBT key = { .data = &id, .size = sizeof id };
+    DBT data = { .data = &val, .size = sizeof val };
+    return db->put(db, txn, &key, &data, 0);
+}
+
+static void *deadlock_writer(void *arg)
+{
+    assert(arg != NULL);
+    struct deadlock_writer *w = arg;
+    DB_TXN *txn = bdb_server_begin(w->srv);
+    CHECK(txn != NULL);
+    CHECK_DB(deadlock_put(w->first, txn, 1, w->value), 0);
+    // Only the owner of this file writes its marker (key 2).
+    CHECK_DB(deadlock_put(w->first, txn, 2, w->value), 0);
+    int ret = pthread_barrier_wait(w->barrier);
+    CHECK(ret == 0 || ret == PTHREAD_BARRIER_SERIAL_THREAD);
+    w->result = deadlock_put(w->second, txn, 1, w->value);
+    if (w->result == DB_LOCK_DEADLOCK)
+        CHECK(bdb_server_rollback(w->srv, txn));
+    else {
+        CHECK_DB(w->result, 0);
+        CHECK(bdb_server_commit(w->srv, txn));
+    }
+    return NULL;
+}
+
+static void check_deadlock_value(DB *db, DB_TXN *txn, uint32_t id,
+    int expected, uint32_t value)
+{
+    assert(db != NULL);
+    assert(txn != NULL);
+    uint32_t actual = 0;
+    DBT key = { .data = &id, .size = sizeof id };
+    DBT data = { .data = &actual, .ulen = sizeof actual,
+        .flags = DB_DBT_USERMEM };
+    CHECK_DB(db->get(db, txn, &key, &data, 0), expected);
+    if (expected == 0) {
+        CHECK(data.size == sizeof actual);
+        CHECK(actual == value);
+    }
+}
+
+static void check_deadlock(bdb_server srv)
+{
+    assert(srv != NULL);
+    DB *user = bdb_server_get_db(srv, DB_USER_USER);
+    DB_ENV *env = user->get_env(user);
+    CHECK(env != NULL);
+    DB *a, *b;
+    CHECK_DB(db_create(&a, env, 0), 0);
+    CHECK_DB(db_create(&b, env, 0), 0);
+    uint32_t flags = DB_CREATE | DB_AUTO_COMMIT | DB_THREAD;
+    CHECK_DB(a->open(a, NULL, "deadlock_a.db", NULL, DB_BTREE,
+        flags, 0600), 0);
+    CHECK_DB(b->open(b, NULL, "deadlock_b.db", NULL, DB_BTREE,
+        flags, 0600), 0);
+
+    DB_TXN *txn = bdb_server_begin(srv);
+    CHECK(txn != NULL);
+    CHECK_DB(deadlock_put(a, txn, 1, 0), 0);
+    CHECK_DB(deadlock_put(b, txn, 1, 0), 0);
+    CHECK(bdb_server_commit(srv, txn));
+
+    pthread_barrier_t barrier;
+    CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+    struct deadlock_writer x = { srv, a, b, &barrier, 1, -1 };
+    struct deadlock_writer y = { srv, b, a, &barrier, 2, -1 };
+    pthread_t xtid, ytid;
+    CHECK(pthread_create(&xtid, NULL, deadlock_writer, &x) == 0);
+    CHECK(pthread_create(&ytid, NULL, deadlock_writer, &y) == 0);
+    CHECK(pthread_join(xtid, NULL) == 0);
+    CHECK(pthread_join(ytid, NULL) == 0);
+    CHECK(pthread_barrier_destroy(&barrier) == 0);
+    CHECK((x.result == 0 && y.result == DB_LOCK_DEADLOCK)
+        || (y.result == 0 && x.result == DB_LOCK_DEADLOCK));
+
+    // Both common keys belong to the winner. The loser's marker
+    // must be absent, proving that its earlier write was rolled back.
+    uint32_t winner = x.result == 0 ? x.value : y.value;
+    txn = bdb_server_begin(srv);
+    CHECK(txn != NULL);
+    check_deadlock_value(a, txn, 1, 0, winner);
+    check_deadlock_value(b, txn, 1, 0, winner);
+    check_deadlock_value(a, txn, 2,
+        x.result == 0 ? 0 : DB_NOTFOUND, x.value);
+    check_deadlock_value(b, txn, 2,
+        y.result == 0 ? 0 : DB_NOTFOUND, y.value);
+    CHECK(bdb_server_commit(srv, txn));
+    CHECK_DB(a->close(a, 0), 0);
+    CHECK_DB(b->close(b, 0), 0);
+    puts("deadlock detection: OK");
+}
+
 int main(void)
 {
     bdb_server srv = bdb_server_new();
@@ -154,6 +263,7 @@ int main(void)
     CHECK_DB(del(srv, DB_MEDIA, media.id), 0);
     CHECK_DB(del(srv, DB_MEDIA_BLOB, blob.id), 0);
 
+    check_deadlock(srv);
     CHECK(bdb_server_shutdown_func(srv));
     bdb_server_free(srv);
     puts("foreign keys: OK");

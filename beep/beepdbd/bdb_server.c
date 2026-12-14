@@ -1025,6 +1025,11 @@ static status_t open_environment(bdb_server p)
     if (ret != 0)
         goto err;
 
+    // Resolve lock cycles before they can stall the worker pool.
+    ret = envp->set_lk_detect(envp, DB_LOCK_DEFAULT);
+    if (ret != 0)
+        goto err;
+
     ret = envp->open(envp, p->homedir, env_flags, 0);
     if (ret != 0)
         goto err;

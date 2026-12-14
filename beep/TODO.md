@@ -117,8 +117,13 @@ and comment_downvotes.
   sequential integration tests. Maintainer reports success.
 - [x] 20b - CommentVote equivalent operations and tests. Maintainer
   reports success, including PostVote counter isolation.
-- [ ] 20c - Concurrent mutations and graceful restart tests supplied;
-  maintainer check-beep run pending. Full database qualification is Q4/Q5.
+- [ ] 20c - Concurrent mutations and graceful restart tests. First
+  maintainer run failed after comment_vote_cli. Rerun after 20d/20e.
+- [ ] 20d - Enable automatic deadlock detection; native regression
+  test supplied. Build and runtime verification pending.
+- [ ] 20e - Drain TCP workers before closing BDB (root C-P0.003).
+  Core dump confirms close_databases ran with active Vote transactions.
+  Full database qualification remains Q4/Q5.
 - [x] Existing relation-key/index patterns and stable request IDs.
   PostVote uses 0x90..0x94; CommentVote uses 0xa0..0xa4.
 - [x] Read the old vote, affected target and affected author under
@@ -150,9 +155,12 @@ and comment_downvotes.
 20c source baseline: c71f80143b10a582bb33679ee4b95adba2465f4e.
 The parallel suite has bounded retries for CLI_RETRY and runs under
 run-tests.sh's 60-second timeout. It does not retry other failures.
-The current BDB setup has no explicit deadlock detector configured;
-if contention causes a timeout, investigate Q4 before declaring 20c
-complete. Do not treat a graceful restart as a crash-recovery test.
+The first 20c run ended with SIGSEGV in __db_refresh during database
+shutdown, while PostVote and CommentVote workers waited for BDB locks.
+This confirms overlapping shutdown and database use, but not the exact
+lock cycle or original timeout. Patch 20d enables DB_LOCK_DEFAULT;
+20e will address shutdown separately. Rerun 20c before completion.
+Do not treat a graceful restart as a crash-recovery test.
 
 ## 3. Remaining database implementation
 
@@ -308,10 +316,10 @@ merely because every entity has CRUD functions.
 - [ ] Exercise simultaneous adds/deletes and competing record changes,
   including counter updates, unique keys, foreign keys and cursors.
   Test multi-record lock ordering and explicit retry behavior.
-- [ ] Confirm BDB deadlock detection/timeouts and the production
-  locking policy. At the reviewed tree no set_lk_detect call was
-  found in bdb_server.c. This is a verification task, not a claim
-  that the existing functional tests have demonstrated a deadlock.
+- [ ] Qualify BDB deadlock detection/timeouts and the production
+  locking policy. 20d configures DB_LOCK_DEFAULT and adds a native
+  two-transaction regression test. Run it and the Vote parallel tests;
+  lock timeout policy and broader contention tests remain open.
 - [ ] Decide production durability settings. The current environment
   sets DB_TXN_WRITE_NOSYNC; a graceful restart is not proof of
   power-loss durability. Establish the acknowledged-write guarantee.

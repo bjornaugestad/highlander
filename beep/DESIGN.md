@@ -214,6 +214,12 @@ start or commit a nested independent transaction just to change a
 counter. Use a consistent locking order and verify contention tests.
 Do not claim deadlock freedom or crash durability from a clean test run.
 
+The environment enables automatic deadlock detection with
+DB_LOCK_DEFAULT. On a rejected lock request, abort the owning
+transaction before reporting EAGAIN. Retry only a known aborted
+operation; a lost reply or failed commit is not evidence of rollback.
+Lock timeout policy remains a separate qualification task.
+
 Native BDB secondary indexes enforce unique keys and enable reverse
 lookups. DB_DUPSORT is used for non-unique indexes. Foreign associations
 provide RESTRICT (DB_FOREIGN_ABORT) or CASCADE (DB_FOREIGN_CASCADE).

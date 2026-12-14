@@ -31,8 +31,10 @@ individual issues. AGENTS.md governs all changes.
 ## Current work and priorities
 
 The maintainer reports successful builds and check-beep runs through
-PostVote and CommentVote (patches 20a and 20b). Patch 20c supplies
-concurrent vote and graceful restart tests; execution is pending.
+PostVote and CommentVote (patches 20a and 20b). The first 20c run
+failed during shutdown with active Vote transactions. 20d enables
+BDB deadlock detection; 20e addresses C-P0.003. Both need runtime
+verification before 20c can be considered complete.
 Follow beep/TODO.md for remaining milestones. Do not start beepd
 before database qualification.
 
@@ -676,8 +678,10 @@ second fix for the same issue.
   Codex: confirmed.
   The daemon now registers TCP before BDB, but tcp_server_shutdown only
   requests shutdown and process shutdown callbacks do not wait for
-  service completion. Qualify shutdown ordering before production,
-  coordinating with the Meta lifecycle tasks.
+  service completion. On 2026-12-14, the first 20c run crashed in
+  __db_refresh from close_databases in bdb_server_shutdown_func while
+  Vote workers still waited in BDB. Fix and test shutdown in 20e;
+  coordinate with the Meta lifecycle tasks.
 
 - [x] C-P0.004 ADDRESSED - Workers start before the signal mask is
   installed

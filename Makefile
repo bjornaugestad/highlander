@@ -340,7 +340,8 @@ check-all: check check-integration
 # Run against a private, disposable database and listener.
 check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf -- "$$dir"' EXIT; \
-		(cd "$$dir" && "$(abspath $(BEEP_FK_TEST))")
+		(cd "$$dir" && timeout --kill-after=5s 60s \
+			"$(abspath $(BEEP_FK_TEST))")
 	BEEP_CLI_DIR="$(abspath $(OUTDIR))" \
 	$(SHELL) beep/tests/run-tests.sh "$(abspath $(OUTDIR)/beepdbd)" \
 		"$(abspath $(BEEP_USER_ADD_TEST))" \
