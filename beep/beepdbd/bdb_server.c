@@ -5,6 +5,7 @@
 #include <string.h>
 #include <errno.h>
 #include <stdatomic.h>
+#include <pthread.h>
 #include <db.h>
 
 #include <meta_common.h>
@@ -19,10 +20,60 @@ struct bdb_server_tag {
     pthread_t checkpoint_tid;
     _Atomic bool shutting_down;
 
+    // Protect admission and the count with the same mutex.
+    pthread_mutex_t request_lock;
+    pthread_cond_t requests_drained;
+    bool accepting_requests;
+    size_t pending_requests;
+
     // Some stats
     _Atomic size_t ncommits, ncommit_failures;
     _Atomic size_t nrollbacks, nrollback_failures;
 };
+
+// A synchronization failure makes it unsafe to continue or close BDB.
+static void request_sync(int err)
+{
+    if (err != 0) {
+        fprintf(stderr, "request synchronization: %s\n", strerror(err));
+        abort();
+    }
+}
+
+status_t bdb_server_begin_request(bdb_server srv)
+{
+    assert(srv != NULL);
+    request_sync(pthread_mutex_lock(&srv->request_lock));
+    bool accepting = srv->accepting_requests;
+    if (accepting)
+        srv->pending_requests++;
+    request_sync(pthread_mutex_unlock(&srv->request_lock));
+    return accepting ? success : fail(ESHUTDOWN);
+}
+
+bool bdb_server_end_request(bdb_server srv)
+{
+    assert(srv != NULL);
+    request_sync(pthread_mutex_lock(&srv->request_lock));
+    assert(srv->pending_requests > 0);
+    srv->pending_requests--;
+    bool accepting = srv->accepting_requests;
+    if (!accepting && srv->pending_requests == 0)
+        request_sync(pthread_cond_broadcast(&srv->requests_drained));
+    request_sync(pthread_mutex_unlock(&srv->request_lock));
+    return accepting;
+}
+
+void bdb_server_drain_requests(bdb_server srv)
+{
+    assert(srv != NULL);
+    request_sync(pthread_mutex_lock(&srv->request_lock));
+    srv->accepting_requests = false;
+    while (srv->pending_requests != 0)
+        request_sync(pthread_cond_wait(&srv->requests_drained,
+            &srv->request_lock));
+    request_sync(pthread_mutex_unlock(&srv->request_lock));
+}
 
 // Lots of databases. One primary, dbp, three secondary ones for unique constraints,
 // and finally a place for the user sequence to be stored.
@@ -1082,6 +1133,10 @@ status_t bdb_server_do_func(void *v)
     if (ret != 0)
         goto err_thread;
 
+    // No requests can be admitted before successful startup.
+    request_sync(pthread_mutex_lock(&p->request_lock));
+    p->accepting_requests = true;
+    request_sync(pthread_mutex_unlock(&p->request_lock));
     return success;
 
 err_thread:
@@ -1103,6 +1158,8 @@ err_create_db:
 status_t bdb_server_undo_func(void *v)
 {
     bdb_server p = v;
+    assert(p != NULL);
+    bdb_server_drain_requests(p);
 
     // Stop the checkpoint thread
     p->shutting_down = true;
@@ -1129,6 +1186,10 @@ status_t bdb_server_run_func(void *v)
 status_t bdb_server_shutdown_func(void *v)
 {
     bdb_server p = v;
+    assert(p != NULL);
+
+    // Keep storage and the checkpoint thread alive until requests drain.
+    bdb_server_drain_requests(p);
     p->shutting_down = true;
     pthread_join(p->checkpoint_tid, NULL);
 
@@ -1148,6 +1209,22 @@ bdb_server bdb_server_new(void)
     if (new == NULL)
         return NULL;
 
+    int err = pthread_mutex_init(&new->request_lock, NULL);
+    if (err != 0) {
+        free(new);
+        errno = err;
+        return NULL;
+    }
+    err = pthread_cond_init(&new->requests_drained, NULL);
+    if (err != 0) {
+        request_sync(pthread_mutex_destroy(&new->request_lock));
+        free(new);
+        errno = err;
+        return NULL;
+    }
+    new->accepting_requests = false;
+    new->pending_requests = 0;
+
     new->envp = NULL;
     new->homedir = ".";
     new->checkpoint_tid = 0;
@@ -1166,7 +1243,10 @@ bdb_server bdb_server_new(void)
 void bdb_server_free(bdb_server this)
 {
     if (this != NULL) {
-        // Semantics: Do we want the dtor to close everything? Not really
+        // The caller must have stopped all callbacks before free.
+        assert(this->pending_requests == 0);
+        request_sync(pthread_cond_destroy(&this->requests_drained));
+        request_sync(pthread_mutex_destroy(&this->request_lock));
         free(this);
     }
 }

@@ -1,7 +1,9 @@
 // Exercise BDB constraints directly, without the client validation.
 // Run only in a fresh, disposable database directory.
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <db.h>
@@ -192,10 +194,53 @@ static void check_deadlock(bdb_server srv)
     puts("deadlock detection: OK");
 }
 
+static void *shutdown_worker(void *arg)
+{
+    assert(arg != NULL);
+    CHECK(bdb_server_shutdown_func(arg));
+    return NULL;
+}
+
+static void check_request_shutdown(bdb_server srv, dbid_t user_id)
+{
+    assert(srv != NULL);
+    assert(user_id > 0);
+
+    // Hold two admissions while another thread starts shutdown.
+    CHECK(bdb_server_begin_request(srv));
+    CHECK(bdb_server_begin_request(srv));
+    pthread_t tid;
+    CHECK(pthread_create(&tid, NULL, shutdown_worker, srv) == 0);
+
+    // Observe the gate closing, rather than relying on a sleep.
+    // The test runner bounds the wait if the gate never closes.
+    while (bdb_server_begin_request(srv)) {
+        bdb_server_end_request(srv);
+        sched_yield();
+    }
+    CHECK(errno == ESHUTDOWN);
+
+    // Storage must remain usable by requests already admitted.
+    CHECK_DB(exists(srv, DB_USER_USER, &user_id, sizeof user_id), 0);
+    CHECK(!bdb_server_end_request(srv));
+    CHECK(!bdb_server_begin_request(srv));
+    CHECK(errno == ESHUTDOWN);
+    CHECK_DB(exists(srv, DB_USER_USER, &user_id, sizeof user_id), 0);
+    CHECK(!bdb_server_end_request(srv));
+    CHECK(pthread_join(tid, NULL) == 0);
+
+    // The gate is still alive and closed after storage teardown.
+    CHECK(!bdb_server_begin_request(srv));
+    CHECK(errno == ESHUTDOWN);
+    puts("request shutdown: OK");
+}
+
 int main(void)
 {
     bdb_server srv = bdb_server_new();
     CHECK(srv != NULL);
+    CHECK(!bdb_server_begin_request(srv));
+    CHECK(errno == ESHUTDOWN);
     CHECK(bdb_server_do_func(srv));
 
     // Self-referencing user index: zero means no recommender.
@@ -264,7 +309,7 @@ int main(void)
     CHECK_DB(del(srv, DB_MEDIA_BLOB, blob.id), 0);
 
     check_deadlock(srv);
-    CHECK(bdb_server_shutdown_func(srv));
+    check_request_shutdown(srv, u1.id);
     bdb_server_free(srv);
     puts("foreign keys: OK");
     return EXIT_SUCCESS;

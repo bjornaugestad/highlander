@@ -4,6 +4,7 @@
 
 #include <cbuf.h>
 #include <beep_constants.h>
+#include <bdb_server.h>
 
 #include <dispatch.h>
 #include <handlers_user.h>
@@ -123,6 +124,8 @@ void *beep_callback(void *arg)
     assert(arg != NULL);
 
     connection conn = arg;
+    bdb_server srv = connection_arg2(conn);
+    assert(srv != NULL);
     struct beep_header h;
 
     while (readbuf_header(conn, &h)) {
@@ -137,7 +140,12 @@ void *beep_callback(void *arg)
             break;
         }
 
-        if (!handlers[h.request](conn, h.request))
+        // The header is valid; admit the handler or close the connection.
+        if (!bdb_server_begin_request(srv))
+            break;
+        status_t rc = handlers[h.request](conn, h.request);
+        bool accepting = bdb_server_end_request(srv);
+        if (!rc || !accepting)
             break;
     }
 

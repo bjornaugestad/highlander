@@ -156,6 +156,15 @@ status_t bdb_server_undo_func(void *v);
 status_t bdb_server_run_func(void *v);
 status_t bdb_server_shutdown_func(void *v);
 
+// Admission covers a complete handler, including its response.
+// Begin fails with ESHUTDOWN before startup or after admission closes.
+// Each successful begin requires exactly one end. End returns whether
+// admission remains open, so a draining callback can exit immediately.
+status_t bdb_server_begin_request(bdb_server srv);
+bool bdb_server_end_request(bdb_server srv);
+// Close admission and wait for all admitted requests to finish.
+void bdb_server_drain_requests(bdb_server srv);
+
 // The bdb server manages transactions for us
 DB_TXN* bdb_server_begin(bdb_server p);
 status_t bdb_server_commit(bdb_server p, DB_TXN *txn);

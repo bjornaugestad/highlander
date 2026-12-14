@@ -98,8 +98,9 @@ int main(int argc, char *argv[])
     if (!process_wait_for_shutdown(p))
         die("process_wait_for_shutdown");
 
-    bdb_server_free(db);
+    // Callbacks may still consult the closed request gate until joined.
     tcp_server_free(srv);
+    bdb_server_free(db);
     process_free(p);
     return 0;
 }

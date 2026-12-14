@@ -111,9 +111,22 @@ starts after all do operations succeed. Shutdown releases a running
 service, and free releases the object itself. Do not add a generic
 restart/idempotent-cleanup framework without a demonstrated need.
 
-Ensure request processing has stopped and workers have drained before
-closing database handles and the BDB environment. The required order
-is an invariant to verify, not a claim about all current code paths.
+Beepdbd admits requests after header validation, before invoking a
+handler. A single mutex protects admission and pending_requests.
+Admission opens only after successful database startup. Shutdown and
+startup undo close admission, wait for every admitted handler to return,
+then stop the checkpoint thread and close sequences, databases and
+BDB. A rejected request closes the connection without a reply.
+Admitted requests finish normally, including transaction completion and
+response transmission. No handler holds the admission mutex while
+performing database or network I/O.
+
+The BDB object and its request gate outlive all TCP callbacks, even
+after storage teardown. Free the TCP server before freeing the BDB
+object. Idle connections and incomplete requests can still delay TCP
+shutdown; socket wakeup, bounded I/O and queue shutdown are separate
+Meta lifecycle tasks. This gate protects the database, not every aspect
+of the daemon's shutdown latency.
 
 ## 3. Record and wire conventions
 

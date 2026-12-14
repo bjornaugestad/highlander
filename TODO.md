@@ -676,12 +676,13 @@ second fix for the same issue.
   callback
   beep/beepdbd/main.c main 157
   Codex: confirmed.
-  The daemon now registers TCP before BDB, but tcp_server_shutdown only
-  requests shutdown and process shutdown callbacks do not wait for
-  service completion. On 2026-12-14, the first 20c run crashed in
-  __db_refresh from close_databases in bdb_server_shutdown_func while
-  Vote workers still waited in BDB. Fix and test shutdown in 20e;
-  coordinate with the Meta lifecycle tasks.
+  On 2026-12-14, the first 20c run crashed in __db_refresh from
+  close_databases while Vote workers still waited in BDB. Patch 20e
+  closes request admission and drains admitted handlers before BDB
+  teardown, and frees the TCP server before the BDB object. Native
+  regression test supplied; maintainer runtime verification pending.
+  Queue closure, socket wakeup and bounded shutdown remain separate
+  Meta lifecycle tasks.
 
 - [x] C-P0.004 ADDRESSED - Workers start before the signal mask is
   installed
