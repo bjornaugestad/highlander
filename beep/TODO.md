@@ -60,6 +60,7 @@ then a fresh daemon environment for user_add.c and the shell suites:
     blocked_user_cli.sh
     post_cli.sh
     comment_cli.sh
+    post_vote_cli.sh
     user_persistence.sh --restart user_persistence.sh
 
 The restart marker is a run-tests.sh argument, not an argument to the
@@ -97,29 +98,23 @@ not bypass accounting. Targets carry separate uint64_t upvotes and
 downvotes; User carries post_upvotes, post_downvotes, comment_upvotes
 and comment_downvotes.
 
-### Decisions to settle before writing code
+### Decisions agreed with the maintainer
 
-- [ ] Define the legal values of the two signed Vote fields. The
-  existing layout does not settle whether a vote is binary, weighted,
-  or some other contribution. Do not silently change the record.
-- [ ] Define whether an existing vote is replaced by set, changed by
-  an explicit update or rejected by add. Define neutral/no-vote and
-  the effect of deleting a nonexistent vote.
-- [ ] Confirm which User receives the aggregate vote counts (normally
-  the target author), and whether these are current totals or
-  lifetime statistics. The proposed invariant is current received
-  vote totals, derived from existing vote records.
-- [ ] Define the meaning of created when replacing a vote. Application
-  policy such as self-voting and voting eligibility belongs to beepd
-  unless it requires an atomic storage precondition.
+- [x] Binary votes (1,0) or (0,1); retain the existing record layout.
+- [x] Atomic set (insert or replace); identical set succeeds unchanged.
+  Neutral means no record; deleting a missing vote returns ENOENT.
+- [x] Current received vote counts belong to the target author.
+- [x] Created is immutable on replacement. Self-votes are permitted
+  by storage, but eligibility and automatic votes belong to beepd.
 
 ### Implementation contract and tests
 
-- [ ] Public PostVote and CommentVote client operations: add/get,
-  replace or update as agreed, delete and lists by target/voter.
+- [ ] 20a - PostVote set/get/delete and two-way lists, CLI and
+  sequential integration tests supplied; maintainer build/test pending.
+- [ ] 20b - CommentVote equivalent operations and tests.
+- [ ] 20c - Concurrent mutations, restart and final qualification.
 - [ ] Use existing relation-key/index patterns and stable new request
-  IDs. The last currently assigned Comment request is 0x87; inspect
-  the constants before allocating the next unused range.
+  IDs. PostVote uses 0x90..0x94; reserve 0xa0..0xa4 for CommentVote.
 - [ ] Read the old vote, affected target and affected author under
   one transaction. Calculate the delta from the old and new values;
   update the vote record, target totals and author totals together.

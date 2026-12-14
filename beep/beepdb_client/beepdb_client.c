@@ -11,6 +11,7 @@
 #include <beep_blocked_user_internal.h>
 #include <beep_post_internal.h>
 #include <beep_comment_internal.h>
+#include <beep_vote_internal.h>
 #include <cbuf.h>
 
 static status_t reply_error(uint16_t status)
@@ -81,6 +82,153 @@ static status_t read_status(connection conn, uint16_t request)
     if (r.status != BEEP_STATUS_OK)
         return reply_error(r.status);
     return success;
+}
+
+static bool valid_post_vote(int32_t up, int32_t down)
+{
+    return (up == 1 && down == 0) || (up == 0 && down == 1);
+}
+
+static status_t post_vote_request(connection conn, uint16_t request,
+    dbid_t post_id, dbid_t user_id, Vote p)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_POST_VOTE_SET || request == BEEP_POST_VOTE_GET
+        || request == BEEP_POST_VOTE_DELETE);
+    assert(request == BEEP_POST_VOTE_DELETE || p != NULL);
+    if (post_id <= 0 || user_id <= 0
+    ||  (request == BEEP_POST_VOTE_SET
+        && !valid_post_vote(vote_upvotes(p), vote_downvotes(p))))
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, post_id)
+    ||  !writebuf_int64(conn, user_id)
+    ||  (request == BEEP_POST_VOTE_SET && !vote_write(p, conn))
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+    if (request == BEEP_POST_VOTE_GET) {
+        struct vote_tag record;
+        vote_init(&record);
+        errno = 0;
+        if (!vote_recv(&record, conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        if (!valid_post_vote(record.upvotes, record.downvotes))
+            return fail(EPROTO);
+        *p = record;
+    }
+    errno = old_errno;
+    return success;
+}
+
+status_t post_vote_set(connection conn, dbid_t post_id,
+    dbid_t user_id, Vote p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    return post_vote_request(conn, BEEP_POST_VOTE_SET, post_id, user_id, p);
+}
+
+status_t post_vote_get(connection conn, dbid_t post_id,
+    dbid_t user_id, Vote p)
+{
+    assert(conn != NULL);
+    assert(p != NULL);
+    return post_vote_request(conn, BEEP_POST_VOTE_GET, post_id, user_id, p);
+}
+
+status_t post_vote_delete(connection conn, dbid_t post_id, dbid_t user_id)
+{
+    assert(conn != NULL);
+    return post_vote_request(conn, BEEP_POST_VOTE_DELETE, post_id, user_id,
+        NULL);
+}
+
+static status_t list_post_votes(connection conn, uint16_t request,
+    dbid_t id, dbid_t after, struct vote_entry *entries,
+    uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(request == BEEP_POST_VOTE_LIST_BY_POST
+        || request == BEEP_POST_VOTE_LIST_BY_USER);
+    assert(entries != NULL);
+    assert(count != NULL);
+    if (id <= 0 || after < 0 || limit == 0 || limit > BEEP_VOTE_PAGE_MAX)
+        return fail(EINVAL);
+    int old_errno = errno;
+    struct beep_header h = { BEEP_VERSION, request };
+    errno = 0;
+    if (!writebuf_header(conn, &h)
+    ||  !writebuf_object_start(conn)
+    ||  !writebuf_int64(conn, id)
+    ||  !writebuf_int64(conn, after)
+    ||  !writebuf_uint32(conn, limit)
+    ||  !writebuf_object_end(conn)
+    ||  !connection_flush(conn))
+        return fail(errno != 0 ? errno : EIO);
+    if (!read_status(conn, request))
+        return failure;
+    struct vote_entry records[BEEP_VOTE_PAGE_MAX] = {0};
+    uint32_t n;
+    bool by_post = request == BEEP_POST_VOTE_LIST_BY_POST;
+    errno = 0;
+    if (!readbuf_array_start(conn) || !readbuf_uint32(conn, &n))
+        return fail(errno != 0 ? errno : EPROTO);
+    if (n > limit)
+        return fail(EPROTO);
+    for (uint32_t i = 0; i < n; i++) {
+        struct vote_entry *e = &records[i];
+        if (!readbuf_object_start(conn)
+        ||  !readbuf_int64(conn, &e->object_id)
+        ||  !readbuf_int64(conn, &e->user_id)
+        ||  !readbuf_int64(conn, &e->created)
+        ||  !readbuf_int32(conn, &e->upvotes)
+        ||  !readbuf_int32(conn, &e->downvotes)
+        ||  !readbuf_object_end(conn))
+            return fail(errno != 0 ? errno : EPROTO);
+        dbid_t other = by_post ? e->user_id : e->object_id;
+        if (other <= 0 || other == after
+        ||  !valid_post_vote(e->upvotes, e->downvotes)
+        ||  (by_post ? e->object_id : e->user_id) != id)
+            return fail(EPROTO);
+        for (uint32_t j = 0; j < i; j++) {
+            if (other == (by_post ? records[j].user_id
+                                 : records[j].object_id))
+                return fail(EPROTO);
+        }
+    }
+    if (!readbuf_array_end(conn))
+        return fail(errno != 0 ? errno : EPROTO);
+    memcpy(entries, records, n * sizeof *entries);
+    *count = n;
+    errno = old_errno;
+    return success;
+}
+
+status_t post_vote_list_by_post(connection conn, dbid_t post_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(entries != NULL);
+    assert(count != NULL);
+    return list_post_votes(conn, BEEP_POST_VOTE_LIST_BY_POST, post_id,
+        after, entries, limit, count);
+}
+
+status_t post_vote_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count)
+{
+    assert(conn != NULL);
+    assert(entries != NULL);
+    assert(count != NULL);
+    return list_post_votes(conn, BEEP_POST_VOTE_LIST_BY_USER, user_id,
+        after, entries, limit, count);
 }
 
 status_t comment_add(connection conn, Comment p)

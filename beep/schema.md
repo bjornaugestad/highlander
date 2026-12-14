@@ -40,6 +40,13 @@ layout or wire protocol change is required by these associations.
   coherent resolver, resolution and timestamp fields.
 - Moderations and metamoderations use their unique pair indexes.
   Vote and moderation records are independent.
+- Each stored PostVote/CommentVote has exactly one positive component:
+  (upvotes, downvotes) is (1,0) or (0,1). A missing pair is neutral.
+  Target counters equal the sum of its votes; User vote counters equal
+  the sums over content authored by that User, separated by target
+  type. Set preserves the creation time of an existing vote; delete
+  removes the row. Target/voter deletion is restrictive. The known
+  user_add initial-statistics exception is tracked in TODO.md.
 - Adding, replacing or deleting a vote, moderation or metamoderation
   updates affected counters and consumes/refunds moderation points
   as appropriate in one transaction.

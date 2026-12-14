@@ -9,10 +9,28 @@
 #include <beep_blocked_user.h>
 #include <beep_post.h>
 #include <beep_comment.h>
+#include <beep_vote.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// A vote is (1,0) or (0,1). Set inserts or replaces atomically;
+// created is immutable once inserted. Set leaves its input unchanged.
+// Get/delete of a missing vote fail with ENOENT. Delete removes the vote.
+// Self-votes are permitted. Counters track current votes received.
+// Success preserves errno; failed reads leave outputs unchanged.
+status_t post_vote_set(connection conn, dbid_t post_id,
+    dbid_t user_id, Vote p);
+status_t post_vote_get(connection conn, dbid_t post_id,
+    dbid_t user_id, Vote p);
+status_t post_vote_delete(connection conn, dbid_t post_id, dbid_t user_id);
+// B-tree order, after is the last counterpart ID (0 first); limit 1..64.
+// An unknown positive ID returns an empty page.
+status_t post_vote_list_by_post(connection conn, dbid_t post_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count);
+status_t post_vote_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count);
 
 // Parent == 0 denotes a root comment; otherwise the parent must
 // already exist on the same post. ID, post, parent, author and created

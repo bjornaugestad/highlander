@@ -309,13 +309,25 @@ Listing by Post includes roots and replies; listing by a positive
 parent returns direct replies only. A parent with replies cannot be
 physically deleted through ordinary CRUD.
 
-### Votes and moderation (planned)
+### Votes and moderation
 
-Keep user votes separate from Slashdot-style moderation. The existing
-Vote ADT has created plus int32_t upvotes and downvotes; its accepted
-values and add/replace/remove semantics must be decided before API
-implementation. There are separate PostVote and CommentVote tables,
-each keyed by (target_id, voter_id). See the immediate task in TODO.md.
+Keep user votes separate from Slashdot-style moderation. PostVote and
+CommentVote are separate tables, each keyed by (target_id, voter_id).
+The existing Vote layout is unchanged. Only (1,0) and (0,1) are valid
+stored contributions. No vote is represented by absence of the row.
+Set inserts or replaces atomically. Created is supplied by the caller
+on insertion and retained on replacement; an identical set succeeds
+without changing the record. Delete physically removes a vote and
+returns ENOENT if absent. Self-votes are permitted in storage; voting
+eligibility and any automatic votes are application policy.
+
+Target up/down counters and the corresponding User counters of its
+author represent current received votes, not lifetime statistics.
+Apply the difference between old and new contributions to all three
+records in one transaction. Reject inconsistent counter arithmetic;
+never touch unrelated activity or moderation counters. Target/voter
+foreign keys remain restrictive. Ordinary creation of content does not
+create a vote. See TODO.md for implementation and verification status.
 
 Moderation points are an expiring allowance. Moderation changes and
 point spending must occur atomically. Metamoderation evaluates the

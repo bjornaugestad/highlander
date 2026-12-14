@@ -127,6 +127,15 @@
 
 #define BEEP_COMMENT_PAGE_MAX 64u
 
+// Post vote requests.
+#define BEEP_POST_VOTE_SET          0x90
+#define BEEP_POST_VOTE_GET          0x91
+#define BEEP_POST_VOTE_DELETE       0x92
+#define BEEP_POST_VOTE_LIST_BY_POST 0x93
+#define BEEP_POST_VOTE_LIST_BY_USER 0x94
+
+#define BEEP_VOTE_PAGE_MAX 64u
+
 // Wire reply codes, independent of OS errno and BDB return values.
 #define BEEP_STATUS_OK      0
 #define BEEP_STATUS_INVALID 1

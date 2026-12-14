@@ -144,7 +144,8 @@ BEEPDBD_SRC := $(addprefix beep/beepdbd/, \
 	handlers_moderator.c db_moderator.c handlers_rule.c db_rule.c \
 	handlers_blocked_user.c db_blocked_user.c \
 	handlers_post.c db_post.c \
-	handlers_comment.c db_comment.c)
+	handlers_comment.c db_comment.c \
+	handlers_post_vote.c db_post_vote.c)
 BEEPDB_CLIENT_SRC := $(wildcard beep/beepdb_client/*.c)
 BEEP_CLIENT_SRC := $(wildcard beep/beep_client/*.c)
 BEEPD_SRC := $(wildcard beep/beepd/*.c)
@@ -157,7 +158,8 @@ BEEPCLI_NAMES := user_add user_get user_update user_delete user_list \
 	blocked_user_add blocked_user_get blocked_user_delete blocked_user_list \
 	blocked_user_update \
 	post_add post_get post_update post_delete post_list \
-	comment_add comment_get comment_update comment_delete comment_list
+	comment_add comment_get comment_update comment_delete comment_list \
+	post_vote_set post_vote_get post_vote_delete post_vote_list
 BEEPCLI_SRC := $(addprefix beep/tools/, $(addsuffix .c,$(BEEPCLI_NAMES))) \
 	beep/tools/cli_common.c
 
@@ -351,6 +353,7 @@ check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
 		"$(abspath beep/tests/blocked_user_cli.sh)" \
 		"$(abspath beep/tests/post_cli.sh)" \
 		"$(abspath beep/tests/comment_cli.sh)" \
+		"$(abspath beep/tests/post_vote_cli.sh)" \
 		"$(abspath beep/tests/user_persistence.sh)" --restart \
 		"$(abspath beep/tests/user_persistence.sh)"
 

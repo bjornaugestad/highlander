@@ -11,6 +11,15 @@ extern "C" {
 
 typedef struct vote_tag *Vote;
 
+// List results include both primary key components and the record.
+struct vote_entry {
+    dbid_t object_id;
+    dbid_t user_id;
+    timestamp created;
+    int32_t upvotes;
+    int32_t downvotes;
+};
+
 Vote vote_new(void);
 void vote_free(Vote p);
 uint32_t vote_size(void);

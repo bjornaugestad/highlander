@@ -14,6 +14,7 @@
 #include <handlers_blocked_user.h>
 #include <handlers_post.h>
 #include <handlers_comment.h>
+#include <handlers_post_vote.h>
 
 typedef status_t (*request_handler)(connection, uint16_t);
 
@@ -69,6 +70,11 @@ static const request_handler handlers[] = {
     [BEEP_COMMENT_LIST_BY_POST] = comment_list_handler,
     [BEEP_COMMENT_LIST_BY_USER] = comment_list_handler,
     [BEEP_COMMENT_LIST_BY_PARENT] = comment_list_handler,
+    [BEEP_POST_VOTE_SET] = post_vote_handler,
+    [BEEP_POST_VOTE_GET] = post_vote_handler,
+    [BEEP_POST_VOTE_DELETE] = post_vote_handler,
+    [BEEP_POST_VOTE_LIST_BY_POST] = post_vote_list_handler,
+    [BEEP_POST_VOTE_LIST_BY_USER] = post_vote_list_handler,
     [BEEP_USER_ADD] = user_add_handler,
     [BEEP_USER_GET_BY_ID] = user_get_by_id_handler,
     [BEEP_USER_GET_BY_NAME] = user_get_by_key_handler,
