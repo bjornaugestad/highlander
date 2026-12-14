@@ -134,6 +134,13 @@
 #define BEEP_POST_VOTE_LIST_BY_POST 0x93
 #define BEEP_POST_VOTE_LIST_BY_USER 0x94
 
+// Comment vote requests.
+#define BEEP_COMMENT_VOTE_SET             0xa0
+#define BEEP_COMMENT_VOTE_GET             0xa1
+#define BEEP_COMMENT_VOTE_DELETE          0xa2
+#define BEEP_COMMENT_VOTE_LIST_BY_COMMENT 0xa3
+#define BEEP_COMMENT_VOTE_LIST_BY_USER    0xa4
+
 #define BEEP_VOTE_PAGE_MAX 64u
 
 // Wire reply codes, independent of OS errno and BDB return values.

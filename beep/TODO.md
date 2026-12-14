@@ -61,6 +61,7 @@ then a fresh daemon environment for user_add.c and the shell suites:
     post_cli.sh
     comment_cli.sh
     post_vote_cli.sh
+    comment_vote_cli.sh
     user_persistence.sh --restart user_persistence.sh
 
 The restart marker is a run-tests.sh argument, not an argument to the
@@ -109,9 +110,10 @@ and comment_downvotes.
 
 ### Implementation contract and tests
 
-- [ ] 20a - PostVote set/get/delete and two-way lists, CLI and
-  sequential integration tests supplied; maintainer build/test pending.
-- [ ] 20b - CommentVote equivalent operations and tests.
+- [x] 20a - PostVote set/get/delete and two-way lists, CLI and
+  sequential integration tests. Maintainer reports success.
+- [ ] 20b - CommentVote equivalent operations and tests supplied;
+  maintainer build/test pending. Includes PostVote counter isolation.
 - [ ] 20c - Concurrent mutations, restart and final qualification.
 - [ ] Use existing relation-key/index patterns and stable new request
   IDs. PostVote uses 0x90..0x94; reserve 0xa0..0xa4 for CommentVote.

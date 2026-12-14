@@ -96,6 +96,11 @@ order; by_post includes all comments, by_parent only direct replies.
     beep_post_vote_delete [-p port] post_id user_id
     beep_post_vote_list [-p port] by_post|by_user id after limit
 
+    beep_comment_vote_set [-p port] comment_id user_id created upvotes downvotes
+    beep_comment_vote_get [-p port] comment_id user_id created|upvotes|downvotes
+    beep_comment_vote_delete [-p port] comment_id user_id
+    beep_comment_vote_list [-p port] by_comment|by_user id after limit
+
 A vote is (1,0) or (0,1). Set inserts or replaces; created is preserved
 on replacement. Repeating the same vote succeeds without changing it.
 Delete removes a vote; a missing vote returns ENOENT. Set/delete

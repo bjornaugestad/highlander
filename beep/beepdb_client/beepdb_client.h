@@ -32,6 +32,18 @@ status_t post_vote_list_by_post(connection conn, dbid_t post_id,
 status_t post_vote_list_by_user(connection conn, dbid_t user_id,
     dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count);
 
+status_t comment_vote_set(connection conn, dbid_t comment_id,
+    dbid_t user_id, Vote p);
+status_t comment_vote_get(connection conn, dbid_t comment_id,
+    dbid_t user_id, Vote p);
+status_t comment_vote_delete(connection conn, dbid_t comment_id, dbid_t user_id);
+// B-tree order, after is the last counterpart ID (0 first); limit 1..64.
+// An unknown positive ID returns an empty page.
+status_t comment_vote_list_by_comment(connection conn, dbid_t comment_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count);
+status_t comment_vote_list_by_user(connection conn, dbid_t user_id,
+    dbid_t after, struct vote_entry *entries, uint32_t limit, uint32_t *count);
+
 // Parent == 0 denotes a root comment; otherwise the parent must
 // already exist on the same post. ID, post, parent, author and created
 // are immutable. Add/delete maintain User.comments in one transaction.
