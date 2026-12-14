@@ -87,7 +87,7 @@ struct database {
     void *txp;                   // Transaction pointer
     const char *diskfile; 
     const char *logical_db_name; // Optional
-    int access;     // BTREE/QUEUE/HASH
+    DBTYPE access;     // BTREE/QUEUE/HASH
     uint32_t set_flags;
     uint32_t open_flags;
     int mode; // File's mode on disk (think umask)

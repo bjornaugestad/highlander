@@ -4,6 +4,8 @@
 
 CC = gcc
 TOOLCHAIN ?= $(notdir $(firstword $(CC)))
+TSAN_CC ?= clang
+TSAN_TOOLCHAIN ?= $(notdir $(firstword $(TSAN_CC)))
 PREFIX ?= $(HOME)
 OPENSSL_PREFIX ?=
 SYSLIBS ?= -lseccomp -lssl -lcrypto
@@ -44,16 +46,20 @@ ifeq ($(BUILD),)
 .NOTPARALLEL:
 GOALS := $(or $(MAKECMDGOALS),all)
 .PHONY: all gcc debug release san tsan gcc_debug gcc_release gcc_san \
-	check check-integration check-all check-beep install install-meta \
+	check check-unit check-integration check-all check-beep check-tsan \
+	check-beep-tsan check-beep-all install install-meta \
 	install-highlander install-debug install-san clean \
 	run-debug run-release run-san run-tsan
-all gcc: run-debug run-release run-san
+all: run-debug run-release run-san run-tsan
+gcc: run-debug run-release run-san
 debug gcc_debug: run-debug
 release gcc_release: run-release
 san gcc_san: run-san
 tsan: run-tsan
-check check-integration check-all: run-debug run-release run-san
+check check-unit check-integration check-all: run-debug run-release run-san run-tsan
 check-beep: run-debug
+check-tsan check-beep-tsan: run-tsan
+check-beep-all: run-debug run-release run-san run-tsan
 install install-meta install-highlander: run-release
 install-debug: run-debug
 install-san: run-san
@@ -62,15 +68,26 @@ install-san: run-san
 install_goals = $(if $(filter release,$1),\
 	$(filter install install-meta install-highlander,$(GOALS)),\
 	$(if $(filter install-$1,$(GOALS)),install))
-run-debug run-release run-san run-tsan: run-%:
+# check (and its alias check-all) includes every test suite.
+test_goals = $(if $(filter check check-all,$(GOALS)),check,\
+	$(filter check-unit check-integration,$(GOALS)))
+beep_goals = $(if $(filter check-beep-all,$(GOALS)),check-beep,\
+	$(if $(filter debug,$1),$(filter check-beep,$(GOALS))))
+run-debug run-release run-san: run-%:
 	+$(MAKE) BUILD=$* \
 		$(if $(filter all gcc $* gcc_$*,$(GOALS)),all) \
-		$(filter check check-integration check-all,$(GOALS)) \
-		$(if $(filter debug,$*),$(filter check-beep,$(GOALS))) \
+		$(test_goals) $(call beep_goals,$*) \
 		$(call install_goals,$*)
 
+# TSan uses Clang independently of the ordinary build's compiler.
+run-tsan:
+	+$(MAKE) BUILD=tsan CC="$(TSAN_CC)" TOOLCHAIN="$(TSAN_TOOLCHAIN)" \
+		$(if $(filter all tsan,$(GOALS)),all) \
+		$(sort $(test_goals) $(if $(filter check-tsan,$(GOALS)),check)) \
+		$(if $(filter check-beep-tsan check-beep-all,$(GOALS)),check-beep)
+
 clean:
-	rm -rf -- ".build/$(TOOLCHAIN)"
+	rm -rf -- ".build/$(TOOLCHAIN)" ".build/$(TSAN_TOOLCHAIN)"
 
 else
 
@@ -196,7 +213,7 @@ ifneq ($(wildcard beep/beepd/main.c),)
 APPS += $(OUTDIR)/beepd
 endif
 
-.PHONY: all check check-integration check-all check-beep clean FORCE \
+.PHONY: all check check-unit check-integration check-all check-beep clean FORCE \
 	install install-meta install-highlander
 all: $(LIBS) $(APPS)
 
@@ -320,7 +337,7 @@ export ASAN_OPTIONS UBSAN_OPTIONS TSAN_OPTIONS
 
 # Keep the test recipes sequential, even if the build uses make -j.
 # check-integration may require local certificates/listeners or network.
-check: all $(UNIT_TESTS) $(FIXTURE)
+check-unit: all $(UNIT_TESTS) $(FIXTURE)
 	@set -e; for t in $(UNIT_TESTS); do \
 		echo "running $$t"; \
 		case $$t in \
@@ -328,14 +345,21 @@ check: all $(UNIT_TESTS) $(FIXTURE)
 		*) "$$t";; \
 		esac; \
 	done
-	@echo 'Integration tests: make check-integration (see prerequisites).'
 
 # Serialise both test loops if requested in the same invocation.
-check-integration: all $(INTEGRATION_TESTS) $(if $(filter check check-all,$(MAKECMDGOALS)),check)
+check-integration: all $(INTEGRATION_TESTS) \
+	$(if $(filter check check-all check-unit,$(MAKECMDGOALS)),check-unit)
 	@set -e; for t in $(INTEGRATION_TESTS); do \
 		echo "running $$t"; "$$t"; \
 	done
-check-all: check check-integration
+check check-all: check-unit check-integration check-beep
+
+# Do not overlap Beep with other requested test suites.
+ifneq ($(filter check check-all check-integration,$(MAKECMDGOALS)),)
+check-beep: check-integration
+else ifneq ($(filter check-unit,$(MAKECMDGOALS)),)
+check-beep: check-unit
+endif
 
 # Run against a private, disposable database and listener.
 check-beep: $(OUTDIR)/beepdbd $(BEEP_USER_ADD_TEST) $(BEEP_FK_TEST) $(BEEPCLI)
