@@ -40,6 +40,27 @@ Work on one task at a time. Keep its ID in the change description.
   space together. Verify that acknowledged commits survive and that
   no partial transaction becomes visible.
 
+## Programming contracts and assertions
+
+- Die early. Use `assert()` extensively to detect programming errors
+  as close to their origin as possible.
+- Assert all applicable function argument preconditions, including
+  non-NULL pointers, valid lengths, ranges, enum values and required
+  object state. This applies to public, internal and static functions.
+- Place argument assertions at the beginning of the function, before
+  using the arguments. Assert relationships between arguments too.
+- Do not replace assertions with defensive error returns for caller
+  contract violations. Use `fail(errno)` or `fail(error_code)` for
+  operational failures, not to conceal programming errors.
+- Assert internal invariants and postconditions wherever practical.
+- Assertions must have no side effects. Never put required work or
+  runtime error handling inside an assertion.
+- Validate external input and persistent data in all builds. Invalid
+  disk data, I/O failures and resource exhaustion must be handled
+  even when `NDEBUG` is defined.
+- Test debug and release builds. Test checks must remain active with
+  `NDEBUG` defined.
+
 ## Make small, testable changes
 
 - Do not implement anything that cannot be tested. Identify the
