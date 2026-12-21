@@ -54,13 +54,16 @@ enum isam_seek {
  */
 
 /* Schema and index definitions are owned by the schema object. */
-status_t isam_schema_create(struct isam_schema **out_schema);
-status_t isam_schema_destroy(struct isam_schema *schema);
+struct isam_schema *isam_schema_new(void);
+void isam_schema_free(struct isam_schema *p);
 
 status_t isam_schema_set_record_lengths(
-    struct isam_schema *schema,
+    struct isam_schema *p,
     size_t min_len,
     size_t max_len);
+
+size_t isam_schema_get_min_len(const struct isam_schema *p);
+size_t isam_schema_get_max_len(const struct isam_schema *p);
 
 status_t isam_schema_add_index(
     struct isam_schema *schema,

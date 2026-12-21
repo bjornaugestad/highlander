@@ -56,9 +56,33 @@ static void check_env(void)
     puts("ISAM check path validation: OK");
 }
 
+static void check_schema(void)
+{
+    struct isam_schema *p = isam_schema_new();
+    struct isam_schema *other = isam_schema_new();
+    check(p != NULL && other != NULL, "allocate schemas");
+    check(p != other, "independent schemas");
+    check(isam_schema_get_min_len(p) == 0, "initial min length");
+    check(isam_schema_get_max_len(p) == 0, "initial max length");
+    check(isam_schema_set_record_lengths(p, 32, 32) == success,
+        "set fixed lengths");
+    check(isam_schema_get_min_len(p) == 32, "fixed min length");
+    check(isam_schema_get_max_len(p) == 32, "fixed max length");
+    check(isam_schema_set_record_lengths(p, 16, 128) == success,
+        "set variable lengths");
+    check(isam_schema_get_min_len(p) == 16, "variable min length");
+    check(isam_schema_get_max_len(p) == 128, "variable max length");
+    check(isam_schema_get_min_len(other) == 0, "independent min length");
+    check(isam_schema_get_max_len(other) == 0, "independent max length");
+    isam_schema_free(other);
+    isam_schema_free(p);
+    puts("ISAM schema lifecycle and record lengths: OK");
+}
+
 int main(void)
 {
     check_env();
+    check_schema();
     return EXIT_SUCCESS;
 }
 #endif

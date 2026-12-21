@@ -1,35 +1,56 @@
 #include "isam.h"
 #include <assert.h>
 #include <errno.h>
+#include <stdlib.h>
 
-status_t isam_schema_create(struct isam_schema **out_schema)
+struct isam_schema {
+    size_t min_len;
+    size_t max_len;
+};
+
+struct isam_schema *isam_schema_new(void)
 {
-    assert(out_schema != NULL);
+    struct isam_schema *p = malloc(sizeof *p);
+    if (p == NULL)
+        return NULL;
 
-    (void)out_schema;
-    return fail(ENOSYS);
+    p->min_len = 0;
+    p->max_len = 0;
+    return p;
 }
 
-status_t isam_schema_destroy(struct isam_schema *schema)
+void isam_schema_free(struct isam_schema *p)
 {
-    assert(schema != NULL);
+    assert(p != NULL);
 
-    (void)schema;
-    return fail(ENOSYS);
+    free(p);
 }
 
 status_t isam_schema_set_record_lengths(
-    struct isam_schema *schema,
+    struct isam_schema *p,
     size_t min_len,
     size_t max_len)
 {
-    assert(schema != NULL);
+    assert(p != NULL);
     assert(min_len <= max_len);
 
-    (void)schema;
-    (void)min_len;
-    (void)max_len;
-    return fail(ENOSYS);
+    p->min_len = min_len;
+    p->max_len = max_len;
+    return success;
+}
+
+size_t isam_schema_get_min_len(const struct isam_schema *p)
+{
+    assert(p != NULL);
+
+    return p->min_len;
+}
+
+size_t isam_schema_get_max_len(const struct isam_schema *p)
+{
+    assert(p != NULL);
+
+    return p->max_len;
 }
 
 status_t isam_schema_add_index(

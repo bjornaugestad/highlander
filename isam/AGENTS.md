@@ -76,6 +76,8 @@ until integration is addressed explicitly.
 
 ## ADT lifecycle
 
+- Name the primary object argument of ADT functions `p`. Use
+  descriptive names for the remaining arguments.
 - Name allocating constructors `foo_new()`. Return an initialized
   object pointer, or NULL with errno set on failure.
 - Name destructors `foo_free()`. Return void. Assert valid arguments
