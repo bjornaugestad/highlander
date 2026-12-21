@@ -8,14 +8,16 @@ struct isam_schema {
     size_t max_len;
 };
 
-struct isam_schema *isam_schema_new(void)
+struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 {
+    assert(min_len <= max_len);
+
     struct isam_schema *p = malloc(sizeof *p);
     if (p == NULL)
         return NULL;
 
-    p->min_len = 0;
-    p->max_len = 0;
+    p->min_len = min_len;
+    p->max_len = max_len;
     return p;
 }
 
@@ -24,19 +26,6 @@ void isam_schema_free(struct isam_schema *p)
     assert(p != NULL);
 
     free(p);
-}
-
-status_t isam_schema_set_record_lengths(
-    struct isam_schema *p,
-    size_t min_len,
-    size_t max_len)
-{
-    assert(p != NULL);
-    assert(min_len <= max_len);
-
-    p->min_len = min_len;
-    p->max_len = max_len;
-    return success;
 }
 
 size_t isam_schema_get_min_len(const struct isam_schema *p)

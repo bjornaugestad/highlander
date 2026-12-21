@@ -80,6 +80,9 @@ until integration is addressed explicitly.
   descriptive names for the remaining arguments.
 - Name allocating constructors `foo_new()`. Return an initialized
   object pointer, or NULL with errno set on failure.
+- Pass mandatory initialization values as constructor arguments.
+  Avoid introducing incomplete object states that require immediate
+  setter calls after construction.
 - Name destructors `foo_free()`. Return void. Assert valid arguments
   and required object state.
 - Keep object allocation separate from resource acquisition. Use
