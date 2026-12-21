@@ -118,7 +118,11 @@ void isam_env_free(struct isam_env *p);
 status_t isam_env_open(struct isam_env *p, const char *path);
 status_t isam_env_close(struct isam_env *p);
 
-/* File creation borrows the schema description and the open environment. */
+/*
+ * File creation borrows the schema description and the open environment.
+ * File names are appended to the environment path. Subdirectories must
+ * already exist. Path resolution is not a security boundary.
+ */
 status_t isam_file_create(
     struct isam_env *p,
     const char *name,
@@ -128,7 +132,9 @@ status_t isam_file_create(
 struct isam_file *isam_file_new(void);
 void isam_file_free(struct isam_file *p);
 
-/* Open borrows env until close. Failed open leaves p closed. */
+/* Open uses the same path rules as create, and borrows env until close.
+ * Failed open leaves p closed.
+ */
 status_t isam_file_open(
     struct isam_file *p,
     struct isam_env *env,

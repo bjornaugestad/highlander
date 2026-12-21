@@ -1,3 +1,7 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_env_internal.h"
@@ -5,7 +9,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
-#include <string.h>
+#include <stdio.h>
 
 struct isam_file *isam_file_new(void)
 {
@@ -33,30 +37,10 @@ static char *file_path_new(const char *directory, const char *name)
     assert(name != NULL);
     assert(*name != '\0');
 
-    if (strchr(name, '/') != NULL || strcmp(name, ".") == 0 ||
-        strcmp(name, "..") == 0) {
-        errno = EINVAL;
-        return NULL;
-    }
-
-    size_t dirlen = strlen(directory);
-    size_t namelen = strlen(name);
-    size_t len;
-    if (__builtin_add_overflow(dirlen, namelen, &len) ||
-        __builtin_add_overflow(len, 2, &len)) {
-        errno = EOVERFLOW;
-        return NULL;
-    }
-
-    char *p = malloc(len);
-    if (p == NULL)
+    char *p;
+    if (asprintf(&p, "%s/%s", directory, name) < 0)
         return NULL;
 
-    memcpy(p, directory, dirlen);
-    if (p[dirlen - 1] != '/')
-        p[dirlen++] = '/';
-
-    memcpy(p + dirlen, name, namelen + 1);
     return p;
 }
 

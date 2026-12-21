@@ -753,6 +753,62 @@ static status_t fail_file_unlink(void *context, const char *path)
     return fail(EACCES);
 }
 
+static void check_file_paths(void)
+{
+    char directory[] = "./isam-path-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create path test directory");
+
+    char envpath[sizeof directory + sizeof "/"];
+    int len = snprintf(envpath, sizeof envpath, "%s/", directory);
+    check(len > 0 && (size_t)len < sizeof envpath, "environment path");
+
+    char subdir[sizeof directory + sizeof "/sub"];
+    len = snprintf(subdir, sizeof subdir, "%s/sub", directory);
+    check(len > 0 && (size_t)len < sizeof subdir, "subdirectory path");
+    check(mkdir(subdir, 0700) == 0, "create subdirectory");
+
+    char path[sizeof subdir + sizeof "/data.dat"];
+    len = snprintf(path, sizeof path, "%s/data.dat", subdir);
+    check(len > 0 && (size_t)len < sizeof path, "nested file path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env != NULL && p != NULL && schema != NULL, "allocate path objects");
+    check(isam_env_open(env, envpath) == success, "open env with trailing slash");
+
+    check(isam_file_create(env, "sub//data.dat", schema) == success,
+        "create nested data file with repeated separators");
+    struct stat st;
+    check(stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 128,
+        "nested data file exists at expected path");
+    status_t result = isam_file_create(env, "sub/data.dat", schema);
+    check(result == failure && errno == EEXIST, "duplicate nested data file");
+    check(isam_file_open(p, env, "sub/./data.dat") == success,
+        "open nested data file");
+    check(isam_file_close(p) == success, "close nested data file");
+    check(isam_file_open(p, env, "sub/../sub/data.dat") == success,
+        "resolve dot-dot component");
+    check(isam_file_close(p) == success, "close resolved data file");
+    check(isam_file_open(p, env, "/sub/data.dat") == success,
+        "leading slash does not override environment");
+    check(isam_file_close(p) == success, "close prefixed data file");
+
+    result = isam_file_create(env, "missing/data.dat", schema);
+    check(result == failure && errno == ENOENT, "missing parent on create");
+    result = isam_file_open(p, env, "missing/data.dat");
+    check(result == failure && errno == ENOENT, "missing parent on open");
+
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close path env");
+    isam_env_free(env);
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove nested data file");
+    check(rmdir(subdir) == 0, "remove subdirectory");
+    check(rmdir(directory) == 0, "remove path test directory");
+    puts("ISAM nested paths and repeated separators: OK");
+}
+
 static void check_file_lifecycle(void)
 {
     char directory[] = "./isam-dat-XXXXXX";
@@ -853,9 +909,6 @@ static void check_file_lifecycle(void)
     check(isam_file_open(p, env, "data.dat") == success,
         "reopen after failed open");
     check(isam_file_close(p) == success, "close reopened data file");
-
-    result = isam_file_create(env, "../escape.dat", schema);
-    check(result == failure && errno == EINVAL, "reject non-basename");
 
     check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "open data for corruption test");
@@ -1066,6 +1119,7 @@ int main(void)
     check_exact_io();
     check_posix_lifecycle();
     check_dat_header();
+    check_file_paths();
     check_file_lifecycle();
     check_record_insert();
     return EXIT_SUCCESS;

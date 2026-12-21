@@ -111,8 +111,10 @@ rather than silently ignoring them.
 - [x] 0022: Insert fixed-length records.
       Verify exact slot bytes, consecutive IDs, append after reopen,
       short writes, size failure, offset overflow and partial slots.
-- [ ] 0023: Retrieve records by ID.
-- [ ] 0024: Test persistence across independent processes.
+- [x] 0023: Simplify path construction and permit nested paths.
+      Test repeated separators, dot, dot-dot and missing parents.
+- [ ] 0024: Retrieve records by ID.
+- [ ] 0025: Test persistence across independent processes.
 
 B+ trees, update/delete, slot reuse, variable-length records,
 locking and transactions are separate milestones.

@@ -356,10 +356,14 @@ objects and must not be closed or freed while any remains open.
 Close consumes the descriptor even on error and resets the file
 object. Failed open leaves the object closed and reusable.
 
-The name is a single relative basename in the environment directory;
-no suffix is appended. Slash, dot and dot-dot names are rejected.
-The directory is assumed to be controlled by the application; path
-lookup is not a security containment feature. Keep the working
+Originally (0021), only a single relative basename was accepted.
+Since 0023, the file name is appended to the environment path using
+asprintf() with the format "%s/%s". Subdirectories must already
+exist; no suffix is appended. The operating system resolves repeated
+separators, dot, dot-dot and symbolic links. No containment is
+promised, and the caller is responsible for trusted paths. A leading
+slash in name does not override the environment prefix. Both strings
+must be nonempty; use "." for the current directory. Keep the working
 directory stable while using a relative environment path.
 
 Create validates the schema and encodes the header before creating
