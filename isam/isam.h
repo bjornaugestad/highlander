@@ -46,6 +46,7 @@ enum isam_seek {
 
 #define ISAM_INDEX_UNIQUE       UINT32_C(1)
 #define ISAM_INDEX_DUPLICATES   UINT32_C(2)
+#define ISAM_MAX_INDEXES        UINT32_C(64)
 
 /*
  * Functions returning status_t return success or failure.
@@ -53,18 +54,33 @@ enum isam_seek {
  * to clear errno.
  */
 
-/* Schema and index definitions are owned by the schema object. */
+/* Index definitions are owned by the schema object. */
 struct isam_schema *isam_schema_new(size_t min_len, size_t max_len);
 void isam_schema_free(struct isam_schema *p);
 
 size_t isam_schema_get_min_len(const struct isam_schema *p);
 size_t isam_schema_get_max_len(const struct isam_schema *p);
 
+/*
+ * Allocate an index in the first free slot. Its ID is the slot number.
+ * Return ENOSPC when full. On failure, leave both outputs unchanged.
+ * The returned index is borrowed until the schema is freed.
+ */
 status_t isam_schema_add_index(
     struct isam_schema *p,
     uint32_t flags,
     uint32_t *out_index_id,
     struct isam_index_def **out_index);
+
+/*
+ * index_id must be less than ISAM_MAX_INDEXES.
+ * Return the borrowed index, or NULL for an unused slot (not an error).
+ */
+struct isam_index_def *isam_schema_get_index(
+    struct isam_schema *p,
+    uint32_t index_id);
+
+uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
 
 status_t isam_index_def_add_part(
     struct isam_index_def *p,

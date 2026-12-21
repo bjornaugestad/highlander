@@ -3,10 +3,27 @@
 #include <errno.h>
 #include <stdlib.h>
 
+struct isam_index_def {
+    uint32_t flags;
+};
+
 struct isam_schema {
     size_t min_len;
     size_t max_len;
+    struct isam_index_def *indexes[ISAM_MAX_INDEXES];
 };
+
+static struct isam_index_def *isam_index_def_new(uint32_t flags)
+{
+    assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
+
+    struct isam_index_def *p = malloc(sizeof *p);
+    if (p == NULL)
+        return NULL;
+
+    p->flags = flags;
+    return p;
+}
 
 struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 {
@@ -18,12 +35,18 @@ struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 
     p->min_len = min_len;
     p->max_len = max_len;
+    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++)
+        p->indexes[i] = NULL;
+
     return p;
 }
 
 void isam_schema_free(struct isam_schema *p)
 {
     assert(p != NULL);
+
+    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++)
+        free(p->indexes[i]);
 
     free(p);
 }
@@ -53,11 +76,21 @@ status_t isam_schema_add_index(
     assert(out_index_id != NULL);
     assert(out_index != NULL);
 
-    (void)p;
-    (void)flags;
-    (void)out_index_id;
-    (void)out_index;
-    return fail(ENOSYS);
+    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+        if (p->indexes[i] != NULL)
+            continue;
+
+        struct isam_index_def *index = isam_index_def_new(flags);
+        if (index == NULL)
+            return failure;
+
+        p->indexes[i] = index;
+        *out_index_id = i;
+        *out_index = index;
+        return success;
+    }
+
+    return fail(ENOSPC);
 }
 
 status_t isam_index_def_add_part(
@@ -76,4 +109,21 @@ status_t isam_index_def_add_part(
     (void)len;
     (void)type;
     return fail(ENOSYS);
+}
+
+struct isam_index_def *isam_schema_get_index(
+    struct isam_schema *p,
+    uint32_t index_id)
+{
+    assert(p != NULL);
+    assert(index_id < ISAM_MAX_INDEXES);
+
+    return p->indexes[index_id];
+}
+
+uint32_t isam_index_def_get_flags(const struct isam_index_def *p)
+{
+    assert(p != NULL);
+
+    return p->flags;
 }
