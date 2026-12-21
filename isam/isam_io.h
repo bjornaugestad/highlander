@@ -17,7 +17,8 @@ enum isam_io_open_mode {
  * must not create or truncate a file. Close consumes the file ID;
  * callers must not retry close or reuse the ID after close fails.
  *
- * Each callback attempts one transfer of a nonzero length. On success
+ * Each callback attempts one transfer of a nonzero length no greater
+ * than SSIZE_MAX, at a nonnegative offset. On success
  * it reports the actual number of bytes transferred (possibly zero).
  * On failure it sets errno; the callback's count is unspecified.
  * A failed write need not be reversible.
@@ -45,6 +46,8 @@ struct isam_io_ops {
         const void *src,
         size_t srclen,
         size_t *out_nwritten);
+    status_t (*get_size)(void *context, uint64_t file_id, off_t *out_size);
+    status_t (*sync)(void *context, uint64_t file_id);
 };
 
 /* The file ID remains unchanged on open failure. */
@@ -56,7 +59,7 @@ status_t isam_io_open(
 
 status_t isam_io_close(const struct isam_io_ops *p, uint64_t file_id);
 
-/* Borrow the stateless POSIX backend. Byte transfers are added later. */
+/* Borrow the stateless POSIX backend. */
 const struct isam_io_ops *isam_io_posix_ops(void);
 
 /* Transfer counts are left unchanged on failure. */
@@ -75,5 +78,14 @@ status_t isam_io_write_at(
     const void *src,
     size_t srclen,
     size_t *out_nwritten);
+
+/* Report the current file size; leave out_size unchanged on failure. */
+status_t isam_io_get_size(
+    const struct isam_io_ops *p,
+    uint64_t file_id,
+    off_t *out_size);
+
+/* Request synchronization of an open file. */
+status_t isam_io_sync(const struct isam_io_ops *p, uint64_t file_id);
 
 #endif

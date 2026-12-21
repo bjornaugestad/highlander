@@ -93,7 +93,9 @@ rather than silently ignoring them.
       Test full, short, zero and failed transfers.
 - [x] 0016: POSIX backend file lifecycle and off_t offsets.
       Test missing files, exclusive creation, close and reopening.
-- [ ] 0017: POSIX positional transfers, file size and sync.
+- [x] 0017: POSIX positional transfers, file size and sync.
+      Test short reads, EOF, sparse files beyond 4 GiB, reopen,
+      and deterministic size and sync callback failures.
 - [ ] 0018: Exact transfers and deterministic fault injection.
 - [ ] 0019: Approve and document the data file format.
 - [ ] 0020: Encode and validate persistent metadata.

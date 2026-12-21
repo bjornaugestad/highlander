@@ -57,6 +57,9 @@ until integration is addressed explicitly.
   contract violations. Handle operational failures using the error
   propagation rules below.
 - Assert internal invariants and postconditions wherever practical.
+- Use _Static_assert() for compile-time invariants and platform
+  requirements. Reject unsupported builds instead of silently
+  changing the platform ABI to accommodate them.
 - Assertions must have no side effects. Never put required work or
   runtime error handling inside an assertion.
 - Validate external input and persistent data in all builds. Invalid

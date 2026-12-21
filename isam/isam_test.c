@@ -224,6 +224,7 @@ struct io_fixture {
     size_t transfer;
     int error;
     size_t calls;
+    off_t file_size;
 };
 
 static status_t fixture_read_at(
@@ -282,13 +283,46 @@ static status_t fixture_write_at(
     return success;
 }
 
+static status_t fixture_get_size(
+    void *context,
+    uint64_t file_id,
+    off_t *out_size)
+{
+    assert(context != NULL);
+    assert(out_size != NULL);
+
+    struct io_fixture *p = context;
+    check(file_id == UINT64_C(0x100000001), "size file ID");
+    p->calls++;
+    *out_size = p->file_size;
+    if (p->error != 0)
+        return fail(p->error);
+
+    return success;
+}
+
+static status_t fixture_sync(void *context, uint64_t file_id)
+{
+    assert(context != NULL);
+
+    struct io_fixture *p = context;
+    check(file_id == UINT64_C(0x100000001), "sync file ID");
+    p->calls++;
+    if (p->error != 0)
+        return fail(p->error);
+
+    return success;
+}
+
 static void check_io(void)
 {
     struct io_fixture fixture = {0};
     const struct isam_io_ops io = {
         .context = &fixture,
         .read_at = fixture_read_at,
-        .write_at = fixture_write_at
+        .write_at = fixture_write_at,
+        .get_size = fixture_get_size,
+        .sync = fixture_sync
     };
     const uint64_t file_id = UINT64_C(0x100000001);
     const off_t offset = INT64_C(0x200000002);
@@ -339,6 +373,25 @@ static void check_io(void)
         &count);
     check(result == failure && errno == ENOSPC, "write callback error");
     check(count == 123 && fixture.calls == 8, "failed write count");
+
+    fixture.error = 0;
+    fixture.file_size = INT64_C(0x200000004);
+    off_t size = 0;
+    check(isam_io_get_size(&io, file_id, &size) == success,
+        "size callback");
+    check(size == fixture.file_size && fixture.calls == 9,
+        "size callback result");
+    check(isam_io_sync(&io, file_id) == success && fixture.calls == 10,
+        "sync callback");
+    fixture.error = EIO;
+    fixture.file_size = 0;
+    result = isam_io_get_size(&io, file_id, &size);
+    check(result == failure && errno == EIO, "size callback error");
+    check(size == INT64_C(0x200000004) && fixture.calls == 11,
+        "size unchanged on failure");
+    result = isam_io_sync(&io, file_id);
+    check(result == failure && errno == EIO && fixture.calls == 12,
+        "sync callback error");
     puts("ISAM byte I/O callback contracts: OK");
 }
 
@@ -363,8 +416,34 @@ static void check_posix_lifecycle(void)
     int flags = fcntl(fd, F_GETFD);
     check(flags >= 0 && (flags & FD_CLOEXEC) != 0, "close-on-exec");
     const unsigned char data[] = {1, 2, 3, 4};
-    check(write(fd, data, sizeof data) == (ssize_t)sizeof data,
-        "seed file");
+    size_t count = 0;
+    off_t size = -1;
+    check(isam_io_get_size(p, id, &size) == success && size == 0,
+        "empty file size");
+    unsigned char dest[sizeof data] = {0};
+    check(isam_io_read_at(p, id, 0, dest, sizeof dest, &count) == success
+        && count == 0, "read empty file");
+    check(isam_io_write_at(p, id, 0, data, sizeof data, &count) == success
+        && count == sizeof data, "seed file");
+    check(isam_io_get_size(p, id, &size) == success
+        && size == (off_t)sizeof data, "file size after write");
+
+    const off_t offset = INT64_C(0x100000011);
+    const unsigned char tail[] = {5, 6, 7, 8};
+    check(isam_io_write_at(p, id, offset, tail, sizeof tail, &count)
+        == success && count == sizeof tail, "large offset write");
+    const off_t end = offset + (off_t)sizeof tail;
+    check(isam_io_get_size(p, id, &size) == success && size == end,
+        "large file size");
+    memset(dest, 0, sizeof dest);
+    check(isam_io_read_at(p, id, offset + 2, dest, sizeof dest, &count)
+        == success && count == 2, "short read at end of file");
+    check(memcmp(dest, tail + 2, 2) == 0 && dest[2] == 0 && dest[3] == 0,
+        "short read bytes");
+    check(isam_io_read_at(p, id, end, dest, sizeof dest, &count)
+        == success && count == 0, "read at end of file");
+    check(lseek(fd, 0, SEEK_CUR) == 0, "positional I/O changed file offset");
+    check(isam_io_sync(p, id) == success, "sync POSIX file");
 
     uint64_t other = UINT64_MAX;
     result = isam_io_open(p, path, ISAM_IO_CREATE_NEW, &other);
@@ -380,14 +459,18 @@ static void check_posix_lifecycle(void)
     check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &id) == success,
         "reopen POSIX file");
     check(id <= INT_MAX, "reopened descriptor token");
-    unsigned char dest[sizeof data] = {0};
-    check(read((int)id, dest, sizeof dest) == (ssize_t)sizeof dest,
-        "read reopened file");
+    check(isam_io_get_size(p, id, &size) == success && size == end,
+        "reopened file size");
+    check(isam_io_read_at(p, id, 0, dest, sizeof dest, &count) == success
+        && count == sizeof dest, "read reopened file");
     check(memcmp(dest, data, sizeof data) == 0, "reopened bytes");
+    check(isam_io_read_at(p, id, offset, dest, sizeof dest, &count)
+        == success && count == sizeof dest, "read reopened large offset");
+    check(memcmp(dest, tail, sizeof tail) == 0, "reopened tail bytes");
     check(isam_io_close(p, id) == success, "close reopened file");
     check(unlink(path) == 0, "remove io test file");
     check(rmdir(directory) == 0, "remove io test directory");
-    puts("ISAM POSIX file lifecycle: OK");
+    puts("ISAM POSIX file lifecycle and positional transfers: OK");
 }
 
 int main(void)

@@ -90,24 +90,26 @@ implementation. Do not reuse C-ISAM numeric error values as `errno` values.
 **Decision:** Introduce an internal `struct isam_io_ops` interface
 with a borrowed context and read/write callbacks. File IDs are
 uint64_t, runtime offsets are off_t, and buffer lengths and transfer
-counts are size_t. Require 64-bit or larger off_t; build with
-_FILE_OFFSET_BITS=64. Persistent offsets use explicitly encoded
+counts are size_t. Require eight-bit bytes and at least 64-bit off_t
+using compile-time assertions. Do not change the platform ABI with
+_FILE_OFFSET_BITS. Persistent offsets use explicitly encoded
 fixed-width integers, validated before conversion to off_t.
 
 The file ID is an opaque backend-local token valid only while the
 file is open. It is not a persistent WAL identity.
 
-Each callback attempts one nonzero-length positional transfer and
-returns success or failure. Success reports the actual byte count,
+Each transfer callback attempts one nonzero-length positional
+transfer of at most SSIZE_MAX bytes and returns success or failure.
+Success reports the actual byte count,
 including a short transfer or zero. Failure preserves the errno
 supplied by the callback; the dispatch functions leave the caller's
 transfer count unchanged. Failure makes no promise about the state
 of the destination buffer or the file.
 
-The dispatcher does not retry EINTR, loop over short transfers,
-buffer data, synchronize storage or acquire locks. Exact transfers
-and their retry policy will be separate operations above this
-primitive. This keeps the backend replaceable by memory,
+Read/write dispatchers do not retry EINTR, loop over short
+transfers, buffer data, synchronize storage or acquire locks.
+Exact transfers and their retry policy will be separate operations above
+this primitive. This keeps the backend replaceable by memory,
 fault-injection and transaction implementations.
 
 **Decision:** Open and close are also callbacks. Open existing files
@@ -121,8 +123,14 @@ with O_CLOEXEC and creates files with mode 0600 subject to umask.
 Descriptors may be reused after close. Higher layers must not
 interpret the token or serialize it as a persistent identity.
 
-**Still to decide:** File size and synchronization operations,
-the exact-transfer retry policy and durable file identities.
+**Decision:** The POSIX backend maps positional reads and writes to
+pread and pwrite. Get size uses fstat and reports a nonnegative off_t.
+Sync uses fsync. Each operation attempts the system call once and
+propagates errno. Sync covers the open file, not its parent directory
+or a multi-file transaction.
+
+**Still to decide:** The exact-transfer retry policy and durable
+file identities.
 Extend the interface as each operation is implemented and tested.
 
 ## ISAM-03: Text collation

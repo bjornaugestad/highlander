@@ -2,7 +2,6 @@ TOOLCHAIN ?= gcc
 CC = $(TOOLCHAIN)
 AR ?= ar
 BUILD ?= debug
-CPPFLAGS += -D_FILE_OFFSET_BITS=64
 CFLAGS += -std=gnu17 -Wall -Wextra -Wpedantic -Werror \
     -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
     -Wsign-conversion -pthread
