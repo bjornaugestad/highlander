@@ -50,8 +50,8 @@ Work on one task at a time. Keep its ID in the change description.
 - Place argument assertions at the beginning of the function, before
   using the arguments. Assert relationships between arguments too.
 - Do not replace assertions with defensive error returns for caller
-  contract violations. Use `fail(errno)` or `fail(error_code)` for
-  operational failures, not to conceal programming errors.
+  contract violations. Handle operational failures using the error
+  propagation rules below.
 - Assert internal invariants and postconditions wherever practical.
 - Assertions must have no side effects. Never put required work or
   runtime error handling inside an assertion.
@@ -60,6 +60,15 @@ Work on one task at a time. Keep its ID in the change description.
   even when `NDEBUG` is defined.
 - Test debug and release builds. Test checks must remain active with
   `NDEBUG` defined.
+
+## C style and error propagation
+
+- Always leave a blank line after a block of assertions.
+- Always leave a blank line after an if statement, including unbraced
+  statements, before the next statement. Keep else branches attached.
+- Preserve errno when propagating errors from POSIX functions that
+  already set it. Return failure or NULL directly as appropriate.
+  Use fail(error_code) when establishing an error cause ourselves.
 
 ## ADT lifecycle
 

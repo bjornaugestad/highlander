@@ -10,6 +10,7 @@ status_t isam_check(const char *path)
 
     struct stat st;
     if (stat(path, &st) != 0)
-        return fail(errno);
+        return failure;
+
     return fail(ENOSYS);
 }
