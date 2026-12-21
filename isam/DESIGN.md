@@ -158,7 +158,7 @@ Implement and test these when key comparison is introduced.
 
 ## ISAM-03: Fixed-length data file, format version 1 (0019)
 
-**Status:** Proposed byte layout for maintainer review before 0020.
+**Status:** Approved initial byte layout for implementation in 0020.
 The initial implementation supports persistent fixed-length records
 without indexes, deletion, locking or transactions. It uses our own
 format; it does not promise C-ISAM disk compatibility. Variable-length
@@ -274,7 +274,7 @@ space-management metadata or callbacks are added speculatively.
 
 ### Validation and provisional error mapping
 
-These are proposed observable contracts, to be verified in the
+These are observable contracts, to be verified in the
 implementation patches. Validate on-disk input in debug and release
 builds. Never rely on assertions for corrupted persistent data.
 
@@ -342,8 +342,8 @@ at offset 128 are:
 
 ### Review and compatibility boundary
 
-The layout and error mapping are subject to maintainer approval
-before encoding or decoding code is written. During development
-test data may be recreated; no migration support is promised.
+The initial layout and error mapping were approved for immediate
+implementation. During development test data may be recreated;
+no migration support is promised.
 Slot-format changes remain more disruptive than changing the
 allocation algorithm behind its interface.

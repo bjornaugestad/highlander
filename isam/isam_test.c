@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_dat.h"
 #include "isam_io.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -605,6 +606,100 @@ static void check_posix_lifecycle(void)
     puts("ISAM POSIX file lifecycle and positional transfers: OK");
 }
 
+static void check_bad_header(const unsigned char *src, size_t srclen,
+    int expected)
+{
+    assert(src != NULL);
+    assert(expected != 0);
+
+    size_t record_len = 123;
+    status_t result = isam_dat_header_decode(src, srclen, &record_len);
+    check(result == failure && errno == expected, "invalid data header");
+    check(record_len == 123, "decode changed output on failure");
+}
+
+static void check_dat_header(void)
+{
+    const unsigned char expected[128] = {
+        'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
+        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+    };
+    unsigned char header[sizeof expected + 1];
+    memset(header, 0xff, sizeof header);
+    check(ISAM_DAT_HEADER_LEN == sizeof expected, "data header length");
+    check(isam_dat_header_encode(header, sizeof header, 4) == success,
+        "encode data header");
+    check(memcmp(header, expected, sizeof expected) == 0,
+        "data header exact bytes");
+    check(header[sizeof expected] == 0xff, "encode exceeded header");
+
+    size_t record_len = 0;
+    check(isam_dat_header_decode(expected, sizeof expected, &record_len)
+        == success && record_len == 4, "decode data header");
+    check(isam_dat_header_decode(header, sizeof header, &record_len)
+        == success && record_len == 4, "decode header with trailing data");
+
+    const size_t multi = 0x01020304;
+    check(isam_dat_header_encode(header, sizeof header, multi) == success,
+        "encode multibyte length");
+    const unsigned char length_bytes[8] = {4, 3, 2, 1, 0, 0, 0, 0};
+    check(memcmp(header + 24, length_bytes, sizeof length_bytes) == 0
+        && memcmp(header + 32, length_bytes, sizeof length_bytes) == 0,
+        "little-endian lengths");
+    check(isam_dat_header_decode(header, sizeof header, &record_len)
+        == success && record_len == multi, "decode multibyte length");
+
+    /* Decode a 64-bit length with a nonzero upper 32-bit word. */
+    if (SIZE_MAX > UINT32_MAX && SSIZE_MAX > INT32_MAX) {
+        memcpy(header, expected, sizeof expected);
+        header[28] = 1;
+        header[36] = 1;
+        check(isam_dat_header_decode(header, sizeof header, &record_len)
+            == success && record_len == UINT64_C(0x100000004),
+            "decode 64-bit length");
+        check(isam_dat_header_encode(header, sizeof header, record_len)
+            == success && header[28] == 1 && header[36] == 1,
+            "encode 64-bit length");
+    }
+
+    for (size_t i = 0; i < sizeof expected; i++)
+        check_bad_header(expected, i, EIO);
+
+    const struct {
+        size_t offset;
+        unsigned char value;
+        int error;
+    } bad[] = {
+        {0, 'X', EINVAL},
+        {8, 2, ENOTSUP},
+        {12, 127, EIO},
+        {16, 2, ENOTSUP},
+        {20, 1, EIO},
+        {32, 5, EIO},
+        {40, 1, EIO},
+        {127, 1, EIO}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        memcpy(header, expected, sizeof expected);
+        header[bad[i].offset] = bad[i].value;
+        check_bad_header(header, sizeof expected, bad[i].error);
+    }
+
+    memcpy(header, expected, sizeof expected);
+    memset(header + 24, 0, 16);
+    check_bad_header(header, sizeof expected, EIO);
+    memset(header + 24, 0xff, 16);
+    check_bad_header(header, sizeof expected, EOVERFLOW);
+
+    memcpy(header, expected, sizeof expected);
+    status_t result = isam_dat_header_encode(header, sizeof header,
+        (size_t)SSIZE_MAX);
+    check(result == failure && errno == EOVERFLOW, "encode length overflow");
+    check(memcmp(header, expected, sizeof expected) == 0,
+        "encode modified destination on failure");
+    puts("ISAM data header codec and validation: OK");
+}
+
 int main(void)
 {
     check_env();
@@ -614,6 +709,7 @@ int main(void)
     check_io();
     check_exact_io();
     check_posix_lifecycle();
+    check_dat_header();
     return EXIT_SUCCESS;
 }
 #endif

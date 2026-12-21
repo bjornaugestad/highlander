@@ -99,11 +99,12 @@ rather than silently ignoring them.
 - [x] 0018: Exact transfers and deterministic fault injection.
       Test partial progress, repeated EINTR, zero progress,
       terminal errors and offset overflow. Use int fd internally.
-- [ ] 0019: Approve and document the data file format.
-      Proposed byte layout and acceptance cases are in DESIGN.md,
+- [x] 0019: Approve and document the data file format.
+      Byte layout and acceptance cases are in DESIGN.md,
       section "Fixed-length data file, format version 1 (0019)".
-      Review before implementing 0020.
-- [ ] 0020: Encode and validate persistent metadata.
+- [x] 0020: Encode and validate persistent metadata.
+      Test exact header bytes, multibyte lengths, truncated headers,
+      invalid fields, reserved bytes and conversion overflow.
 - [ ] 0021: ISAM file create, open and close.
 - [ ] 0022: Insert fixed-length records.
 - [ ] 0023: Retrieve records by ID.

@@ -1,0 +1,27 @@
+#ifndef ISAM_DAT_H
+#define ISAM_DAT_H
+
+#include "isam.h"
+
+#define ISAM_DAT_HEADER_LEN 128
+
+/*
+ * Encode the version 1 fixed-length header. The record length is
+ * positive and destsize is at least ISAM_DAT_HEADER_LEN.
+ * On failure, dest is unchanged.
+ */
+status_t isam_dat_header_encode(
+    void *dest,
+    size_t destsize,
+    size_t record_len);
+
+/*
+ * Decode and validate a header from untrusted bytes. On failure,
+ * out_record_len is unchanged. Bytes after the header are ignored.
+ */
+status_t isam_dat_header_decode(
+    const void *src,
+    size_t srclen,
+    size_t *out_record_len);
+
+#endif
