@@ -100,6 +100,9 @@ rather than silently ignoring them.
       Test partial progress, repeated EINTR, zero progress,
       terminal errors and offset overflow. Use int fd internally.
 - [ ] 0019: Approve and document the data file format.
+      Proposed byte layout and acceptance cases are in DESIGN.md,
+      section "Fixed-length data file, format version 1 (0019)".
+      Review before implementing 0020.
 - [ ] 0020: Encode and validate persistent metadata.
 - [ ] 0021: ISAM file create, open and close.
 - [ ] 0022: Insert fixed-length records.

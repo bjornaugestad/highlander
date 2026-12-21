@@ -155,3 +155,195 @@ silently use an incompatible comparator on an existing tree.
 **Still to decide:** The callback signature, registration API,
 collation identifiers, versioning and compatibility checks.
 Implement and test these when key comparison is introduced.
+
+## ISAM-03: Fixed-length data file, format version 1 (0019)
+
+**Status:** Proposed byte layout for maintainer review before 0020.
+The initial implementation supports persistent fixed-length records
+without indexes, deletion, locking or transactions. It uses our own
+format; it does not promise C-ISAM disk compatibility. Variable-length
+records remain a requirement for a later milestone.
+
+### File types and byte order
+
+The eight-byte magic identifies the file type. Use HISAMDAT for
+data files. Reserve the names HISAMIDX, HISAMWAL and HISAMVAR for
+possible future index, log and variable-data files; their formats
+are not defined or implemented here.
+
+All multi-byte integers in ISAM-owned metadata are unsigned and
+little-endian. Encode and decode them explicitly without assuming
+native structure layout or alignment. No byte-order marker is needed:
+there is exactly one byte order for our metadata. Application payloads
+are opaque bytes. ISAM does not marshal C structures, strings or
+application integers; their representation is the caller's choice.
+
+### Header layout (DAT-HEADER-1)
+
+Offsets and widths are in bytes. The header is exactly 128 bytes.
+
+| Offset | Width | Encoding | Name | Version 1 value |
+| ------ | ----- | -------- | ---- | --------------- |
+| 0 | 8 | ASCII, no NUL | magic | HISAMDAT |
+| 8 | 4 | uint32 LE | format_version | 1 |
+| 12 | 4 | uint32 LE | header_len | 128 |
+| 16 | 4 | uint32 LE | record_format | 1 (fixed-length) |
+| 20 | 4 | bytes | reserved | all zero |
+| 24 | 8 | uint64 LE | min_record_len | positive |
+| 32 | 8 | uint64 LE | max_record_len | equals min_record_len |
+| 40 | 88 | bytes | reserved | all zero |
+
+The header contains no record count, free-list head, high-water mark,
+persistent file ID, index definition, timestamp, checksum or WAL
+position. Reserved bytes have no meaning in version 1. Creation
+writes them as zero; a version 1 reader rejects nonzero reserved
+bytes rather than interpreting unknown metadata. New semantics
+require an explicit compatibility decision and, where necessary,
+a format version change.
+
+An empty data file consists of exactly this header. Creation
+rejects an existing path and does not silently discard index or
+variable-length schema definitions. A fixed-length schema has
+equal, nonzero min and max lengths.
+
+### Record slots (DAT-SLOT-1)
+
+Each slot contains one status byte followed by the exact record
+payload:
+
+| Slot-relative offset | Width | Meaning |
+| -------------------- | ----- | ------- |
+| 0 | 1 | state; 1 = live |
+| 1 | record_len | opaque application bytes |
+
+In version 1, only state 1 is valid. Reserve state 0 for potential
+future use; it does not yet describe a free slot and must not be
+accepted as a live record. All other state values are invalid.
+The one-byte overhead leaves room to introduce deletion state
+without moving records. Enabling other states requires a reviewed
+format compatibility decision.
+
+No padding, stored record number, or per-slot length is present.
+Slots begin immediately after the header. Alignment of payload
+bytes on disk is not promised; read bytes into caller buffers.
+
+### Record identity and allocation
+
+The record ID is a uint64_t, numbered from 1. Zero is reserved.
+IDs identify slots, not application objects with permanent identity.
+The future reuse policy must account for stale record IDs.
+
+For a file with validated header fields:
+
+    record_len = min_record_len = max_record_len
+    slot_len   = 1 + record_len
+    data_len   = file_size - header_len
+    nslots     = data_len / slot_len
+    offset(id) = header_len + (id - 1) * slot_len
+
+The entire slot lies within the file for IDs from 1 through nslots.
+Validate all lengths, conversions, additions and multiplications
+before use. The file must be at least header_len bytes, and data_len
+must be an exact multiple of slot_len. The record and slot lengths
+must fit size_t and off_t; for the first milestone the slot must
+also fit within SSIZE_MAX, the exact I/O transfer limit. Never
+allocate memory directly from unchecked header fields.
+
+The first allocation strategy is append at EOF:
+
+    new_id     = nslots + 1
+    new_offset = file_size
+
+Check the new ID and end offset for overflow before writing.
+Allocation belongs behind an internal record-slot allocation
+function, independent of key comparison, indexing and byte I/O.
+The allocation function selects an ID and location; it does not
+promise atomic reservation or concurrency in this milestone.
+
+There is no persistent allocation counter in version 1. The file
+size is the source of the append boundary. Do not preallocate by
+extending the logical file size, since that would be mistaken for
+record slots. Later we may cache the size under the appropriate
+locking discipline.
+
+Free lists, bitmaps, high-water marks, preallocation and alternative
+reuse policies are deferred. Compare the algorithms with relevant
+append-heavy and high-churn benchmarks before making them
+configurable. The slot format reserves room for state, but no
+space-management metadata or callbacks are added speculatively.
+
+### Validation and provisional error mapping
+
+These are proposed observable contracts, to be verified in the
+implementation patches. Validate on-disk input in debug and release
+builds. Never rely on assertions for corrupted persistent data.
+
+- A wrong magic is not an ISAM data file (EINVAL).
+- A recognized magic with an unsupported version or record format
+  is rejected (ENOTSUP).
+- A short header, incompatible version 1 header length, nonzero
+  reserved bytes, zero or unequal record lengths, or partial slot
+  is malformed (EIO).
+- A valid encoded length or new offset which cannot be represented
+  by the supported runtime types is rejected (EOVERFLOW).
+- Retrieval of an absent record ID fails with ENOENT; it does not
+  read past EOF. A present slot with invalid state fails with EIO.
+- Underlying I/O errors retain their errno.
+
+Opening validates the header and file geometry, not every payload.
+Retrieval checks the individual slot state. A read-only consistency
+checker scans all slot states and validates the layout; it must not
+repair, truncate, or rewrite the file. Its implementation and fault
+tests are separate work. Arbitrary payload corruption cannot be
+detected by this format.
+
+At this milestone, successful close followed by independent-process
+reopen must preserve the bytes. An unsuccessful append may have
+left a partial slot; detect inconsistent file geometry rather than
+silently treating it as a valid record. No rollback, crash-recovery,
+concurrent-writer or power-loss durability guarantee is made yet.
+Do not acknowledge a failed append as a successful insert.
+
+### Acceptance cases
+
+These cases specify the subsequent implementation, not completed
+tests. Use exact expected bytes independent of the encoder.
+
+| Case | Expected result |
+| ---- | --------------- |
+| Create fixed 4-byte schema | 128-byte header, identical to fixture below |
+| Insert a 4-byte payload | ID 1; file size 133; live byte and payload at offset 128 |
+| Insert two payloads | IDs 1 and 2; offsets 128 and 133; file size 138 |
+| Reopen | Validate header and geometry; retrieve identical payloads |
+| Wrong magic | EINVAL; no writes |
+| Unknown version or record format | ENOTSUP; no writes |
+| Wrong header size or nonzero reserved byte | EIO; no writes |
+| Zero or unequal fixed lengths | EIO; no writes |
+| Truncated header or trailing partial slot | EIO; no writes |
+| Invalid slot state | Retrieval and checker report EIO |
+| Length or offset exceeds runtime range | EOVERFLOW; no storage modification |
+| Missing ID | ENOENT; no read beyond EOF |
+| Index or variable-length schema at create | ENOTSUP; no file created |
+| Existing file at create | EEXIST; original bytes unchanged |
+| Inject metadata read/write failure | Preserve errno |
+| Independent writer and reader processes | Identical record bytes |
+
+Example header fixture (4-byte fixed records), in hexadecimal:
+
+    0000: 48 49 53 41 4d 44 41 54 01 00 00 00 80 00 00 00
+    0010: 01 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00
+    0020: 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    0030-007f: all zero
+
+With the two payloads de ad be ef and 11 22 33 44, bytes starting
+at offset 128 are:
+
+    01 de ad be ef 01 11 22 33 44
+
+### Review and compatibility boundary
+
+The layout and error mapping are subject to maintainer approval
+before encoding or decoding code is written. During development
+test data may be recreated; no migration support is promised.
+Slot-format changes remain more disruptive than changing the
+allocation algorithm behind its interface.
