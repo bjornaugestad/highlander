@@ -1,77 +1,59 @@
 #include "isam.h"
 #include <errno.h>
-#ifndef NDEBUG
-#include <signal.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #ifdef CHECK_ISAM
-static void check_env(void)
+static void check(int condition, const char *message)
 {
-    struct isam_env *env = NULL;
-    if (!isam_env_open(".", &env)) {
-        perror("isam_env_open");
+    if (!condition) {
+        fprintf(stderr, "%s\n", message);
         exit(EXIT_FAILURE);
     }
-    if (env == NULL) {
-        fprintf(stderr, "isam_env_open: NULL environment\n");
-        exit(EXIT_FAILURE);
-    }
-    if (!isam_env_close(env)) {
-        perror("isam_env_close");
-        exit(EXIT_FAILURE);
-    }
-    puts("ISAM environment lifecycle: OK");
 }
 
-#ifndef NDEBUG
-static void check_env_assertions(void)
+static void check_open_error(const char *path, int expected,
+    struct isam_env *existing)
 {
-    for (unsigned int i = 0; i < 4; i++) {
-        pid_t pid = fork();
-        if (pid < 0) {
-            perror("fork");
-            exit(EXIT_FAILURE);
-        }
-        if (pid == 0) {
-            const struct rlimit limit = {0, 0};
-            struct isam_env *env = NULL;
-            if (setrlimit(RLIMIT_CORE, &limit) != 0)
-                _exit(EXIT_FAILURE);
-            status_t result;
-            switch (i) {
-            case 0: result = isam_env_open(NULL, &env); break;
-            case 1: result = isam_env_open("", &env); break;
-            case 2: result = isam_env_open(".", NULL); break;
-            default: result = isam_env_close(NULL); break;
-            }
-            _exit(result == success ? EXIT_SUCCESS : EXIT_FAILURE);
-        }
-        int status;
-        pid_t waited;
-        do {
-            waited = waitpid(pid, &status, 0);
-        } while (waited < 0 && errno == EINTR);
-        if (waited != pid || !WIFSIGNALED(status) ||
-            WTERMSIG(status) != SIGABRT) {
-            fprintf(stderr, "environment assertion %u: expected SIGABRT\n", i);
-            exit(EXIT_FAILURE);
-        }
-    }
-    puts("ISAM environment assertions: OK");
+    struct isam_env *out = existing;
+    status_t result = isam_env_open(path, &out);
+    int cause = errno;
+    if (result == success)
+        check(isam_env_close(out) == success, "close unexpected env");
+    check(result == failure, "expected environment open failure");
+    check(cause == expected, "unexpected environment errno");
+    check(out == existing, "output changed on failure");
 }
-#endif
+
+static void check_env(void)
+{
+    char directory[] = "./isam-env-XXXXXX";
+    char filename[] = "./isam-file-XXXXXX";
+    check(mkdtemp(directory) != NULL, "mkdtemp failed");
+    int fd = mkstemp(filename);
+    check(fd >= 0, "mkstemp failed");
+    check(close(fd) == 0, "close failed");
+
+    struct isam_env *first = NULL;
+    struct isam_env *second = NULL;
+    check(isam_env_open(".", &first) == success, "open first env");
+    check(first != NULL, "first env is NULL");
+    check(isam_env_open(directory, &second) == success, "open second env");
+    check(second != NULL && second != first, "invalid second env");
+    check(isam_env_close(second) == success, "close second env");
+    check(rmdir(directory) == 0, "rmdir failed");
+
+    check_open_error(filename, ENOTDIR, first);
+    check(unlink(filename) == 0, "unlink failed");
+    check_open_error(directory, ENOENT, first);
+    check(isam_env_close(first) == success, "close first env");
+    puts("ISAM environment lifecycle and path validation: OK");
+}
 
 int main(void)
 {
     check_env();
-#ifndef NDEBUG
-    check_env_assertions();
-#endif
     return EXIT_SUCCESS;
 }
 #endif

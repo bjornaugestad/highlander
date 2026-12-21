@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 struct isam_env {
     char *path;
@@ -13,6 +14,11 @@ status_t isam_env_open(const char *path, struct isam_env **out_env)
     assert(path != NULL);
     assert(*path != '\0');
     assert(out_env != NULL);
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return fail(errno);
+    if (!S_ISDIR(st.st_mode))
+        return fail(ENOTDIR);
 
     struct isam_env *env = malloc(sizeof *env);
     if (env == NULL)
