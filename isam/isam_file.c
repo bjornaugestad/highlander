@@ -1,16 +1,11 @@
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_env_internal.h"
+#include "isam_file_internal.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-
-struct isam_file {
-    struct isam_env *env;
-    int fd;
-    size_t record_len;
-};
 
 struct isam_file *isam_file_new(void)
 {
@@ -139,13 +134,9 @@ static status_t read_metadata(
     if (!isam_io_get_size(ops, fd, &size))
         return failure;
 
-    off_t slot_len;
-    if (__builtin_add_overflow(record_len, 1, &slot_len))
-        return fail(EOVERFLOW);
-
-    if (size < ISAM_DAT_HEADER_LEN ||
-        (size - ISAM_DAT_HEADER_LEN) % slot_len != 0)
-        return fail(EIO);
+    uint64_t nslots;
+    if (!isam_dat_slot_count(size, record_len, &nslots))
+        return failure;
 
     *out_record_len = record_len;
     return success;

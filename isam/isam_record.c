@@ -1,6 +1,40 @@
 #include "isam.h"
+#include "isam_dat.h"
+#include "isam_env_internal.h"
+#include "isam_file_internal.h"
 #include <assert.h>
 #include <errno.h>
+
+/* Select the next slot without modifying the file. */
+static status_t allocate_slot(const struct isam_file *p,
+    off_t *out_offset, uint64_t *out_record_id)
+{
+    assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
+    assert(out_offset != NULL);
+    assert(out_record_id != NULL);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    off_t size;
+    if (!isam_io_get_size(ops, p->fd, &size))
+        return failure;
+
+    uint64_t nslots;
+    if (!isam_dat_slot_count(size, p->record_len, &nslots))
+        return failure;
+
+    uint64_t id;
+    off_t end;
+    if (__builtin_add_overflow(nslots, 1, &id) ||
+        __builtin_add_overflow(size, p->record_len + 1, &end))
+        return fail(EOVERFLOW);
+
+    *out_offset = size;
+    *out_record_id = id;
+    return success;
+}
 
 status_t isam_record_insert(
     struct isam_file *p,
@@ -9,14 +43,28 @@ status_t isam_record_insert(
     uint64_t *out_record_id)
 {
     assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
     assert(src != NULL);
+    assert(srclen == p->record_len);
     assert(out_record_id != NULL);
 
-    (void)p;
-    (void)src;
-    (void)srclen;
-    (void)out_record_id;
-    return fail(ENOSYS);
+    off_t offset;
+    uint64_t id;
+    if (!allocate_slot(p, &offset, &id))
+        return failure;
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    const unsigned char state = ISAM_DAT_SLOT_LIVE;
+    if (!isam_io_write_exact(ops, p->fd, offset, &state, sizeof state))
+        return failure;
+
+    if (!isam_io_write_exact(ops, p->fd, offset + 1, src, srclen))
+        return failure;
+
+    *out_record_id = id;
+    return success;
 }
 
 status_t isam_record_get(

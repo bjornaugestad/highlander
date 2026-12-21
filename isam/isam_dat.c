@@ -143,3 +143,29 @@ status_t isam_dat_header_decode(
     *out_record_len = (size_t)min_len;
     return success;
 }
+
+status_t isam_dat_slot_count(
+    off_t size,
+    size_t record_len,
+    uint64_t *out_nslots)
+{
+    assert(size >= 0);
+    assert(record_len > 0);
+    assert(out_nslots != NULL);
+
+    off_t slot_len;
+    if (__builtin_add_overflow(record_len, 1, &slot_len))
+        return fail(EOVERFLOW);
+
+    if (size < ISAM_DAT_HEADER_LEN ||
+        (size - ISAM_DAT_HEADER_LEN) % slot_len != 0)
+        return fail(EIO);
+
+    uint64_t nslots;
+    if (__builtin_add_overflow((size - ISAM_DAT_HEADER_LEN) / slot_len,
+        0, &nslots))
+        return fail(EOVERFLOW);
+
+    *out_nslots = nslots;
+    return success;
+}

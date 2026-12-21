@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifdef CHECK_ISAM
@@ -874,6 +875,187 @@ static void check_file_lifecycle(void)
     puts("ISAM data file lifecycle and metadata I/O: OK");
 }
 
+struct insert_fixture {
+    int size_error;
+    off_t fake_size;
+    size_t budget;
+    size_t max_write;
+    size_t writes;
+};
+
+static status_t insert_fixture_size(void *context, int fd, off_t *out_size)
+{
+    assert(context != NULL);
+    assert(fd >= 0);
+    assert(out_size != NULL);
+
+    struct insert_fixture *p = context;
+    if (p->size_error != 0)
+        return fail(p->size_error);
+
+    if (p->fake_size != 0) {
+        *out_size = p->fake_size;
+        return success;
+    }
+
+    return isam_io_get_size(isam_io_posix_ops(), fd, out_size);
+}
+
+static status_t insert_fixture_write(void *context, int fd, off_t offset,
+    const void *src, size_t srclen, size_t *out_nwritten)
+{
+    assert(context != NULL);
+    assert(fd >= 0 && offset >= 0);
+    assert(src != NULL && srclen > 0 && out_nwritten != NULL);
+
+    struct insert_fixture *p = context;
+    p->writes++;
+    if (p->budget == 0)
+        return fail(ENOSPC);
+
+    if (srclen > p->budget)
+        srclen = p->budget;
+
+    if (srclen > p->max_write)
+        srclen = p->max_write;
+
+    if (!isam_io_write_at(isam_io_posix_ops(), fd, offset, src, srclen,
+        out_nwritten))
+        return failure;
+
+    p->budget -= *out_nwritten;
+    return success;
+}
+
+static void check_slot_bytes(const char *path,
+    const unsigned char *expected, size_t len)
+{
+    assert(path != NULL && expected != NULL);
+    assert(len > 0 && len <= 32);
+
+    int fd = open(path, O_RDONLY);
+    check(fd >= 0, "open raw insert file");
+    struct stat st;
+    check(fstat(fd, &st) == 0 && st.st_size == 128 + (off_t)len,
+        "insert file size");
+    unsigned char bytes[128 + 32];
+    size_t total = 128 + len;
+    check(pread(fd, bytes, total, 0) == (ssize_t)total,
+        "read raw insert bytes");
+    const unsigned char header[128] = {
+        'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
+        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+    };
+    check(memcmp(bytes, header, sizeof header) == 0,
+        "insert preserves header");
+    check(memcmp(bytes + sizeof header, expected, len) == 0,
+        "insert slot bytes");
+    check(close(fd) == 0, "close raw insert file");
+}
+
+static void check_record_insert(void)
+{
+    char directory[] = "./isam-insert-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create insert test directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int len = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(len > 0 && (size_t)len < sizeof path, "insert test path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env != NULL && p != NULL && schema != NULL, "allocate insert objects");
+    struct insert_fixture fixture = {
+        .budget = SIZE_MAX,
+        .max_write = SIZE_MAX
+    };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.get_size = insert_fixture_size;
+    ops.write_at = insert_fixture_write;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, directory) == success, "open insert env");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create insert file");
+    check(isam_file_open(p, env, "data.dat") == success, "open insert file");
+
+    const unsigned char first[] = {0xde, 0xad, 0xbe, 0xef};
+    const unsigned char second[] = {0x11, 0x22, 0x33, 0x44};
+    const unsigned char expected[] = {
+        1, 0xde, 0xad, 0xbe, 0xef,
+        1, 0x11, 0x22, 0x33, 0x44,
+        1, 0xde, 0xad, 0xbe, 0xef,
+        1, 0x11, 0x22
+    };
+    uint64_t id = 99;
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 1, "insert first record");
+    check_slot_bytes(path, expected, 5);
+    check(isam_file_close(p) == success, "close after insert");
+    check(isam_file_open(p, env, "data.dat") == success, "reopen for append");
+
+    fixture.max_write = 1;
+    check(isam_record_insert(p, second, sizeof second, &id) == success
+        && id == 2, "append second record with short writes");
+    check_slot_bytes(path, expected, 10);
+    fixture.max_write = SIZE_MAX;
+
+    size_t writes = fixture.writes;
+    id = 99;
+    fixture.size_error = EACCES;
+    status_t result = isam_record_insert(p, first, sizeof first, &id);
+    check(result == failure && errno == EACCES && id == 99,
+        "insert size failure");
+    fixture.size_error = 0;
+    fixture.fake_size = 137;
+    result = isam_record_insert(p, first, sizeof first, &id);
+    check(result == failure && errno == EIO && id == 99,
+        "insert rejects inconsistent geometry");
+    if (sizeof(off_t) == sizeof(int64_t)) {
+        fixture.fake_size = INT64_MAX - (INT64_MAX - 128) % 5;
+        result = isam_record_insert(p, first, sizeof first, &id);
+        check(result == failure && errno == EOVERFLOW && id == 99,
+            "insert end offset overflow");
+    }
+
+    fixture.fake_size = 0;
+    check(fixture.writes == writes, "invalid allocation performed write");
+    fixture.budget = 0;
+    result = isam_record_insert(p, first, sizeof first, &id);
+    check(result == failure && errno == ENOSPC && id == 99,
+        "insert write failure before progress");
+    check_slot_bytes(path, expected, 10);
+
+    fixture.budget = SIZE_MAX;
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 3, "retry insert after no progress");
+    check_slot_bytes(path, expected, 15);
+
+    fixture.budget = 3;
+    id = 99;
+    result = isam_record_insert(p, second, sizeof second, &id);
+    check(result == failure && errno == ENOSPC && id == 99,
+        "insert partial write failure");
+    check_slot_bytes(path, expected, sizeof expected);
+    writes = fixture.writes;
+    fixture.budget = SIZE_MAX;
+    result = isam_record_insert(p, first, sizeof first, &id);
+    check(result == failure && errno == EIO && id == 99,
+        "insert after partial slot");
+    check(fixture.writes == writes, "append to partial slot dispatched write");
+    check(isam_file_close(p) == success, "close partial insert file");
+    result = isam_file_open(p, env, "data.dat");
+    check(result == failure && errno == EIO, "reopen partial insert file");
+
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close insert env");
+    isam_env_free(env);
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove insert file");
+    check(rmdir(directory) == 0, "remove insert directory");
+    puts("ISAM fixed-length record insert and failure handling: OK");
+}
+
 int main(void)
 {
     check_env();
@@ -885,6 +1067,7 @@ int main(void)
     check_posix_lifecycle();
     check_dat_header();
     check_file_lifecycle();
+    check_record_insert();
     return EXIT_SUCCESS;
 }
 #endif

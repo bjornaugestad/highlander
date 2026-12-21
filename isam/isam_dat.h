@@ -2,8 +2,10 @@
 #define ISAM_DAT_H
 
 #include "isam.h"
+#include <sys/types.h>
 
 #define ISAM_DAT_HEADER_LEN 128
+#define ISAM_DAT_SLOT_LIVE 1
 
 /*
  * Encode the version 1 fixed-length header. The record length is
@@ -23,5 +25,11 @@ status_t isam_dat_header_decode(
     const void *src,
     size_t srclen,
     size_t *out_record_len);
+
+/* Validate geometry and return the number of complete slots. */
+status_t isam_dat_slot_count(
+    off_t size,
+    size_t record_len,
+    uint64_t *out_nslots);
 
 #endif

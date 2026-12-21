@@ -379,3 +379,21 @@ The environment uses the default POSIX I/O table. An internal
 configuration function can replace it while closed, borrowing the
 table and context until replaced or the environment is freed.
 This enables deterministic metadata read/write failure tests.
+
+### Fixed-length record insertion (0022)
+
+Insert requires an open file and a source buffer of exactly the
+configured record length. The internal slot allocator obtains the
+current file size through io_ops, validates its geometry and
+calculates the next ID and offset. Check the end offset and ID
+before any write. Open and allocation share the geometry validator.
+
+Write the live state byte and then the payload using exact I/O.
+This avoids an allocation and a copy of the payload. Short writes
+and EINTR follow the existing exact I/O policy. Return the ID only
+after both transfers succeed; leave the output ID unchanged on
+failure. An unsuccessful append may leave a partial slot. A later
+append or reopen rejects inconsistent geometry with EIO. A failure
+before any progress permits a retry if the file is still valid.
+No automatic truncation, synchronization, locking or rollback is
+performed. File access must be externally serialized for now.

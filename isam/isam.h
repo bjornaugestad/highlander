@@ -146,6 +146,12 @@ status_t isam_tx_commit(struct isam_txn *p);
 status_t isam_tx_rollback(struct isam_txn *p);
 
 /* Record IDs may be reused after deletion. */
+/*
+ * Insert a fixed-length record into an open file. srclen must match
+ * the file record length. On failure, out_record_id is unchanged.
+ * A failed append may leave a partial slot. No concurrent access,
+ * rollback or power-loss durability is supported at this milestone.
+ */
 status_t isam_record_insert(
     struct isam_file *p,
     const void *src,
