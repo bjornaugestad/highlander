@@ -1,5 +1,6 @@
 #include "isam.h"
 #include "isam_dat.h"
+#include "isam_env_internal.h"
 #include "isam_io.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -700,6 +701,179 @@ static void check_dat_header(void)
     puts("ISAM data header codec and validation: OK");
 }
 
+static status_t fail_header_write(void *context, int fd, off_t offset,
+    const void *src, size_t srclen, size_t *out_nwritten)
+{
+    assert(fd >= 0 && offset >= 0);
+    assert(src != NULL && srclen > 0 && out_nwritten != NULL);
+
+    (void)context;
+    (void)fd;
+    (void)offset;
+    (void)src;
+    (void)srclen;
+    (void)out_nwritten;
+    return fail(ENOSPC);
+}
+
+static status_t fail_header_read(void *context, int fd, off_t offset,
+    void *dest, size_t destsize, size_t *out_nread)
+{
+    assert(fd >= 0 && offset >= 0);
+    assert(dest != NULL && destsize > 0 && out_nread != NULL);
+
+    (void)context;
+    (void)fd;
+    (void)offset;
+    (void)dest;
+    (void)destsize;
+    (void)out_nread;
+    return fail(EIO);
+}
+
+static status_t fail_file_close(void *context, int fd)
+{
+    assert(fd >= 0);
+
+    (void)context;
+    if (!isam_io_close(isam_io_posix_ops(), fd))
+        return failure;
+
+    return fail(EIO);
+}
+
+static status_t fail_file_unlink(void *context, const char *path)
+{
+    assert(path != NULL);
+    assert(*path != '\0');
+
+    (void)context;
+    (void)path;
+    return fail(EACCES);
+}
+
+static void check_file_lifecycle(void)
+{
+    char directory[] = "./isam-dat-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create data test directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int len = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(len > 0 && (size_t)len < sizeof path, "data test path");
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    struct isam_schema *varlen = isam_schema_new(4, 8);
+    check(env != NULL && p != NULL && schema != NULL && varlen != NULL,
+        "allocate data file objects");
+    check(isam_env_open(env, directory) == success, "open data env");
+    status_t result = isam_file_open(p, env, "data.dat");
+    check(result == failure && errno == ENOENT, "open missing data file");
+    result = isam_file_create(env, "data.dat", varlen);
+    check(result == failure && errno == ENOTSUP, "reject varlen create");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create ISAM data file");
+
+    const unsigned char expected[128] = {
+        'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
+        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+    };
+    int fd = -1;
+    check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
+        "open raw data file");
+    off_t size;
+    unsigned char header[sizeof expected];
+    check(isam_io_get_size(ops, fd, &size) == success && size == 128,
+        "empty data file size");
+    check(isam_io_read_exact(ops, fd, 0, header, sizeof header) == success,
+        "read persisted metadata");
+    check(memcmp(header, expected, sizeof expected) == 0,
+        "persisted header bytes");
+    check(isam_io_close(ops, fd) == success, "close raw data file");
+    result = isam_file_create(env, "data.dat", schema);
+    check(result == failure && errno == EEXIST, "duplicate data create");
+    check(isam_file_open(p, env, "data.dat") == success, "open data file");
+    check(isam_file_close(p) == success, "close data file");
+    uint32_t id;
+    check(isam_schema_add_index(schema, ISAM_INDEX_UNIQUE, &id) == success,
+        "add unsupported index");
+    result = isam_file_create(env, "indexed.dat", schema);
+    check(result == failure && errno == ENOTSUP, "reject indexed create");
+    result = isam_file_open(p, env, "indexed.dat");
+    check(result == failure && errno == ENOENT, "no indexed file created");
+    isam_schema_free(schema);
+    schema = isam_schema_new(4, 4);
+    check(schema != NULL, "allocate replacement schema");
+    check(isam_env_close(env) == success, "close data env");
+
+    struct isam_io_ops injected = *ops;
+    injected.write_at = fail_header_write;
+    isam_env_set_io_ops(env, &injected);
+    check(isam_env_open(env, directory) == success, "open failing env");
+    result = isam_file_create(env, "failed.dat", schema);
+    check(result == failure && errno == ENOSPC, "header write failure");
+    result = isam_file_open(p, env, "failed.dat");
+    check(result == failure && errno == ENOENT, "failed create cleaned up");
+    check(isam_env_close(env) == success, "close failing env");
+
+    injected.unlink = fail_file_unlink;
+    check(isam_env_open(env, directory) == success, "open cleanup failing env");
+    result = isam_file_create(env, "failed.dat", schema);
+    check(result == failure && errno == ENOSPC, "preserve create error");
+    check(isam_env_close(env) == success, "close cleanup failing env");
+    char failed_path[sizeof directory + sizeof "/failed.dat"];
+    len = snprintf(failed_path, sizeof failed_path, "%s/failed.dat", directory);
+    check(len > 0 && (size_t)len < sizeof failed_path, "failed data path");
+    check(isam_io_unlink(ops, failed_path) == success,
+        "remove file left by failed cleanup");
+
+    injected = *ops;
+    injected.read_at = fail_header_read;
+    isam_env_set_io_ops(env, &injected);
+    check(isam_env_open(env, directory) == success, "open read failing env");
+    result = isam_file_open(p, env, "data.dat");
+    check(result == failure && errno == EIO, "header read failure");
+    check(isam_env_close(env) == success, "close read failing env");
+    injected = *ops;
+    injected.close = fail_file_close;
+    isam_env_set_io_ops(env, &injected);
+    check(isam_env_open(env, directory) == success, "open close failing env");
+    result = isam_file_create(env, "failed.dat", schema);
+    check(result == failure && errno == EIO, "create close failure");
+    result = isam_file_open(p, env, "failed.dat");
+    check(result == failure && errno == ENOENT, "close failure cleaned up");
+    check(isam_file_open(p, env, "data.dat") == success, "open before close failure");
+    result = isam_file_close(p);
+    check(result == failure && errno == EIO, "file close error");
+    check(isam_env_close(env) == success, "close env after failed file close");
+
+    isam_env_set_io_ops(env, ops);
+    check(isam_env_open(env, directory) == success, "reopen data env");
+    check(isam_file_open(p, env, "data.dat") == success,
+        "reopen after failed open");
+    check(isam_file_close(p) == success, "close reopened data file");
+
+    result = isam_file_create(env, "../escape.dat", schema);
+    check(result == failure && errno == EINVAL, "reject non-basename");
+
+    check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
+        "open data for corruption test");
+    unsigned char byte = 1;
+    check(isam_io_write_exact(ops, fd, 128, &byte, 1) == success,
+        "create partial slot");
+    check(isam_io_close(ops, fd) == success, "close damaged file");
+    result = isam_file_open(p, env, "data.dat");
+    check(result == failure && errno == EIO, "reject partial slot");
+    check(isam_env_close(env) == success, "close data env again");
+    isam_file_free(p);
+    isam_env_free(env);
+    isam_schema_free(schema);
+    isam_schema_free(varlen);
+    check(isam_io_unlink(ops, path) == success, "remove damaged data file");
+    check(rmdir(directory) == 0, "remove data directory");
+    puts("ISAM data file lifecycle and metadata I/O: OK");
+}
+
 int main(void)
 {
     check_env();
@@ -710,6 +884,7 @@ int main(void)
     check_exact_io();
     check_posix_lifecycle();
     check_dat_header();
+    check_file_lifecycle();
     return EXIT_SUCCESS;
 }
 #endif

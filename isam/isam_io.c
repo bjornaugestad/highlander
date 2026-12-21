@@ -37,6 +37,16 @@ status_t isam_io_close(const struct isam_io_ops *p, int fd)
     return p->close(p->context, fd);
 }
 
+status_t isam_io_unlink(const struct isam_io_ops *p, const char *path)
+{
+    assert(p != NULL);
+    assert(p->unlink != NULL);
+    assert(path != NULL);
+    assert(*path != '\0');
+
+    return p->unlink(p->context, path);
+}
+
 status_t isam_io_read_at(
     const struct isam_io_ops *p,
     int fd,

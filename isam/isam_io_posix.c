@@ -40,6 +40,18 @@ static status_t posix_close(void *context, int fd)
     return success;
 }
 
+static status_t posix_unlink(void *context, const char *path)
+{
+    assert(path != NULL);
+    assert(*path != '\0');
+
+    (void)context;
+    if (unlink(path) == -1)
+        return failure;
+
+    return success;
+}
+
 static status_t posix_read_at(
     void *context,
     int fd,
@@ -122,6 +134,7 @@ const struct isam_io_ops *isam_io_posix_ops(void)
     static const struct isam_io_ops ops = {
         .open = posix_open,
         .close = posix_close,
+        .unlink = posix_unlink,
         .read_at = posix_read_at,
         .write_at = posix_write_at,
         .get_size = posix_get_size,

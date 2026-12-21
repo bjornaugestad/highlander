@@ -105,7 +105,9 @@ rather than silently ignoring them.
 - [x] 0020: Encode and validate persistent metadata.
       Test exact header bytes, multibyte lengths, truncated headers,
       invalid fields, reserved bytes and conversion overflow.
-- [ ] 0021: ISAM file create, open and close.
+- [x] 0021: ISAM file create, open and close.
+      Verify the 128-byte persisted header, duplicate and unsupported
+      create, partial slots, reopen, and metadata I/O failures.
 - [ ] 0022: Insert fixed-length records.
 - [ ] 0023: Retrieve records by ID.
 - [ ] 0024: Test persistence across independent processes.

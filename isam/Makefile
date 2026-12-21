@@ -30,7 +30,7 @@ $(out)/%.o: %.c isam.h
 $(out)/libisam.a: $(objects)
 	$(AR) rcs $@ $^
 
-$(out)/isam_test: isam_test.c isam_io.h isam_dat.h $(out)/libisam.a
+$(out)/isam_test: isam_test.c isam_io.h isam_dat.h isam_env_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 check: $(out)/isam_test

@@ -33,6 +33,7 @@ struct isam_io_ops {
         enum isam_io_open_mode mode,
         int *out_fd);
     status_t (*close)(void *context, int fd);
+    status_t (*unlink)(void *context, const char *path);
     status_t (*read_at)(
         void *context,
         int fd,
@@ -59,6 +60,7 @@ status_t isam_io_open(
     int *out_fd);
 
 status_t isam_io_close(const struct isam_io_ops *p, int fd);
+status_t isam_io_unlink(const struct isam_io_ops *p, const char *path);
 
 /* Borrow the stateless POSIX backend. */
 const struct isam_io_ops *isam_io_posix_ops(void);

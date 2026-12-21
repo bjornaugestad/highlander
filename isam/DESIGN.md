@@ -347,3 +347,35 @@ implementation. During development test data may be recreated;
 no migration support is promised.
 Slot-format changes remain more disruptive than changing the
 allocation algorithm behind its interface.
+
+### Data file lifecycle (0021)
+
+A file object is allocated closed with fd = -1. Open borrows an
+open environment until close; the environment counts its open file
+objects and must not be closed or freed while any remains open.
+Close consumes the descriptor even on error and resets the file
+object. Failed open leaves the object closed and reusable.
+
+The name is a single relative basename in the environment directory;
+no suffix is appended. Slash, dot and dot-dot names are rejected.
+The directory is assumed to be controlled by the application; path
+lookup is not a security containment feature. Keep the working
+directory stable while using a relative environment path.
+
+Create validates the schema and encodes the header before creating
+the file exclusively. It writes exactly the header and closes the
+descriptor. If writing or closing fails, attempt to unlink only the
+file just created and preserve the original errno. Unlink is a
+backend callback. Cleanup can itself fail and leave a file behind;
+no rollback guarantee is made. Concurrent path changes are outside
+this milestone. Zero-length, variable-length and indexed schemas
+are unsupported (ENOTSUP).
+
+Open reads and decodes the header, then validates file geometry.
+If any step fails after acquiring a descriptor, close it without
+overwriting the original error. No slot contents are scanned yet.
+
+The environment uses the default POSIX I/O table. An internal
+configuration function can replace it while closed, borrowing the
+table and context until replaced or the environment is freed.
+This enables deterministic metadata read/write failure tests.

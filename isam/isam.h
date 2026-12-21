@@ -118,16 +118,22 @@ void isam_env_free(struct isam_env *p);
 status_t isam_env_open(struct isam_env *p, const char *path);
 status_t isam_env_close(struct isam_env *p);
 
-/* File creation borrows the schema description. */
+/* File creation borrows the schema description and the open environment. */
 status_t isam_file_create(
     struct isam_env *p,
     const char *name,
     const struct isam_schema *schema);
 
+/* A new file object is closed. Free requires a closed object. */
+struct isam_file *isam_file_new(void);
+void isam_file_free(struct isam_file *p);
+
+/* Open borrows env until close. Failed open leaves p closed. */
 status_t isam_file_open(
-    struct isam_env *p,
-    const char *name,
-    struct isam_file **out_file);
+    struct isam_file *p,
+    struct isam_env *env,
+    const char *name);
+/* Close leaves p closed even on failure. */
 status_t isam_file_close(struct isam_file *p);
 
 /* Handle ownership after failed commit or rollback is still open. */
