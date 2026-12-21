@@ -12,6 +12,24 @@ static void check_stub(status_t result, const char *name)
     }
 }
 
+static void check_env(void)
+{
+    struct isam_env *env = NULL;
+    if (!isam_env_open(".", &env)) {
+        perror("isam_env_open");
+        exit(EXIT_FAILURE);
+    }
+    if (env == NULL) {
+        fprintf(stderr, "isam_env_open: NULL environment\n");
+        exit(EXIT_FAILURE);
+    }
+    if (!isam_env_close(env)) {
+        perror("isam_env_close");
+        exit(EXIT_FAILURE);
+    }
+    puts("ISAM environment lifecycle: OK");
+}
+
 int main(void)
 {
     errno = 0;
@@ -29,12 +47,7 @@ int main(void)
     errno = 0;
     check_stub(isam_index_def_add_part(NULL, 0, 0, 0),
         "isam_index_def_add_part");
-    errno = 0;
-    check_stub(isam_env_open(NULL, NULL),
-        "isam_env_open");
-    errno = 0;
-    check_stub(isam_env_close(NULL),
-        "isam_env_close");
+    check_env();
     errno = 0;
     check_stub(isam_file_create(NULL, NULL, NULL),
         "isam_file_create");
