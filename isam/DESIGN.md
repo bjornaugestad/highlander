@@ -6,20 +6,19 @@ in `REQUIREMENTS.md`; original C-ISAM disk layouts belong in
 
 ## ISAM-03: Fixed-width integer types
 
-**Decision:** Use fixed-width integer types from `<stdint.h>` instead of
-plain `int` for integer values in the public API and persistent formats.
-Choose the width and signedness for each value according to its range and
-meaning. Do not rely on implementation-defined `int` width, compiler
-padding, or native structure layout for serialized data.
+**Decision:** Use explicit fixed-width integers for persistent metadata
+and identifiers. Use size_t for runtime buffer lengths, sizes, array
+subscripts and counts; off_t for runtime byte offsets; int for file
+descriptors. Require at least 64-bit off_t and eight-bit bytes. Do not
+rely on compiler padding or native structure layout for ISAM metadata.
 
 **Reason:** The modern Highlander version needs explicit, portable integer
 representations. C-ISAM's field widths remain source facts and do not by
 themselves determine Highlander's API or disk format.
 
-**Still to decide:** Widths and signedness for each API and format field;
-byte order and versioning for persistent values; conversion and range
-checks at API and disk boundaries. These choices must be documented with
-the relevant contracts before implementation.
+**Status:** Implemented for the current file format and byte I/O.
+Future persistent structures must have their own explicit layout,
+conversion checks and compatibility decisions.
 
 ## ISAM-03: Abstract data types
 
@@ -31,9 +30,11 @@ their interfaces, and make ownership and lifetime rules explicit.
 be tested through its supported operations. It also keeps callers from
 depending on in-memory representations that may change.
 
-**Still to decide:** The ADT boundaries, operation contracts, error
-behavior, and ownership rules. Define these alongside the requirements and
-test cases before implementation.
+**Status:** Schema, environment and file lifecycle are implemented.
+Use one named struct per type, with opaque public declarations.
+The primary ADT argument is p. Allocating constructors return a
+pointer or NULL; free is void. Open and close manage resources
+independently of allocation. Transactions and cursors are still stubs.
 
 ## ISAM-03: Testing depth
 
@@ -57,8 +58,8 @@ design and implementation work. Establish behavior, invariants, failure
 handling, and recovery correctness before considering optimization.
 
 **Reason:** The first goal is a dependable library with well-defined
-behavior. Performance is not currently a requirement or a reason to add
-complexity.
+behavior. Performance matters in the final library, but is not a
+reason to add complexity prematurely.
 
 **Still to decide:** Revisit performance requirements only when correctness
 is established and concrete workloads or measurements make the tradeoffs
@@ -66,23 +67,28 @@ clear.
 
 ## ISAM-03: Function result and errno contract
 
-**Decision:** Every public function returns `ISAM_SUCCESS` or
-`ISAM_FAILURE`. On failure it sets the C library `errno` to describe the
-failure. Success does not promise to clear `errno`. Return values use a
-fixed-width integer type; they do not encode individual error conditions.
+**Decision:** Status-returning functions use status_t with success and
+failure, matching the Highlander convention. The temporary standalone
+definition in isam.h is an opaque pointer sentinel type, not an integer
+error code. Constructors return a pointer or NULL, destructors return
+void, and some accessors return values directly. On operational failure,
+errno conveys the cause. Return failure or NULL unchanged if a lower
+layer already set errno; use fail(cause) when establishing the error.
+Success need not clear errno. Preconditions are assertions, not runtime
+error handling. Invalid persistent data must be checked in all builds.
 
 **Source and compatibility:** C-ISAM functions return a nonnegative value
 on success and a negative value on failure, with the reason stored in
 `iserrno` (C-ISAM Programmer's Manual 1-19). Appendix C defines C-ISAM
 error names and values, including `EBADARG` 102, `EENDFILE` 110, and
 `ENOREC` 111 (C-5 to C-6). Highlander has no promised C-ISAM API/ABI
-compatibility (MANIFEST.md, “Purpose” and “How to use the reference”), so
+compatibility (MANIFEST.md, “Purpose”), so
 this is an intentional API adaptation. The manual does not require using
 the process C `errno` variable.
 
 **Still to decide:** Map each failure condition to an appropriate
 `errno` value, including corruption, duplicate keys, end-of-range, and
-resource failures. Record those mappings in `REQUIREMENTS.md` before
+resource failures. Record those mappings in DESIGN.md and eventually REQUIREMENTS.md before
 implementation. Do not reuse C-ISAM numeric error values as `errno` values.
 
 ## ISAM-03: Positional byte I/O
@@ -158,8 +164,9 @@ Implement and test these when key comparison is introduced.
 
 ## ISAM-03: Fixed-length data file, format version 1 (0019)
 
-**Status:** Approved initial byte layout for implementation in 0020.
-The initial implementation supports persistent fixed-length records
+**Status:** Approved in 0019; header, file lifecycle and append implemented
+through 0023. Retrieval (0024) and independent-process tests (0025) pending.
+The initial implementation supports appending fixed-length records
 without indexes, deletion, locking or transactions. It uses our own
 format; it does not promise C-ISAM disk compatibility. Variable-length
 records remain a requirement for a later milestone.
@@ -306,8 +313,9 @@ Do not acknowledge a failed append as a successful insert.
 
 ### Acceptance cases
 
-These cases specify the subsequent implementation, not completed
-tests. Use exact expected bytes independent of the encoder.
+These cases specify acceptance criteria, not a blanket claim of completed
+tests. Consult TODO.md and isam_test.c for current test evidence.
+Use exact expected bytes independent of the encoder.
 
 | Case | Expected result |
 | ---- | --------------- |
@@ -401,3 +409,47 @@ append or reopen rejects inconsistent geometry with EIO. A failure
 before any progress permits a retry if the file is still valid.
 No automatic truncation, synchronization, locking or rollback is
 performed. File access must be externally serialized for now.
+
+## ISAM-03: Transaction and concurrency direction
+
+The public API separates ordinary record operations from explicitly
+transactional operations. Ordinary reads must not need a caller
+transaction. An explicit transaction spans multiple files within
+one environment. No such transaction is implemented yet.
+
+Multiple reader and writer callers in beepdbd are required;
+parallel execution of writes is not. Begin with serialized writes
+and simple pthread synchronization where appropriate. Reader
+isolation, lock lifetime, read-to-write upgrade ownership and
+multiprocess recovery must be decided before use. Only the owning
+thread should be eligible to upgrade its read lock; that alone
+does not establish a deadlock-free upgrade algorithm.
+
+Keep file operations independent of WAL or transaction policy.
+io_ops is the boundary for byte-level reads and writes; a future
+transactional backend may use it to stage or log byte modifications.
+No transactional backend, lock or checkpoint thread exists today.
+
+Physical rollback/redo must account for data and index changes,
+including B+ splits and allocation changes. An ordered logical
+change stream can carry complete before/after record images as
+required by undo, forward replay, replication or index rebuilding.
+These purposes need different guarantees. Rebuilding an index
+requires the live record set and key/collation definitions, not
+necessarily replaying a physical log backwards. Per-thread WAL
+sequencing, commit order and durability protocol remain open.
+
+## ISAM-04: Record retrieval (0024, pending)
+
+Implement isam_record_get() only, using the existing version 1 layout.
+Obtain file size via io_ops and validate geometry; validate the ID
+before calculating the slot offset. Read and validate its state byte
+before reading the payload. Reject absent records with ENOENT and
+invalid states or partial slots with EIO. Propagate I/O errors.
+
+Review the exact public contract before coding: reserved ID 0,
+insufficient destination capacity, output length on failure and
+partial destination modification after I/O failure. Do not introduce
+a new persistent format, indexes, locking or a transaction dependency
+for this operation. Use the existing exact transfer helpers and
+test each observable rule in debug and release.

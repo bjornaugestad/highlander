@@ -1,7 +1,9 @@
 # Highlander ISAM TODO
 
-Read [AGENTS.md](../AGENTS.md) and [MANIFEST.md](MANIFEST.md).
-Start at **ISAM-01**. This is a work plan. All tasks are open.
+Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
+Active task: ISAM-04, patch 0024. ISAM-01 and ISAM-02 are open.
+The immediate priority is the independent-process persistence milestone.
+Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
 
@@ -16,7 +18,8 @@ Check column alignment and footnotes against the rendered pages.
       Give each layout a stable ID. For every field capture offset,
       width, encoding, meaning, conditions and source page. Preserve
       symbolic sizes and repeating groups. Flag gaps and conflicts.
-- [x] D-1 to D-4. Map index node types, dictionary, key descriptions,
+- [ ] D-1 to D-4. Verify the earlier extraction and persist it in
+      CISAM-7.2-FORMAT.md. Map node types, dictionary, key descriptions,
       root references, key parts, flags and metadata.
 - [ ] D-5 and D-7. Trace a variable-length record from its data slot
       to the remainder page and slot. Cover fixed records, deletion,
@@ -69,12 +72,13 @@ For adaptations, keep the source rule and link the new contract.
 
 ## ISAM-03  Decide the first Highlander contracts
 
-- [ ] Decide API and file compatibility independently. Define handles,
-      errors, record identity, key comparison and cursor lifetime.
-- [ ] Document format versioning, integer widths, byte order, space
-      reuse and metadata ownership. Evaluate a separate `.var` file.
-- [ ] Define the `io_ops` contract for short I/O, errors and flushing.
-      Specify the visibility and durability of a multi-file commit.
+- [x] Decide API and disk compatibility independently. Define the
+      initial ADT lifecycle, status_t, ids and size/offset types.
+- [x] Document the version 1 data format and byte order.
+- [x] Define current io_ops short I/O, error and sync contracts.
+- [ ] Define remaining handle/error contracts, comparisons and cursor
+      lifetime. Decide persistent file identities and free-space policy.
+      Evaluate a separate .var file. Define multi-file commit durability.
 - [ ] Decide read isolation, writer serialization and multiprocess
       locking. Specify WAL ordering and the recovery boundary. List
       each departure from C-ISAM with its reason in `DESIGN.md`.
@@ -88,6 +92,10 @@ process, then reopen from a separate process and read the exact
 bytes by record ID. This milestone does not promise crash recovery.
 Reject unsupported index definitions and variable-length schemas
 rather than silently ignoring them.
+
+- [x] 0001-0014: Public API scaffold, standalone build/test harness,
+      lifecycle and assertion rules, schema and composite key parts.
+      Evidence: isam.h, isam_env.c, isam_schema.c and their tests.
 
 - [x] 0015: Positional I/O callback contract and dispatch tests.
       Test full, short, zero and failed transfers.
@@ -114,15 +122,32 @@ rather than silently ignoring them.
 - [x] 0023: Simplify path construction and permit nested paths.
       Test repeated separators, dot, dot-dot and missing parents.
 - [ ] 0024: Retrieve records by ID.
+      Test IDs 1 and 2, reopen, absent ID (ENOENT), invalid slot state
+      (EIO), corrupt geometry, short reads, unexpected EOF and injected
+      I/O errors. Establish buffer and output-length contracts first.
+      Read only through io_ops. No explicit transaction is required.
 - [ ] 0025: Test persistence across independent processes.
+      Use a real C struct and separate writer/reader processes, with
+      the writer exiting before the reader opens. Compare the bytes
+      and record IDs. No crash or power-loss guarantee implied.
 
-B+ trees, update/delete, slot reuse, variable-length records,
-locking and transactions are separate milestones.
+### After the first milestone
 
-- [ ] Add embedded tests to the existing build. Start with memory,
-      file and failing I/O. Reopen files and compare exact bytes.
-- [ ] Test fixed records, CRUD and slot reuse. Add variable records
-      and test growth, shrinkage and reuse across reopen.
+Review the next step with the maintainer. The following is an
+ordered proposal, not approved new file formats or patch numbers.
+
+- [ ] Implement read-only data-file checking and corruption tests.
+- [ ] Complete fixed-record update/delete and define slot reuse.
+      Agree on state-byte semantics and format compatibility first.
+- [ ] Design and test persistent B+ nodes, key comparison, collation
+      and temporary/persistent index lifecycle.
+- [ ] Implement variable-length records; settle physical layout and
+      free-space policy before changing the persistent format.
+- [ ] Establish basic reader/writer synchronization and recovery; see
+      ISAM-05. Sequence atomic index maintenance with transactions.
+
+- [ ] Add memory, transactional and other test backends as needed.
+- [ ] Test variable-length growth, shrinkage and reuse across reopen.
 - [ ] Force B+ tree splits, merges and root changes with tiny pages.
       Compare lookups and scans with a sorted reference after each
       change. Test duplicate rejection in a secondary index.
@@ -134,6 +159,14 @@ locking and transactions are separate milestones.
       scans with the original. Include duplicate secondary keys.
 
 ## ISAM-05  Qualify transactions and operations
+
+- [ ] Decide transaction lifecycle, read isolation and lock ownership.
+      Ordinary record operations must not require explicit read
+      transactions. Test concurrent callers with serialized writes.
+- [ ] Define multi-file commit and WAL sequencing (including per-thread
+      logs or buffers), recovery, logical full-record CUD images and
+      replication order. Separate physical tree recovery from index
+      rebuilds. Test these contracts before promising durability.
 
 - [ ] Inject failures at log, sync, publish and checkpoint boundaries.
       Reopen and recover twice. Verify atomicity across files and
@@ -151,7 +184,8 @@ locking and transactions are separate milestones.
       existing service API. Plan migration and rollback separately.
 - [ ] Test `meta_process` startup failure, checkpoint failure and
       SIGTERM. Drain workers before closing the database.
-- [ ] Track full-text indexing and media handling above ISAM.
+- [ ] Track full-text indexing and media handling above ISAM, including
+      content deduplication and perceptual hashes for moderation.
 
 [manual]: https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf
 [formats]: https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf#page=325

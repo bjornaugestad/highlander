@@ -1,105 +1,167 @@
 # Highlander ISAM
 
-Working name `isam`. This module is in the specification phase.
-Read [AGENTS.md](../AGENTS.md) and [TODO.md](TODO.md) before starting.
-The first task is to extract C-ISAM 7.2 behaviour and file formats.
+Working name: isam. Module: highlander/isam.
+Status: standalone prototype, through patch 0023 (2026-12-21).
+Next functional patch: 0024, isam_record_get().
+
+Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
+relevant sections of [DESIGN.md](DESIGN.md) before making changes.
+The committed source and tests are authoritative for what works.
+Do not restart the project or redesign the API on session changes.
 
 ## Purpose
 
 Build a small, linkable GNU C17 library for indexed record access.
-An application supplies bytes, lengths and key definitions. The
-library handles storage, navigation, indexes and transactions. A C
-program should be able to use it without SQL or a database server.
+An application supplies opaque record bytes, lengths and key
+definitions. ISAM handles storage, indexing and transactions.
+No SQL, database daemon or external database dependency is required.
 
-Develop and test the library independently of Beep. The first intended
-consumer is `beepdbd`. Preserve its application contracts and existing
-data while the library is under development.
+Develop and test the library independently of Beep. The first
+intended consumer is beepdbd. Eventually integrate with Meta and
+meta_process, preserving Beep's application contracts and data.
 
-## How to use the reference
+The functional reference is IBM's C-ISAM 7.2 Programmer's Manual.
+We want its simplicity and useful behavior, not a drop-in clone
+or its historical disk format. API, ABI and disk compatibility with
+C-ISAM are not promised.
 
-Use the [C-ISAM Programmer's Manual, version 7.2][manual] as the
-functional reference. Record what it says before choosing what to
-keep, change or omit. C API, ABI and on-disk compatibility are
-separate decisions. None has been promised.
+## Current state
 
-Keep three kinds of information distinct.
+| Component | Implemented and tested through 0023 |
+| --------- | ----------------------------------- |
+| Build | Standalone GNU Make, GCC/Clang debug/release selection |
+| Public API | Opaque ADTs, local status_t, errno and assertions |
+| Environment | Allocate, open directory, close and free |
+| Schema | Length range, 64 index slots, 16 key parts per index |
+| Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
+| Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
+| Data header | 128-byte HISAMDAT version 1, encoded and validated |
+| Data file | Exclusive creation, open/close, geometry validation |
+| Insert | Append fixed-length record, return uint64_t record ID |
+| Paths | Nested names, asprintf(), POSIX path resolution |
 
-- `CISAM-7.2-FORMAT.md` will describe the original bytes on disk.
-  Cite the printed page for each layout. Mark unknowns explicitly.
-- `REQUIREMENTS.md` will pair observable behaviour with acceptance
-  tests. Record the source and our decision for each requirement.
-- `DESIGN.md` will record our choices, alternatives and deviations.
-  Add it as decisions are made. Keep open questions visible.
+Index definitions are in memory only. No comparator or B+ tree is
+implemented. Creation rejects indexed, zero-length and variable-
+length schemas. Record retrieval, update, delete, transaction and
+cursor operations remain ENOSYS stubs. isam_check() only validates
+path existence before returning ENOSYS; it is not yet a checker.
 
-For example, C-ISAM supports variable-length records. Its data file
-stores a fixed part and metadata. The variable bytes reside in the
-index file (1-5 to 1-6, D-5 and D-7). A separate `.var` file would
-change the physical layout while preserving that capability.
+The current format has no persistent allocation counter. A slot is
+one live-state byte followed by the exact payload. IDs start at 1.
+The append boundary is the file size. A failed insert may leave a
+partial slot; later open or append rejects inconsistent geometry.
+No concurrent access, atomic transaction, crash recovery, backup
+or power-loss durability guarantee exists in this prototype.
 
-## Requirements from the discussion
+## Immediate objective
 
-- Support CRUD on fixed- and variable-length records. Maintain every
-  affected index as part of the same atomic change.
-- Use persistent B+ trees with bounded working memory. Support
-  primary and secondary indexes, unique and duplicate keys,
-  composite keys, range searches and navigation in both directions.
-- Reuse freed record slots and index pages safely. Distinguish a
-  reusable storage address from a persistent application identity.
-- Support concurrent callers from multiple reader and writer threads.
-  Several workers may call `user_add()` while others call `user_get()`.
-  Serial execution of write transactions is acceptable.
-- Keep reads consistent from index lookup through record retrieval.
-  A transaction must see its own writes. Other callers must never
-  see a partially published transaction.
-- Support commit, rollback, recovery, checkpoints, backup and restore.
-  Include multiprocess use and replication in the requirements work.
-- Provide a standalone consistency checker in the spirit of `bcheck`.
-  Make checking read-only by default. Treat repair as a separate,
-  explicit operation.
+Store an ordinary C struct, close the file and environment, exit,
+start another process and read the original bytes by record ID.
 
-## Proposed design and open questions
+- 0024: Implement isam_record_get(), with tests.
+- 0025: Verify persistence in independent writer/reader processes.
 
-- Place byte I/O behind `io_ops` with a context, logical file ID,
-  offset, buffer and length. Use the same record and tree code with
-  disk, memory, transactional and fault-injection implementations.
-- Consider `.dat` for fixed data, `.var` for variable data and `.idx`
-  for rebuildable indexes. A complete rebuild also needs the key
-  definitions, ordering rules and live record identities. Decide
-  where these survive loss of the index file.
-- Define field widths, byte order and format version explicitly.
-  Keep compiler padding and native pointer sizes out of the format.
-  The application owns the representation of its payload.
-- Start by evaluating one writer mutex held for the whole write
-  transaction, private staged changes and a short publish phase.
-  Decide how long a cursor sees a stable view, how lock upgrades
-  work and how processes recover after a lock owner dies.
-- Compare per-thread log buffers feeding one ordered redo WAL with
-  separate WAL files. Define commit order, durability, checkpoint
-  and log retention rules before choosing. Account for tree splits,
-  allocation and free lists as well as record bytes.
-- Evaluate a logical change stream for replication and rebuilding.
-  Specify record identity, complete images, deletes and the required
-  history or snapshot. Recovery, undo and rebuilding an index have
-  different input requirements.
+Finish this small vertical slice before implementing indexes or
+transactions. Do not add infrastructure merely for anticipated
+features. After it passes, review the next tasks in TODO.md.
 
-## Boundaries
+The manual extraction work (ISAM-01 and ISAM-02) remains open.
+Continue it alongside subsequent feature design, before settling
+new persistent structures or compatibility-sensitive semantics.
 
-Later, a database service managed by `meta_process` can own startup,
-checkpointing, error handling and orderly shutdown. Connection
-workers call the library directly. Beep keeps its existing RPC layer.
+## Requirements and direction
 
-Full-text search can use an inverted index above ISAM. Media storage,
-content deduplication and perceptual matching belong above the record
-API. Include their consistency needs in transaction and backup tests.
+- Fixed- and variable-length records, CRUD, reusable free space.
+  Distinguish slot identity from permanent application identity.
+- Persistent B+ trees with bounded working memory, multiple
+  primary/secondary indexes, unique and duplicate keys, composite
+  keys, range searches and bidirectional cursors.
+- Text sorting with a configurable comparison callback and a
+  persistent collation identity/version; no persisted addresses.
+- Multiple reader and writer threads in beepdbd. Multiple callers
+  may write concurrently; serial execution of writes is acceptable.
+  Support multiple processes later.
+- Ordinary reads must not require explicit transaction begin/end.
+  Optional explicit read locks or transactions for consistent groups
+  of reads; ownership, visibility and upgrade rules need design.
+- Explicit transactions spanning multiple ISAM files in one
+  environment, atomic index maintenance, commit, rollback, recovery,
+  checkpoints, backup and restore.
+- Replication and ordered logical CUD records with complete record
+  images where needed for undo/replay. Physical B+ tree recovery
+  and logical index rebuilding are separate concerns.
+- Read-only consistency checker in the spirit of bcheck; separate
+  repair, import/export and administration utilities.
+- Full-text search and media deduplication/perceptual matching
+  above the record API. Include their consistency needs in backup
+  and transaction design.
 
-## Development rule
+## Architectural boundaries
 
-**Do not implement anything that cannot be tested.** Write the test
-first. Assert programmer preconditions and internal invariants without
-side effects. Report corrupt input, allocation failures and I/O errors
-through normal error paths, including in release builds.
+- File/record/tree operations use byte I/O callbacks and do not
+  need to know about WAL or transactions. Byte I/O does not decide
+  locking, transaction ordering or retry policy.
+- Backend-local fd is int, offsets off_t, sizes/counts size_t.
+  Persistent identities and metadata use explicit fixed widths.
+  ISAM metadata is little-endian; application bytes are opaque.
+- Evaluate separate .dat, .idx and .var files. Variable-length
+  records are a requirement, not a decision to use .var. File
+  suffixes are not automatically appended today.
+- Keep persistent file identities, free-space policies, lock
+  granularity, reader isolation, WAL ordering, commit and recovery
+  mechanisms open until reviewed. Consider a single serialized
+  writer and pthread mutexes first. Per-thread WAL sequencing
+  and multiprocess locking need particular attention.
+- Later, a dbserver managed by meta_process can handle startup,
+  checkpointing and orderly shutdown. Connection workers use the
+  library directly; Beep keeps its existing RPC layer.
 
-Use Highlander's GNU Make build and embedded `CHECK_*` tests. Measure
-before optimising. Keep the next task and its evidence in TODO.md.
+## Manual and documentation
+
+Keep three types of information distinct:
+
+- CISAM-7.2-FORMAT.md: original layouts, printed page citations,
+  byte widths, offsets, constraints and unknowns.
+- REQUIREMENTS.md: observable rules, source, adoption decision and
+  acceptance tests. Keep Highlander-specific requirements distinct.
+- DESIGN.md: Highlander's chosen contracts, formats and deviations.
+
+The first two extraction deliverables were not present in the reviewed
+0023 baseline; the extraction work remains incomplete. Do not
+claim a C-ISAM rule has been verified merely because it appears in
+a TODO item. Obtain the 7.2 edition before extracting additional
+facts. Appendix D is the priority for disk structures.
+
+## Development and handoff
+
+Do not implement anything that cannot be tested. Test first,
+implement the smallest change, run and inspect the tests. Use
+assertions for caller bugs, normal failures for external input
+and I/O, and release-active test checks.
+
+From isam/, the normal test matrix is:
+
+    make check
+    make check BUILD=release
+    make check TOOLCHAIN=clang
+    make check TOOLCHAIN=clang BUILD=release
+
+The tests are in isam_test.c under CHECK_ISAM. The current baseline
+has twelve reported test groups. GCC debug/release passed on 0023.
+The maintainer reported Clang release passing on 0021. GCC
+ASan/UBSan passed on 0022 with leak detection disabled; Clang and
+sanitizers were not rerun by the assistant on 0023. Do not treat
+these historical results as tests of a later checkout.
+
+Use small numbered git-apply patches, not autonomous commits.
+Assume the caller is in isam/. Give the test command in a shell
+group piped through "|& tee x", followed by "; xclip", and a
+separate commit command with the patch number. The maintainer
+reviews, applies, tests, commits and pushes.
+
+At a session change, read the latest repository files and verify
+the baseline before preparing the next patch. Use TODO.md to
+select a single task; update its evidence and these documents
+only when decisions or actual progress change.
 
 [manual]: https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf

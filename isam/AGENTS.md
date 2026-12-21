@@ -1,7 +1,9 @@
 # Highlander ISAM
 
 These rules supplement [Highlander's rules](../AGENTS.md) for `isam/`.
-Read [MANIFEST.md](MANIFEST.md) and [TODO.md](TODO.md) first.
+Read [MANIFEST.md](MANIFEST.md), [TODO.md](TODO.md) and the relevant
+sections of [DESIGN.md](DESIGN.md) first. Verify the checkout and read
+the actual code and tests before assuming prior work is present.
 Work on one task at a time. Keep its ID in the change description.
 
 ISAM is temporarily a standalone C/POSIX library. Do not introduce
@@ -81,6 +83,10 @@ until integration is addressed explicitly.
 - Use memset() rather than hand-written loops for bytewise filling
   or clearing. Do not clear memory already initialized by calloc().
   On supported targets, an all-zero pointer representation is NULL.
+- Prefer standard library functions to hand-written string or buffer
+  manipulation. On our GNU/Linux target, asprintf() is acceptable.
+- Use one named struct per type; do not add typedef aliases for ADTs.
+  The existing status_t is a Highlander compatibility exception.
 - Use size_t for array subscripts, loop counters over arrays, sizes
   and element counts. Use fixed-width integers for identifiers and
   fields requiring an explicit width. Narrow only when the value
@@ -121,3 +127,23 @@ until integration is addressed explicitly.
 - Stay within the agreed scope. Justify added complexity. Support
   performance claims with reproducible measurements under equivalent
   durability settings.
+
+## Patch workflow and session handoff
+
+- Work on one numbered patch at a time. The user applies, reviews,
+  tests, commits and pushes. Never commit or push to the user's
+  repository on your own. Use a scratch baseline to produce and
+  validate a git-apply patch against the agreed checkout.
+- Assume the user's current directory is isam/. Supply an apply
+  check, apply, diff check and test commands grouped in parentheses
+  with "|& tee x; xclip" (the user's clipboard alias). Supply a
+  separate git add/commit/push command with the patch number.
+- Use make check for debug and make check BUILD=release for release;
+  use TOOLCHAIN=clang for Clang. Report unavailable compilers and
+  sanitizers rather than claiming they were run. Check the actual
+  Makefile for supported targets.
+- Keep MANIFEST.md as the entry point, TODO.md as the work plan, and
+  DESIGN.md as the decision record. Distinguish pending design,
+  accepted contracts, working code and actually executed tests.
+  Do not reimplement completed patches on a new chat or infer
+  requirements from the presence of a public API stub.
