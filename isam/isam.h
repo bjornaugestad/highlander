@@ -47,6 +47,13 @@ enum isam_seek {
 #define ISAM_INDEX_UNIQUE       UINT32_C(1)
 #define ISAM_INDEX_DUPLICATES   UINT32_C(2)
 #define ISAM_MAX_INDEXES        UINT32_C(64)
+#define ISAM_MAX_KEY_PARTS      UINT32_C(16)
+
+struct isam_key_part {
+    uint64_t record_offset;
+    size_t part_len;
+    uint32_t key_type;
+};
 
 /*
  * Functions returning status_t return success or failure.
@@ -63,30 +70,44 @@ size_t isam_schema_get_max_len(const struct isam_schema *p);
 
 /*
  * Allocate an index in the first free slot. Its ID is the slot number.
- * Return ENOSPC when full. On failure, leave both outputs unchanged.
- * The returned index is borrowed until the schema is freed.
+ * Return ENOSPC when full. On failure, leave out_index_id unchanged.
  */
 status_t isam_schema_add_index(
     struct isam_schema *p,
     uint32_t flags,
-    uint32_t *out_index_id,
-    struct isam_index_def **out_index);
+    uint32_t *out_index_id);
 
 /*
  * index_id must be less than ISAM_MAX_INDEXES.
  * Return the borrowed index, or NULL for an unused slot (not an error).
+ * Index definitions remain valid until the schema is freed.
  */
-struct isam_index_def *isam_schema_get_index(
-    struct isam_schema *p,
+const struct isam_index_def *isam_schema_get_index(
+    const struct isam_schema *p,
     uint32_t index_id);
 
 uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
 
-status_t isam_index_def_add_part(
-    struct isam_index_def *p,
+/*
+ * Append a key part to an existing index in comparison order.
+ * part_len must be nonzero and the entire part must fit in the
+ * shortest permitted record. Integer parts must be 1, 2, 4 or 8
+ * bytes long.
+ * Return ENOSPC when full, leaving the index unchanged.
+ */
+status_t isam_schema_add_index_part(
+    struct isam_schema *p,
+    uint32_t index_id,
     uint64_t record_offset,
-    size_t len,
-    uint32_t type);
+    size_t part_len,
+    uint32_t key_type);
+
+size_t isam_index_def_get_nparts(const struct isam_index_def *p);
+
+/* part_id must be less than nparts. The returned part is borrowed. */
+const struct isam_key_part *isam_index_def_get_part(
+    const struct isam_index_def *p,
+    size_t part_id);
 
 /* An environment is the transaction domain for multiple files. */
 /* new returns a closed object or NULL with errno set. */

@@ -76,7 +76,7 @@ static void check_schema_indexes(void)
     struct isam_schema *p = isam_schema_new(32, 32);
     struct isam_schema *other = isam_schema_new(32, 32);
     check(p != NULL && other != NULL, "allocate index schemas");
-    struct isam_index_def *indexes[ISAM_MAX_INDEXES];
+    const struct isam_index_def *indexes[ISAM_MAX_INDEXES];
 
     for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         check(isam_schema_get_index(p, i) == NULL, "empty index slot");
@@ -88,10 +88,10 @@ static void check_schema_indexes(void)
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
             ISAM_INDEX_DUPLICATES;
         uint32_t id = ISAM_MAX_INDEXES;
-        indexes[i] = NULL;
-        check(isam_schema_add_index(p, flags, &id, &indexes[i]) == success,
+        check(isam_schema_add_index(p, flags, &id) == success,
             "add index");
         check(id == i, "index ID");
+        indexes[i] = isam_schema_get_index(p, id);
         check(indexes[i] != NULL, "index pointer");
         for (uint32_t j = 0; j < i; j++)
             check(indexes[i] != indexes[j], "distinct index pointers");
@@ -101,12 +101,9 @@ static void check_schema_indexes(void)
     }
 
     uint32_t id = ISAM_MAX_INDEXES;
-    struct isam_index_def *index = indexes[0];
-    status_t result = isam_schema_add_index(p, ISAM_INDEX_UNIQUE,
-        &id, &index);
+    status_t result = isam_schema_add_index(p, ISAM_INDEX_UNIQUE, &id);
     check(result == failure && errno == ENOSPC, "index capacity");
-    check(id == ISAM_MAX_INDEXES && index == indexes[0],
-        "index outputs changed on failure");
+    check(id == ISAM_MAX_INDEXES, "index ID changed on failure");
 
     for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
@@ -119,7 +116,8 @@ static void check_schema_indexes(void)
     }
 
     check(isam_schema_add_index(other, ISAM_INDEX_DUPLICATES,
-        &id, &index) == success, "add independent index");
+        &id) == success, "add independent index");
+    const struct isam_index_def *index = isam_schema_get_index(other, id);
     check(id == 0 && index != NULL && index != indexes[0],
         "independent index ID and pointer");
     check(isam_schema_get_index(other, 0) == index,
@@ -131,11 +129,95 @@ static void check_schema_indexes(void)
     puts("ISAM schema indexes and capacity: OK");
 }
 
+static void check_schema_index_parts(void)
+{
+    struct isam_schema *p = isam_schema_new(64, 128);
+    check(p != NULL, "allocate key part schema");
+
+    uint32_t id;
+    uint32_t other_id;
+    check(isam_schema_add_index(p, ISAM_INDEX_UNIQUE, &id) == success,
+        "add composite index");
+    check(isam_schema_add_index(p, ISAM_INDEX_DUPLICATES, &other_id)
+        == success, "add second composite index");
+    const struct isam_schema *schema = p;
+    const struct isam_index_def *index = isam_schema_get_index(schema, id);
+    const struct isam_index_def *other =
+        isam_schema_get_index(schema, other_id);
+    check(index != NULL && other != NULL, "get composite indexes");
+    check(isam_index_def_get_nparts(index) == 0, "empty composite index");
+    check(isam_index_def_get_nparts(other) == 0, "empty second index");
+
+    const struct isam_key_part parts[] = {
+        {0, 4, ISAM_KEY_UINT},
+        {4, 5, ISAM_KEY_BYTES},
+        {9, 8, ISAM_KEY_SINT},
+        {17, 2, ISAM_KEY_UINT},
+        {19, 1, ISAM_KEY_SINT},
+        {20, 1, ISAM_KEY_BYTES},
+        {21, 1, ISAM_KEY_BYTES},
+        {22, 1, ISAM_KEY_BYTES},
+        {23, 1, ISAM_KEY_BYTES},
+        {24, 1, ISAM_KEY_BYTES},
+        {25, 1, ISAM_KEY_BYTES},
+        {26, 1, ISAM_KEY_BYTES},
+        {27, 1, ISAM_KEY_BYTES},
+        {28, 1, ISAM_KEY_BYTES},
+        {29, 1, ISAM_KEY_BYTES},
+        {63, 1, ISAM_KEY_BYTES}
+    };
+    check(sizeof parts / sizeof parts[0] == ISAM_MAX_KEY_PARTS,
+        "key part fixture size");
+    const struct isam_key_part *first = NULL;
+    for (size_t i = 0; i < ISAM_MAX_KEY_PARTS; i++) {
+        check(isam_schema_add_index_part(p, id, parts[i].record_offset,
+            parts[i].part_len, parts[i].key_type) == success,
+            "append key part");
+        check(isam_index_def_get_nparts(index) == i + 1, "key part count");
+        const struct isam_key_part *part =
+            isam_index_def_get_part(index, i);
+        check(part != NULL, "get appended key part");
+        if (i == 0)
+            first = part;
+
+        check(isam_index_def_get_part(index, 0) == first,
+            "stable key part pointer");
+    }
+
+    status_t result = isam_schema_add_index_part(p, id, 0, 4,
+        ISAM_KEY_UINT);
+    check(result == failure && errno == ENOSPC, "key part capacity");
+    check(isam_index_def_get_nparts(index) == ISAM_MAX_KEY_PARTS,
+        "key part count unchanged on failure");
+    for (size_t i = 0; i < ISAM_MAX_KEY_PARTS; i++) {
+        const struct isam_key_part *part =
+            isam_index_def_get_part(index, i);
+        check(part != NULL, "get key part");
+        check(part->record_offset == parts[i].record_offset,
+            "key part offset");
+        check(part->part_len == parts[i].part_len, "key part length");
+        check(part->key_type == parts[i].key_type, "key part type");
+    }
+
+    check(isam_index_def_get_nparts(other) == 0, "independent key parts");
+    check(isam_schema_add_index_part(p, other_id, 0, 64, ISAM_KEY_BYTES)
+        == success, "key part spans minimum record");
+    check(isam_index_def_get_nparts(other) == 1, "second key part count");
+    const struct isam_key_part *part = isam_index_def_get_part(other, 0);
+    check(part != NULL && part->record_offset == 0 && part->part_len == 64
+        && part->key_type == ISAM_KEY_BYTES, "second key part");
+    check(isam_index_def_get_nparts(index) == ISAM_MAX_KEY_PARTS,
+        "first index unchanged");
+    isam_schema_free(p);
+    puts("ISAM composite key parts and capacity: OK");
+}
+
 int main(void)
 {
     check_env();
     check_schema();
     check_schema_indexes();
+    check_schema_index_parts();
     return EXIT_SUCCESS;
 }
 #endif

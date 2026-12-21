@@ -5,6 +5,8 @@
 
 struct isam_index_def {
     uint32_t flags;
+    size_t nparts;
+    struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
 };
 
 struct isam_schema {
@@ -22,6 +24,7 @@ static struct isam_index_def *isam_index_def_new(uint32_t flags)
         return NULL;
 
     p->flags = flags;
+    p->nparts = 0;
     return p;
 }
 
@@ -68,13 +71,11 @@ size_t isam_schema_get_max_len(const struct isam_schema *p)
 status_t isam_schema_add_index(
     struct isam_schema *p,
     uint32_t flags,
-    uint32_t *out_index_id,
-    struct isam_index_def **out_index)
+    uint32_t *out_index_id)
 {
     assert(p != NULL);
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
     assert(out_index_id != NULL);
-    assert(out_index != NULL);
 
     for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         if (p->indexes[i] != NULL)
@@ -86,39 +87,72 @@ status_t isam_schema_add_index(
 
         p->indexes[i] = index;
         *out_index_id = i;
-        *out_index = index;
         return success;
     }
 
     return fail(ENOSPC);
 }
 
-status_t isam_index_def_add_part(
-    struct isam_index_def *p,
+status_t isam_schema_add_index_part(
+    struct isam_schema *p,
+    uint32_t index_id,
     uint64_t record_offset,
-    size_t len,
-    uint32_t type)
+    size_t part_len,
+    uint32_t key_type)
 {
     assert(p != NULL);
-    assert(len > 0);
-    assert(type == ISAM_KEY_BYTES || type == ISAM_KEY_UINT ||
-        type == ISAM_KEY_SINT);
+    assert(index_id < ISAM_MAX_INDEXES);
+    assert(p->indexes[index_id] != NULL);
+    assert(part_len > 0);
+    assert(key_type == ISAM_KEY_BYTES || key_type == ISAM_KEY_UINT ||
+        key_type == ISAM_KEY_SINT);
+    assert(key_type == ISAM_KEY_BYTES || part_len == 1 || part_len == 2 ||
+        part_len == 4 || part_len == 8);
+    assert(record_offset <= p->min_len);
+    assert(part_len <= p->min_len - record_offset);
 
-    (void)p;
-    (void)record_offset;
-    (void)len;
-    (void)type;
-    return fail(ENOSYS);
+    struct isam_index_def *index = p->indexes[index_id];
+    assert(index->nparts <= ISAM_MAX_KEY_PARTS);
+
+    if (index->nparts == ISAM_MAX_KEY_PARTS)
+        return fail(ENOSPC);
+
+    index->parts[index->nparts] = (struct isam_key_part){
+        .record_offset = record_offset,
+        .part_len = part_len,
+        .key_type = key_type
+    };
+    index->nparts++;
+    return success;
 }
 
-struct isam_index_def *isam_schema_get_index(
-    struct isam_schema *p,
+const struct isam_index_def *isam_schema_get_index(
+    const struct isam_schema *p,
     uint32_t index_id)
 {
     assert(p != NULL);
     assert(index_id < ISAM_MAX_INDEXES);
 
     return p->indexes[index_id];
+}
+
+size_t isam_index_def_get_nparts(const struct isam_index_def *p)
+{
+    assert(p != NULL);
+    assert(p->nparts <= ISAM_MAX_KEY_PARTS);
+
+    return p->nparts;
+}
+
+const struct isam_key_part *isam_index_def_get_part(
+    const struct isam_index_def *p,
+    size_t part_id)
+{
+    assert(p != NULL);
+    assert(p->nparts <= ISAM_MAX_KEY_PARTS);
+    assert(part_id < p->nparts);
+
+    return &p->parts[part_id];
 }
 
 uint32_t isam_index_def_get_flags(const struct isam_index_def *p)
