@@ -1,0 +1,42 @@
+TOOLCHAIN ?= gcc
+CC = $(TOOLCHAIN)
+AR ?= ar
+BUILD ?= debug
+CPPFLAGS += -I../meta/src
+CFLAGS += -std=gnu17 -Wall -Wextra -Wpedantic -Werror \
+    -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
+    -Wsign-conversion -pthread
+ifeq ($(BUILD),release)
+CPPFLAGS += -DNDEBUG
+CFLAGS += -O2
+else ifeq ($(BUILD),debug)
+CFLAGS += -Og -g
+else
+$(error Unsupported BUILD: $(BUILD))
+endif
+
+out = .build/$(TOOLCHAIN)/$(BUILD)
+sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
+    isam_record.c isam_cursor.c isam_check.c
+objects = $(sources:%.c=$(out)/%.o)
+
+.PHONY: all check clean
+all: $(out)/libisam.a
+
+$(out)/%.o: %.c isam.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+$(out)/libisam.a: $(objects)
+	$(AR) rcs $@ $^
+
+$(out)/isam_test: isam_test.c $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
+check: $(out)/isam_test
+	$<
+
+clean:
+	rm -rf .build
+
+-include $(objects:.o=.d)

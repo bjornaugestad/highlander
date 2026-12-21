@@ -8,7 +8,8 @@
 #include <meta_common.h>
 
 /* Opaque abstract data types. Their representations are private. */
-struct isam_db;
+struct isam_env;
+struct isam_file;
 struct isam_txn;
 struct isam_cursor;
 struct isam_schema;
@@ -19,6 +20,10 @@ struct isam_index_def;
 
 #define ISAM_CURSOR_ASCENDING   UINT32_C(1)
 #define ISAM_CURSOR_DESCENDING  UINT32_C(2)
+
+enum isam_seek {
+    ISAM_EQ, ISAM_GT, ISAM_GE, ISAM_LT, ISAM_LE
+};
 
 #define ISAM_KEY_BYTES          UINT32_C(1)
 #define ISAM_KEY_UINT           UINT32_C(2)
@@ -54,59 +59,95 @@ status_t isam_index_def_add_part(
     size_t len,
     uint32_t type);
 
-/* Database creation consumes the schema description but does not own it. */
-status_t isam_create(
-    const char *path,
+/* An environment is the transaction domain for multiple files. */
+status_t isam_env_open(const char *path, struct isam_env **out_env);
+status_t isam_env_close(struct isam_env *env);
+
+/* File creation borrows the schema description. */
+status_t isam_file_create(
+    struct isam_env *env,
+    const char *name,
     const struct isam_schema *schema);
 
-status_t isam_open(
-    const char *path,
-    struct isam_db **out_db);
-status_t isam_close(struct isam_db *db);
+status_t isam_file_open(
+    struct isam_env *env,
+    const char *name,
+    struct isam_file **out_file);
+status_t isam_file_close(struct isam_file *file);
 
-/* Commit and rollback finish the transaction and release its handle. */
+/* Handle ownership after failed commit or rollback is still open. */
 status_t isam_tx_begin(
-    struct isam_db *db,
+    struct isam_env *env,
     uint32_t mode,
     struct isam_txn **out_txn);
 
 status_t isam_tx_commit(struct isam_txn *txn);
 status_t isam_tx_rollback(struct isam_txn *txn);
 
+/* Record IDs may be reused after deletion. */
 status_t isam_record_insert(
+    struct isam_file *file,
+    const void *src,
+    size_t srclen,
+    uint64_t *out_record_id);
+
+status_t isam_tx_record_insert(
     struct isam_txn *txn,
+    struct isam_file *file,
     const void *src,
     size_t srclen,
     uint64_t *out_record_id);
 
 status_t isam_record_get(
+    struct isam_file *file,
+    uint64_t record_id,
+    void *dest,
+    size_t destsize,
+    size_t *out_record_len);
+
+status_t isam_tx_record_get(
     struct isam_txn *txn,
+    struct isam_file *file,
     uint64_t record_id,
     void *dest,
     size_t destsize,
     size_t *out_record_len);
 
 status_t isam_record_update(
+    struct isam_file *file,
+    uint64_t record_id,
+    const void *src,
+    size_t srclen);
+
+status_t isam_tx_record_update(
     struct isam_txn *txn,
+    struct isam_file *file,
     uint64_t record_id,
     const void *src,
     size_t srclen);
 
 status_t isam_record_delete(
-    struct isam_txn *txn,
+    struct isam_file *file,
     uint64_t record_id);
 
-/* A cursor is tied to the transaction supplied when it is opened. */
-status_t isam_cursor_open(
+status_t isam_tx_record_delete(
     struct isam_txn *txn,
+    struct isam_file *file,
+    uint64_t record_id);
+
+/* Ordinary cursors do not require an explicit transaction. */
+status_t isam_cursor_open(
+    struct isam_file *file,
     uint32_t index_id,
     uint32_t order,
     struct isam_cursor **out_cursor);
 
+/* Seek positions only; next/prev do not retain a search filter. */
 status_t isam_cursor_find(
     struct isam_cursor *cursor,
     const void *key,
-    size_t keylen);
+    size_t keylen,
+    enum isam_seek seek);
 
 status_t isam_cursor_first(struct isam_cursor *cursor);
 status_t isam_cursor_next(struct isam_cursor *cursor);
