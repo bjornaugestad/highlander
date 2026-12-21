@@ -96,7 +96,9 @@ rather than silently ignoring them.
 - [x] 0017: POSIX positional transfers, file size and sync.
       Test short reads, EOF, sparse files beyond 4 GiB, reopen,
       and deterministic size and sync callback failures.
-- [ ] 0018: Exact transfers and deterministic fault injection.
+- [x] 0018: Exact transfers and deterministic fault injection.
+      Test partial progress, repeated EINTR, zero progress,
+      terminal errors and offset overflow. Use int fd internally.
 - [ ] 0019: Approve and document the data file format.
 - [ ] 0020: Encode and validate persistent metadata.
 - [ ] 0021: ISAM file create, open and close.

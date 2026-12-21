@@ -229,7 +229,7 @@ struct io_fixture {
 
 static status_t fixture_read_at(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     void *dest,
     size_t destsize,
@@ -241,7 +241,7 @@ static status_t fixture_read_at(
     assert(out_nread != NULL);
 
     struct io_fixture *p = context;
-    check(file_id == UINT64_C(0x100000001), "read file ID");
+    check(fd == 12345, "read file descriptor");
     check(offset == INT64_C(0x200000002), "read offset");
     check(destsize == sizeof p->bytes, "read capacity");
     p->calls++;
@@ -257,7 +257,7 @@ static status_t fixture_read_at(
 
 static status_t fixture_write_at(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     const void *src,
     size_t srclen,
@@ -269,7 +269,7 @@ static status_t fixture_write_at(
     assert(out_nwritten != NULL);
 
     struct io_fixture *p = context;
-    check(file_id == UINT64_C(0x100000001), "write file ID");
+    check(fd == 12345, "write file descriptor");
     check(offset == INT64_C(0x200000002), "write offset");
     check(srclen == sizeof p->bytes, "write length");
     p->calls++;
@@ -285,14 +285,14 @@ static status_t fixture_write_at(
 
 static status_t fixture_get_size(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t *out_size)
 {
     assert(context != NULL);
     assert(out_size != NULL);
 
     struct io_fixture *p = context;
-    check(file_id == UINT64_C(0x100000001), "size file ID");
+    check(fd == 12345, "size file descriptor");
     p->calls++;
     *out_size = p->file_size;
     if (p->error != 0)
@@ -301,12 +301,12 @@ static status_t fixture_get_size(
     return success;
 }
 
-static status_t fixture_sync(void *context, uint64_t file_id)
+static status_t fixture_sync(void *context, int fd)
 {
     assert(context != NULL);
 
     struct io_fixture *p = context;
-    check(file_id == UINT64_C(0x100000001), "sync file ID");
+    check(fd == 12345, "sync file descriptor");
     p->calls++;
     if (p->error != 0)
         return fail(p->error);
@@ -324,52 +324,52 @@ static void check_io(void)
         .get_size = fixture_get_size,
         .sync = fixture_sync
     };
-    const uint64_t file_id = UINT64_C(0x100000001);
+    const int fd = 12345;
     const off_t offset = INT64_C(0x200000002);
     const unsigned char src[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     unsigned char dest[8] = {0};
     size_t count = 0;
 
     fixture.transfer = sizeof src;
-    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+    check(isam_io_write_at(&io, fd, offset, src, sizeof src, &count)
         == success, "full callback write");
     check(count == sizeof src && fixture.calls == 1, "full write count");
     check(memcmp(fixture.bytes, src, sizeof src) == 0, "written bytes");
-    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+    check(isam_io_read_at(&io, fd, offset, dest, sizeof dest, &count)
         == success, "full callback read");
     check(count == sizeof dest && fixture.calls == 2, "full read count");
     check(memcmp(dest, src, sizeof dest) == 0, "read bytes");
 
     fixture.transfer = 3;
     memset(fixture.bytes, 0, sizeof fixture.bytes);
-    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+    check(isam_io_write_at(&io, fd, offset, src, sizeof src, &count)
         == success, "short callback write");
     check(count == 3 && fixture.calls == 3, "short write count");
     check(memcmp(fixture.bytes, src, 3) == 0 && fixture.bytes[3] == 0,
         "short written bytes");
     memset(dest, 0, sizeof dest);
-    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+    check(isam_io_read_at(&io, fd, offset, dest, sizeof dest, &count)
         == success, "short callback read");
     check(count == 3 && fixture.calls == 4, "short read count");
     check(memcmp(dest, src, 3) == 0 && dest[3] == 0, "short read bytes");
 
     fixture.transfer = 0;
-    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+    check(isam_io_read_at(&io, fd, offset, dest, sizeof dest, &count)
         == success, "zero byte callback read");
     check(count == 0 && fixture.calls == 5, "zero read count");
-    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+    check(isam_io_write_at(&io, fd, offset, src, sizeof src, &count)
         == success, "zero byte callback write");
     check(count == 0 && fixture.calls == 6, "zero write count");
 
     fixture.error = EINTR;
     count = 123;
-    status_t result = isam_io_read_at(&io, file_id, offset, dest,
+    status_t result = isam_io_read_at(&io, fd, offset, dest,
         sizeof dest, &count);
     check(result == failure && errno == EINTR, "read callback error");
     check(count == 123 && fixture.calls == 7, "failed read count");
 
     fixture.error = ENOSPC;
-    result = isam_io_write_at(&io, file_id, offset, src, sizeof src,
+    result = isam_io_write_at(&io, fd, offset, src, sizeof src,
         &count);
     check(result == failure && errno == ENOSPC, "write callback error");
     check(count == 123 && fixture.calls == 8, "failed write count");
@@ -377,22 +377,155 @@ static void check_io(void)
     fixture.error = 0;
     fixture.file_size = INT64_C(0x200000004);
     off_t size = 0;
-    check(isam_io_get_size(&io, file_id, &size) == success,
+    check(isam_io_get_size(&io, fd, &size) == success,
         "size callback");
     check(size == fixture.file_size && fixture.calls == 9,
         "size callback result");
-    check(isam_io_sync(&io, file_id) == success && fixture.calls == 10,
+    check(isam_io_sync(&io, fd) == success && fixture.calls == 10,
         "sync callback");
     fixture.error = EIO;
     fixture.file_size = 0;
-    result = isam_io_get_size(&io, file_id, &size);
+    result = isam_io_get_size(&io, fd, &size);
     check(result == failure && errno == EIO, "size callback error");
     check(size == INT64_C(0x200000004) && fixture.calls == 11,
         "size unchanged on failure");
-    result = isam_io_sync(&io, file_id);
+    result = isam_io_sync(&io, fd);
     check(result == failure && errno == EIO && fixture.calls == 12,
         "sync callback error");
     puts("ISAM byte I/O callback contracts: OK");
+}
+
+struct transfer_step {
+    size_t count;
+    int error;
+};
+
+struct transfer_fixture {
+    const struct transfer_step *steps;
+    size_t nsteps;
+    size_t next;
+    size_t done;
+    unsigned char bytes[8];
+};
+
+static status_t transfer_next(struct transfer_fixture *p, int fd,
+    off_t offset, size_t len, size_t *out_count)
+{
+    assert(p != NULL);
+    assert(out_count != NULL);
+
+    check(fd == 12345, "exact transfer descriptor");
+    check(offset == 100 + (off_t)p->done, "exact transfer offset");
+    check(len == sizeof p->bytes - p->done, "exact remaining length");
+    check(p->next < p->nsteps, "unexpected transfer callback");
+    const struct transfer_step *step = &p->steps[p->next++];
+    if (step->error != 0)
+        return fail(step->error);
+
+    check(step->count <= len, "invalid fixture count");
+    *out_count = step->count;
+    p->done += step->count;
+    return success;
+}
+
+static status_t exact_fixture_read(void *context, int fd, off_t offset,
+    void *dest, size_t len, size_t *out_count)
+{
+    assert(context != NULL);
+    assert(dest != NULL);
+    assert(out_count != NULL);
+
+    struct transfer_fixture *p = context;
+    size_t start = p->done;
+    if (!transfer_next(p, fd, offset, len, out_count))
+        return failure;
+
+    memcpy(dest, p->bytes + start, *out_count);
+    return success;
+}
+
+static status_t exact_fixture_write(void *context, int fd, off_t offset,
+    const void *src, size_t len, size_t *out_count)
+{
+    assert(context != NULL);
+    assert(src != NULL);
+    assert(out_count != NULL);
+
+    struct transfer_fixture *p = context;
+    check(memcmp(src, p->bytes + p->done, len) == 0,
+        "exact write source advanced");
+    return transfer_next(p, fd, offset, len, out_count);
+}
+
+static void check_exact_case(const struct transfer_step *steps,
+    size_t nsteps, size_t done, int error)
+{
+    struct transfer_fixture fixture = {
+        .steps = steps,
+        .nsteps = nsteps,
+        .bytes = {1, 2, 3, 4, 5, 6, 7, 8}
+    };
+    const struct isam_io_ops io = {
+        .context = &fixture,
+        .read_at = exact_fixture_read,
+        .write_at = exact_fixture_write
+    };
+    unsigned char dest[sizeof fixture.bytes] = {0};
+    status_t result = isam_io_read_exact(&io, 12345, 100, dest,
+        sizeof dest);
+    check(error == 0 ? result == success :
+        result == failure && errno == error, "exact read result");
+    check(fixture.next == nsteps && fixture.done == done,
+        "exact read progress");
+    check(memcmp(dest, fixture.bytes, done) == 0, "exact read bytes");
+    for (size_t i = done; i < sizeof dest; i++)
+        check(dest[i] == 0, "unread destination bytes");
+
+    fixture.next = 0;
+    fixture.done = 0;
+    result = isam_io_write_exact(&io, 12345, 100, fixture.bytes,
+        sizeof fixture.bytes);
+    check(error == 0 ? result == success :
+        result == failure && errno == error, "exact write result");
+    check(fixture.next == nsteps && fixture.done == done,
+        "exact write progress");
+}
+
+static void check_exact_io(void)
+{
+    const struct transfer_step full[] = {{8, 0}};
+    const struct transfer_step short_io[] = {
+        {0, EINTR}, {2, 0}, {0, EINTR}, {3, 0}, {3, 0}
+    };
+    const struct transfer_step zero[] = {{0, 0}};
+    const struct transfer_step partial_zero[] = {{3, 0}, {0, 0}};
+    const struct transfer_step error[] = {{3, 0}, {0, ENOSPC}};
+    check_exact_case(full, sizeof full / sizeof full[0], 8, 0);
+    check_exact_case(short_io, sizeof short_io / sizeof short_io[0], 8, 0);
+    check_exact_case(zero, sizeof zero / sizeof zero[0], 0, EIO);
+    check_exact_case(partial_zero,
+        sizeof partial_zero / sizeof partial_zero[0], 3, EIO);
+    check_exact_case(error, sizeof error / sizeof error[0], 3, ENOSPC);
+
+    if (sizeof(off_t) == sizeof(int64_t)) {
+        struct transfer_fixture fixture = {0};
+        const struct isam_io_ops io = {
+            .context = &fixture,
+            .read_at = exact_fixture_read,
+            .write_at = exact_fixture_write
+        };
+        unsigned char byte = 0;
+        status_t result = isam_io_read_exact(&io, 12345, INT64_MAX,
+            &byte, 1);
+        check(result == failure && errno == EOVERFLOW,
+            "read offset overflow");
+        result = isam_io_write_exact(&io, 12345, INT64_MAX, &byte, 1);
+        check(result == failure && errno == EOVERFLOW,
+            "write offset overflow");
+        check(fixture.next == 0, "overflow dispatched I/O");
+    }
+
+    puts("ISAM exact I/O and retry policy: OK");
 }
 
 static void check_posix_lifecycle(void)
@@ -405,69 +538,68 @@ static void check_posix_lifecycle(void)
     int len = snprintf(path, sizeof path, "%s/data", directory);
     check(len > 0 && (size_t)len < sizeof path, "io test path");
 
-    uint64_t id = UINT64_MAX;
-    status_t result = isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &id);
+    int fd = -1;
+    status_t result = isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &fd);
     check(result == failure && errno == ENOENT, "open missing file");
-    check(id == UINT64_MAX, "file ID unchanged after missing open");
-    check(isam_io_open(p, path, ISAM_IO_CREATE_NEW, &id) == success,
+    check(fd == -1, "file descriptor unchanged after missing open");
+    check(isam_io_open(p, path, ISAM_IO_CREATE_NEW, &fd) == success,
         "create POSIX file");
-    check(id <= INT_MAX, "POSIX descriptor token");
-    int fd = (int)id;
+    check(fd >= 0, "POSIX descriptor token");
     int flags = fcntl(fd, F_GETFD);
     check(flags >= 0 && (flags & FD_CLOEXEC) != 0, "close-on-exec");
     const unsigned char data[] = {1, 2, 3, 4};
     size_t count = 0;
     off_t size = -1;
-    check(isam_io_get_size(p, id, &size) == success && size == 0,
+    check(isam_io_get_size(p, fd, &size) == success && size == 0,
         "empty file size");
     unsigned char dest[sizeof data] = {0};
-    check(isam_io_read_at(p, id, 0, dest, sizeof dest, &count) == success
+    check(isam_io_read_at(p, fd, 0, dest, sizeof dest, &count) == success
         && count == 0, "read empty file");
-    check(isam_io_write_at(p, id, 0, data, sizeof data, &count) == success
-        && count == sizeof data, "seed file");
-    check(isam_io_get_size(p, id, &size) == success
+    check(isam_io_write_exact(p, fd, 0, data, sizeof data) == success,
+        "seed file");
+    check(isam_io_get_size(p, fd, &size) == success
         && size == (off_t)sizeof data, "file size after write");
 
     const off_t offset = INT64_C(0x100000011);
     const unsigned char tail[] = {5, 6, 7, 8};
-    check(isam_io_write_at(p, id, offset, tail, sizeof tail, &count)
+    check(isam_io_write_at(p, fd, offset, tail, sizeof tail, &count)
         == success && count == sizeof tail, "large offset write");
     const off_t end = offset + (off_t)sizeof tail;
-    check(isam_io_get_size(p, id, &size) == success && size == end,
+    check(isam_io_get_size(p, fd, &size) == success && size == end,
         "large file size");
     memset(dest, 0, sizeof dest);
-    check(isam_io_read_at(p, id, offset + 2, dest, sizeof dest, &count)
+    check(isam_io_read_at(p, fd, offset + 2, dest, sizeof dest, &count)
         == success && count == 2, "short read at end of file");
     check(memcmp(dest, tail + 2, 2) == 0 && dest[2] == 0 && dest[3] == 0,
         "short read bytes");
-    check(isam_io_read_at(p, id, end, dest, sizeof dest, &count)
+    check(isam_io_read_at(p, fd, end, dest, sizeof dest, &count)
         == success && count == 0, "read at end of file");
     check(lseek(fd, 0, SEEK_CUR) == 0, "positional I/O changed file offset");
-    check(isam_io_sync(p, id) == success, "sync POSIX file");
+    check(isam_io_sync(p, fd) == success, "sync POSIX file");
 
-    uint64_t other = UINT64_MAX;
+    int other = -1;
     result = isam_io_open(p, path, ISAM_IO_CREATE_NEW, &other);
     check(result == failure && errno == EEXIST, "exclusive create");
-    check(other == UINT64_MAX, "file ID unchanged after duplicate create");
+    check(other == -1, "file descriptor unchanged after duplicate create");
     check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &other) == success,
         "open second handle");
-    check(other != id && other <= INT_MAX, "distinct live file handles");
+    check(other != fd && other >= 0, "distinct live file handles");
     check(isam_io_close(p, other) == success, "close second handle");
-    check(isam_io_close(p, id) == success, "close created file");
+    check(isam_io_close(p, fd) == success, "close created file");
     check(fcntl(fd, F_GETFD) == -1 && errno == EBADF, "descriptor closed");
 
-    check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &id) == success,
+    check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "reopen POSIX file");
-    check(id <= INT_MAX, "reopened descriptor token");
-    check(isam_io_get_size(p, id, &size) == success && size == end,
+    check(fd >= 0, "reopened descriptor token");
+    check(isam_io_get_size(p, fd, &size) == success && size == end,
         "reopened file size");
-    check(isam_io_read_at(p, id, 0, dest, sizeof dest, &count) == success
-        && count == sizeof dest, "read reopened file");
+    check(isam_io_read_exact(p, fd, 0, dest, sizeof dest) == success,
+        "read reopened file");
     check(memcmp(dest, data, sizeof data) == 0, "reopened bytes");
-    check(isam_io_read_at(p, id, offset, dest, sizeof dest, &count)
-        == success && count == sizeof dest, "read reopened large offset");
+    check(isam_io_read_exact(p, fd, offset, dest, sizeof dest) == success,
+        "read reopened large offset");
     check(memcmp(dest, tail, sizeof tail) == 0, "reopened tail bytes");
-    check(isam_io_close(p, id) == success, "close reopened file");
+    check(isam_io_close(p, fd) == success, "close reopened file");
     check(unlink(path) == 0, "remove io test file");
     check(rmdir(directory) == 0, "remove io test directory");
     puts("ISAM POSIX file lifecycle and positional transfers: OK");
@@ -480,6 +612,7 @@ int main(void)
     check_schema_indexes();
     check_schema_index_parts();
     check_io();
+    check_exact_io();
     check_posix_lifecycle();
     return EXIT_SUCCESS;
 }

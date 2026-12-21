@@ -88,15 +88,15 @@ implementation. Do not reuse C-ISAM numeric error values as `errno` values.
 ## ISAM-03: Positional byte I/O
 
 **Decision:** Introduce an internal `struct isam_io_ops` interface
-with a borrowed context and read/write callbacks. File IDs are
-uint64_t, runtime offsets are off_t, and buffer lengths and transfer
-counts are size_t. Require eight-bit bytes and at least 64-bit off_t
-using compile-time assertions. Do not change the platform ABI with
+with a borrowed context and read/write callbacks. Backend-local
+descriptors are int, runtime offsets are off_t, and buffer lengths
+and transfer counts are size_t. Require eight-bit bytes and at least
+64-bit off_t using compile-time assertions. Do not change the ABI with
 _FILE_OFFSET_BITS. Persistent offsets use explicitly encoded
 fixed-width integers, validated before conversion to off_t.
 
-The file ID is an opaque backend-local token valid only while the
-file is open. It is not a persistent WAL identity.
+The descriptor (fd) is an opaque backend-local token valid only
+while the file is open. Reserve file_id for persistent file identities.
 
 Each transfer callback attempts one nonzero-length positional
 transfer of at most SSIZE_MAX bytes and returns success or failure.
@@ -104,17 +104,18 @@ Success reports the actual byte count,
 including a short transfer or zero. Failure preserves the errno
 supplied by the callback; the dispatch functions leave the caller's
 transfer count unchanged. Failure makes no promise about the state
-of the destination buffer or the file.
+of the destination buffer or the file, except that EINTR means no
+bytes were transferred by that attempt.
 
 Read/write dispatchers do not retry EINTR, loop over short
 transfers, buffer data, synchronize storage or acquire locks.
-Exact transfers and their retry policy will be separate operations above
+Exact transfers and their retry policy are separate operations above
 this primitive. This keeps the backend replaceable by memory,
 fault-injection and transaction implementations.
 
 **Decision:** Open and close are also callbacks. Open existing files
 without creation or truncation. Create new files exclusively. Open
-failure leaves the output file ID unchanged. Close consumes the ID,
+failure leaves the output descriptor unchanged. Close consumes it,
 including on failure; do not retry close on the Linux target.
 
 The stateless POSIX backend uses the nonnegative descriptor as its
@@ -129,8 +130,14 @@ Sync uses fsync. Each operation attempts the system call once and
 propagates errno. Sync covers the open file, not its parent directory
 or a multi-file transaction.
 
-**Still to decide:** The exact-transfer retry policy and durable
-file identities.
+**Decision:** Exact read and write operations preflight the end
+offset for overflow (EOVERFLOW), retry EINTR, and advance buffer and
+offset after short transfers. An unexpected EOF or successful
+zero-byte write returns EIO, preventing a zero-progress loop.
+Other errors propagate without retry. A failed exact transfer can
+have transferred a prefix; no rollback or durability is promised.
+
+**Still to decide:** Durable file identities.
 Extend the interface as each operation is implemented and tested.
 
 ## ISAM-03: Text collation

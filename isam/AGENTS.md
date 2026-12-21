@@ -85,6 +85,11 @@ until integration is addressed explicitly.
   and element counts. Use fixed-width integers for identifiers and
   fields requiring an explicit width. Narrow only when the value
   is known to fit.
+- Avoid casts. Prefer correcting the underlying types. Use explicit
+  casts only when necessary and when the conversion is known to be
+  valid.
+- Use int fd for file descriptors and backend-local file handles,
+  FILE *fp for streams, and file_id for persistent file identities.
 
 ## ADT lifecycle
 

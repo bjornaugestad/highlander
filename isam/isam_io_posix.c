@@ -9,12 +9,12 @@ static status_t posix_open(
     void *context,
     const char *path,
     enum isam_io_open_mode mode,
-    uint64_t *out_file_id)
+    int *out_fd)
 {
     assert(path != NULL);
     assert(*path != '\0');
     assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW);
-    assert(out_file_id != NULL);
+    assert(out_fd != NULL);
 
     (void)context;
     int flags = O_RDWR | O_CLOEXEC;
@@ -25,16 +25,16 @@ static status_t posix_open(
     if (fd == -1)
         return failure;
 
-    *out_file_id = (uint64_t)fd;
+    *out_fd = fd;
     return success;
 }
 
-static status_t posix_close(void *context, uint64_t file_id)
+static status_t posix_close(void *context, int fd)
 {
-    assert(file_id <= INT_MAX);
+    assert(fd >= 0);
 
     (void)context;
-    if (close((int)file_id) == -1)
+    if (close(fd) == -1)
         return failure;
 
     return success;
@@ -42,20 +42,20 @@ static status_t posix_close(void *context, uint64_t file_id)
 
 static status_t posix_read_at(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     void *dest,
     size_t destsize,
     size_t *out_nread)
 {
-    assert(file_id <= INT_MAX);
+    assert(fd >= 0);
     assert(offset >= 0);
     assert(dest != NULL);
     assert(destsize > 0 && destsize <= (size_t)SSIZE_MAX);
     assert(out_nread != NULL);
 
     (void)context;
-    ssize_t nread = pread((int)file_id, dest, destsize, offset);
+    ssize_t nread = pread(fd, dest, destsize, offset);
     if (nread == -1)
         return failure;
 
@@ -65,20 +65,20 @@ static status_t posix_read_at(
 
 static status_t posix_write_at(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     const void *src,
     size_t srclen,
     size_t *out_nwritten)
 {
-    assert(file_id <= INT_MAX);
+    assert(fd >= 0);
     assert(offset >= 0);
     assert(src != NULL);
     assert(srclen > 0 && srclen <= (size_t)SSIZE_MAX);
     assert(out_nwritten != NULL);
 
     (void)context;
-    ssize_t nwritten = pwrite((int)file_id, src, srclen, offset);
+    ssize_t nwritten = pwrite(fd, src, srclen, offset);
     if (nwritten == -1)
         return failure;
 
@@ -88,15 +88,15 @@ static status_t posix_write_at(
 
 static status_t posix_get_size(
     void *context,
-    uint64_t file_id,
+    int fd,
     off_t *out_size)
 {
-    assert(file_id <= INT_MAX);
+    assert(fd >= 0);
     assert(out_size != NULL);
 
     (void)context;
     struct stat st;
-    if (fstat((int)file_id, &st) == -1)
+    if (fstat(fd, &st) == -1)
         return failure;
 
     if (st.st_size < 0)
@@ -106,12 +106,12 @@ static status_t posix_get_size(
     return success;
 }
 
-static status_t posix_sync(void *context, uint64_t file_id)
+static status_t posix_sync(void *context, int fd)
 {
-    assert(file_id <= INT_MAX);
+    assert(fd >= 0);
 
     (void)context;
-    if (fsync((int)file_id) == -1)
+    if (fsync(fd) == -1)
         return failure;
 
     return success;

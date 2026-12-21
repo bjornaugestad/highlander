@@ -9,34 +9,37 @@ status_t isam_io_open(
     const struct isam_io_ops *p,
     const char *path,
     enum isam_io_open_mode mode,
-    uint64_t *out_file_id)
+    int *out_fd)
 {
     assert(p != NULL);
     assert(p->open != NULL);
     assert(path != NULL);
     assert(*path != '\0');
     assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW);
-    assert(out_file_id != NULL);
+    assert(out_fd != NULL);
 
-    uint64_t file_id = 0;
-    if (!p->open(p->context, path, mode, &file_id))
+    int fd = -1;
+    if (!p->open(p->context, path, mode, &fd))
         return failure;
 
-    *out_file_id = file_id;
+    assert(fd >= 0);
+
+    *out_fd = fd;
     return success;
 }
 
-status_t isam_io_close(const struct isam_io_ops *p, uint64_t file_id)
+status_t isam_io_close(const struct isam_io_ops *p, int fd)
 {
     assert(p != NULL);
     assert(p->close != NULL);
+    assert(fd >= 0);
 
-    return p->close(p->context, file_id);
+    return p->close(p->context, fd);
 }
 
 status_t isam_io_read_at(
     const struct isam_io_ops *p,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     void *dest,
     size_t destsize,
@@ -44,6 +47,7 @@ status_t isam_io_read_at(
 {
     assert(p != NULL);
     assert(p->read_at != NULL);
+    assert(fd >= 0);
     assert(offset >= 0);
     assert(dest != NULL);
     assert(destsize > 0);
@@ -51,7 +55,7 @@ status_t isam_io_read_at(
     assert(out_nread != NULL);
 
     size_t nread = 0;
-    if (!p->read_at(p->context, file_id, offset, dest, destsize, &nread))
+    if (!p->read_at(p->context, fd, offset, dest, destsize, &nread))
         return failure;
 
     assert(nread <= destsize);
@@ -62,7 +66,7 @@ status_t isam_io_read_at(
 
 status_t isam_io_write_at(
     const struct isam_io_ops *p,
-    uint64_t file_id,
+    int fd,
     off_t offset,
     const void *src,
     size_t srclen,
@@ -70,6 +74,7 @@ status_t isam_io_write_at(
 {
     assert(p != NULL);
     assert(p->write_at != NULL);
+    assert(fd >= 0);
     assert(offset >= 0);
     assert(src != NULL);
     assert(srclen > 0);
@@ -77,7 +82,7 @@ status_t isam_io_write_at(
     assert(out_nwritten != NULL);
 
     size_t nwritten = 0;
-    if (!p->write_at(p->context, file_id, offset, src, srclen, &nwritten))
+    if (!p->write_at(p->context, fd, offset, src, srclen, &nwritten))
         return failure;
 
     assert(nwritten <= srclen);
@@ -88,15 +93,16 @@ status_t isam_io_write_at(
 
 status_t isam_io_get_size(
     const struct isam_io_ops *p,
-    uint64_t file_id,
+    int fd,
     off_t *out_size)
 {
     assert(p != NULL);
     assert(p->get_size != NULL);
+    assert(fd >= 0);
     assert(out_size != NULL);
 
     off_t size = 0;
-    if (!p->get_size(p->context, file_id, &size))
+    if (!p->get_size(p->context, fd, &size))
         return failure;
 
     assert(size >= 0);
@@ -105,10 +111,93 @@ status_t isam_io_get_size(
     return success;
 }
 
-status_t isam_io_sync(const struct isam_io_ops *p, uint64_t file_id)
+status_t isam_io_sync(const struct isam_io_ops *p, int fd)
 {
     assert(p != NULL);
     assert(p->sync != NULL);
+    assert(fd >= 0);
 
-    return p->sync(p->context, file_id);
+    return p->sync(p->context, fd);
+}
+
+status_t isam_io_read_exact(
+    const struct isam_io_ops *p,
+    int fd,
+    off_t offset,
+    void *dest,
+    size_t destsize)
+{
+    assert(p != NULL);
+    assert(p->read_at != NULL);
+    assert(fd >= 0);
+    assert(offset >= 0);
+    assert(dest != NULL);
+    assert(destsize > 0 && destsize <= (size_t)SSIZE_MAX);
+
+    off_t end;
+    if (__builtin_add_overflow(offset, destsize, &end))
+        return fail(EOVERFLOW);
+
+    unsigned char *buf = dest;
+    while (destsize > 0) {
+        size_t nread;
+        if (!isam_io_read_at(p, fd, offset, buf, destsize, &nread)) {
+            if (errno == EINTR)
+                continue;
+
+            return failure;
+        }
+
+        if (nread == 0)
+            return fail(EIO);
+
+        buf += nread;
+        offset += (off_t)nread;
+        destsize -= nread;
+    }
+
+    assert(offset == end);
+
+    return success;
+}
+
+status_t isam_io_write_exact(
+    const struct isam_io_ops *p,
+    int fd,
+    off_t offset,
+    const void *src,
+    size_t srclen)
+{
+    assert(p != NULL);
+    assert(p->write_at != NULL);
+    assert(fd >= 0);
+    assert(offset >= 0);
+    assert(src != NULL);
+    assert(srclen > 0 && srclen <= (size_t)SSIZE_MAX);
+
+    off_t end;
+    if (__builtin_add_overflow(offset, srclen, &end))
+        return fail(EOVERFLOW);
+
+    const unsigned char *buf = src;
+    while (srclen > 0) {
+        size_t nwritten;
+        if (!isam_io_write_at(p, fd, offset, buf, srclen, &nwritten)) {
+            if (errno == EINTR)
+                continue;
+
+            return failure;
+        }
+
+        if (nwritten == 0)
+            return fail(EIO);
+
+        buf += nwritten;
+        offset += (off_t)nwritten;
+        srclen -= nwritten;
+    }
+
+    assert(offset == end);
+
+    return success;
 }
