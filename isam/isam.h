@@ -5,7 +5,22 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <meta_common.h>
+#include <assert.h>
+#include <errno.h>
+
+typedef struct metastatus *status_t;
+
+#define success ((status_t)1)
+#define failure ((status_t)0)
+
+__attribute__((warn_unused_result))
+static inline status_t fail(int cause)
+{
+    assert(cause != 0);
+
+    errno = cause;
+    return failure;
+}
 
 /* Opaque abstract data types. Their representations are private. */
 struct isam_env;

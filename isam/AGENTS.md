@@ -4,6 +4,10 @@ These rules supplement [Highlander's rules](../AGENTS.md) for `isam/`.
 Read [MANIFEST.md](MANIFEST.md) and [TODO.md](TODO.md) first.
 Work on one task at a time. Keep its ID in the change description.
 
+ISAM is temporarily a standalone C/POSIX library. Do not introduce
+Highlander or Meta build dependencies. Keep the local status definitions
+until integration is addressed explicitly.
+
 ## Extract the specification
 
 - Use the C-ISAM 7.2 Programmer's Manual. Look for `7.2.pdf` in this
