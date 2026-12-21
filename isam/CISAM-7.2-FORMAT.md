@@ -1,0 +1,130 @@
+# C-ISAM 7.2 File Formats
+
+Reference: *C-ISAM Programmer’s Manual*, Version 7.2, October 2001,
+Part No. 000-7897B. Local source: `isam-7.2.pdf`. Publisher copy:
+<https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf>.
+
+This document records the original C-ISAM layouts. It does not specify
+Highlander's representation. Offsets are byte offsets within the named
+node, and widths are bytes, as labelled in Appendix D. Values and widths
+below are transcribed from the manual; encoding is marked unknown when
+the manual does not state it.
+
+## Scope and node context
+
+Appendix D lists dictionary, key-description, remainder-storage, B+ tree,
+free-list, and audit-trail nodes as index-file node kinds (D-1). This
+entry documents only the dictionary and key-description nodes (D-2 to
+D-4), corresponding to TODO task ISAM-01 D-1 to D-4.
+
+Chapter 2 says the `.idx` file contains one dictionary block, key-
+description nodes, index nodes, and list nodes; it describes the
+dictionary as holding pointers to index nodes and other file information
+(2-23, “Index-File Structure”). Chapter 2 describes indexes as B+ trees
+(2-14, “B+ Tree Organization”). It does not supply additional byte
+encoding rules for the fields below.
+
+## Common encoding status
+
+- Offsets and widths are explicitly measured in bytes by Appendix D.
+- Byte order for multi-byte values is **unknown** in these layouts.
+- Signedness and numeric encoding are **unknown**, except where a
+  literal byte value is printed. Do not infer host integer representation.
+- Boolean encoding for the localized-index flag is **unknown**.
+- Pointer/address units and null-pointer representation are **unknown**.
+- The meanings and valid ranges of version, transaction, unique-id,
+  locking-method, compression, and collation values are not defined here.
+- A width of 4 or 2 bytes is not a claim that the field is a native
+  integer of any particular C type.
+
+## CIS72-IDX-DICT-001: Dictionary node
+
+Source: Appendix D, “Dictionary Node,” printed pages D-2 to D-3
+(PDF pages 326 to 327). The manual labels the table “(1 of 2)” and
+“(2 of 2).” The fields below are contiguous from offset 0 through 110.
+The documented fields therefore cover 111 bytes; any remaining node
+space or padding is not described by this table.
+
+| ID | Offset | Width (bytes) | Field | Printed value / condition | Encoding or notes |
+|---|---:|---:|---|---|---|
+| DICT-001 | 0 | 2 | Validation | `FE53` | Literal printed without `0x`; byte order unknown. |
+| DICT-002 | 2 | 1 | Number of reserved bytes at start of index node | `2` | Meaning is the printed label; encoding unknown. |
+| DICT-003 | 3 | 1 | Number of reserved bytes at end of index node | `2` | Meaning is the printed label; encoding unknown. |
+| DICT-004 | 4 | 1 | Number of reserved bytes per key entry, includes record number | `4` | Meaning is the printed label; encoding unknown. |
+| DICT-005 | 5 | 1 | Reserved | `4` | Manual labels field reserved and prints value `4`; significance unknown. |
+| DICT-006 | 6 | 2 | Index file node length - 1 | `511` or `1023` | Thus node length is 512 or 1024 bytes by arithmetic; whether both are valid across configurations is not explained here. |
+| DICT-007 | 8 | 2 | Number of keys | — | Encoding unknown. |
+| DICT-008 | 10 | 2 | Reserved | — | Contents unknown. |
+| DICT-009 | 12 | 1 | File-version number | — | Version values and compatibility rules unknown. |
+| DICT-010 | 13 | 2 | Data-record length in bytes | — | Unit is explicitly bytes; encoding unknown. |
+| DICT-011 | 15 | 4 | Index-node number of first key description | — | Pointer target and encoding details unknown. |
+| DICT-012 | 19 | 1 | Localized index flag | True or false | Stored representation unknown. |
+| DICT-013 | 20 | 5 | Reserved | — | Contents unknown. |
+| DICT-014 | 25 | 4 | Index-node number of free data-record list | — | Pointer target and encoding details unknown. |
+| DICT-015 | 29 | 4 | Index-node number of free index-node list | — | Pointer target and encoding details unknown. |
+| DICT-016 | 33 | 4 | Record number of next record in data file | — | Record-number base and encoding details unknown. |
+| DICT-017 | 37 | 4 | Index-node number of next node in index file | — | Pointer target and encoding details unknown. |
+| DICT-018 | 41 | 4 | Transaction number | — | Semantics and encoding unknown. |
+| DICT-019 | 45 | 4 | Unique id | — | Scope, lifecycle, and encoding unknown. |
+| DICT-020 | 49 | 4 | Pointer to audit-trail information | — | Target and encoding details unknown. |
+| DICT-021 | 53 | 2 | Locking method | — | Values and encoding unknown. |
+| DICT-022 | 55 | 4 | Free group 0 hash pointer | — | Hash organization, target, and encoding unknown. |
+| DICT-023 | 59 | 4 | Free group 1 hash pointer | — | Hash organization, target, and encoding unknown. |
+| DICT-024 | 63 | 4 | Free group 2 hash pointer | — | Hash organization, target, and encoding unknown. |
+| DICT-025 | 67 | 4 | Free group 3 hash pointer | — | Hash organization, target, and encoding unknown. |
+| DICT-026 | 71 | 4 | Free group 4 hash pointer | — | Hash organization, target, and encoding unknown. |
+| DICT-027 | 75 | 36 | Collation sequence | Used if file has localized index | Exact interpretation and encoding unknown; conditional on localized index. |
+
+### Dictionary-node coverage and unresolved points
+
+The table uses “Index-node number” and “pointer” labels but does not say
+whether references are absolute node numbers, byte offsets, or another
+unit. It does not define sentinel values, field byte order, or validation
+rules. The field at offset 5 is labelled “Reserved” while its Value cell
+contains `4`; both readings are retained without assigning a meaning to
+that value. The collation sequence occupies 36 bytes according to the
+table; its internal structure is not given here.
+
+## CIS72-IDX-KDESC-001: Key-description node
+
+Source: Appendix D, “Key-Description Node,” printed page D-4 (PDF page
+328). The rendered table and extracted text agree on the shown offsets,
+widths, repeat annotations, and terminal bytes.
+
+| ID | Offset | Width (bytes) | Field | Repeat / printed value | Encoding or notes |
+|---|---:|---:|---|---|---|
+| KDESC-001 | 0 | 2 | Number of bytes used in this node | Once | Encoding unknown. |
+| KDESC-002 | 2 | 4 | Index node for continuation of key descriptions | Once | Pointer target, termination convention, and encoding unknown. |
+| KDESC-003 | 6 | 2 | Length of description | Once | Whether this is total, per-key, or another description length is not explicitly stated. |
+| KDESC-004 | 8 | 4 | Index node number of root | Repeats for each key | Pointer target and encoding unknown. |
+| KDESC-005 | 12 | 1 | Compression flags | Repeats for each key | Bit meanings and encoding unknown. |
+| KDESC-006 | 13 | 2 | Length of key part 1; top bit = duplicates | Repeats for each part of the key | Manual explicitly assigns the top bit a duplicate indication; remaining bit layout and numeric encoding unknown. |
+| KDESC-007 | 15 | 2 | Position in data record | Repeats for each part of the key | Position origin and encoding unknown. |
+| KDESC-008 | 17 | 1 | Data type parameter | Repeats for each part of the key | Parameter meanings and encoding unknown. |
+| KDESC-009 | n-2 | 1 | Flag | `FF` | Literal printed; meaning beyond “Flag” unknown. |
+| KDESC-010 | n-1 | 1 | End of key-description node | `7E` | Literal printed; node-size relation to `n` is not further defined. |
+
+### Key-description repeat structure and unresolved points
+
+The table groups the root-node number and compression flags under
+“Repeats for each key.” It groups key-part length, data-record position,
+and data-type parameter under “Repeats for each part of the key.” The
+field name “Length of key part 1” is reproduced as printed even though it
+is in the per-part group. The manual does not give a symbolic formula for
+the size or order of the repeated groups, or explain how the node's
+`Number of bytes used` and `Length of description` relate to the final
+two marker bytes. Those relationships remain unknown here.
+
+The table says the top bit of the two-byte key-part length indicates
+duplicates. It does not define whether that bit is included in the
+reported length, how duplicate status is applied across composite key
+parts, or the remaining bit representation. Compression-flag meanings,
+data-type parameter values, record-position origin, and continuation
+chain termination are also unspecified on D-4.
+
+## Not covered in this task
+
+D-1 lists the other index node kinds, but their layouts are beyond this
+task. Data-file, audit-trail, and transaction-file layouts are also not
+covered here. The original manual remains the authority for checking
+rendered figures and any layout detail not represented by extracted text.

@@ -16,7 +16,7 @@ Check column alignment and footnotes against the rendered pages.
       Give each layout a stable ID. For every field capture offset,
       width, encoding, meaning, conditions and source page. Preserve
       symbolic sizes and repeating groups. Flag gaps and conflicts.
-- [ ] D-1 to D-4. Map index node types, dictionary, key descriptions,
+- [x] D-1 to D-4. Map index node types, dictionary, key descriptions,
       root references, key parts, flags and metadata.
 - [ ] D-5 and D-7. Trace a variable-length record from its data slot
       to the remainder page and slot. Cover fixed records, deletion,
