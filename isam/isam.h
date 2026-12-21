@@ -33,7 +33,7 @@ enum isam_seek {
 #define ISAM_INDEX_DUPLICATES   UINT32_C(2)
 
 /*
- * Every function returns success or failure (status_t).
+ * Functions returning status_t return success or failure.
  * Failure returns set errno through fail(cause). Success does not promise
  * to clear errno.
  */
@@ -60,7 +60,12 @@ status_t isam_index_def_add_part(
     uint32_t type);
 
 /* An environment is the transaction domain for multiple files. */
-status_t isam_env_open(const char *path, struct isam_env **out_env);
+/* new returns a closed object or NULL with errno set. */
+struct isam_env *isam_env_new(void);
+/* free requires a closed object. */
+void isam_env_free(struct isam_env *env);
+/* open requires a closed object and leaves it closed on failure. */
+status_t isam_env_open(struct isam_env *env, const char *path);
 status_t isam_env_close(struct isam_env *env);
 
 /* File creation borrows the schema description. */

@@ -61,6 +61,20 @@ Work on one task at a time. Keep its ID in the change description.
 - Test debug and release builds. Test checks must remain active with
   `NDEBUG` defined.
 
+## ADT lifecycle
+
+- Name allocating constructors `foo_new()`. Return an initialized
+  object pointer, or NULL with errno set on failure.
+- Name destructors `foo_free()`. Return void. Assert valid arguments
+  and required object state.
+- Keep object allocation separate from resource acquisition. Use
+  `foo_open()` and `foo_close()` for resource lifetime where needed.
+  Opening borrows an existing closed object; closing does not free it.
+- Failed open leaves the object closed and reusable. Assert illegal
+  lifecycle transitions. Free resource-owning objects only when closed.
+- Tests must use valid function arguments and exercise operational
+  failures. Do not deliberately trigger argument assertions.
+
 ## Make small, testable changes
 
 - Do not implement anything that cannot be tested. Identify the
