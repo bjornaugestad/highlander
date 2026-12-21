@@ -3,17 +3,17 @@
 #include <errno.h>
 
 status_t isam_cursor_open(
-    struct isam_file *file,
+    struct isam_file *p,
     uint32_t index_id,
     uint32_t order,
     struct isam_cursor **out_cursor)
 {
-    assert(file != NULL);
+    assert(p != NULL);
     assert(order == ISAM_CURSOR_ASCENDING ||
         order == ISAM_CURSOR_DESCENDING);
     assert(out_cursor != NULL);
 
-    (void)file;
+    (void)p;
     (void)index_id;
     (void)order;
     (void)out_cursor;
@@ -21,61 +21,61 @@ status_t isam_cursor_open(
 }
 
 status_t isam_cursor_find(
-    struct isam_cursor *cursor,
+    struct isam_cursor *p,
     const void *key,
     size_t keylen,
     enum isam_seek seek)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
     assert(key != NULL);
     assert(keylen > 0);
     assert(seek == ISAM_EQ || seek == ISAM_GT || seek == ISAM_GE ||
         seek == ISAM_LT || seek == ISAM_LE);
 
-    (void)cursor;
+    (void)p;
     (void)key;
     (void)keylen;
     (void)seek;
     return fail(ENOSYS);
 }
 
-status_t isam_cursor_first(struct isam_cursor *cursor)
+status_t isam_cursor_first(struct isam_cursor *p)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
 
-    (void)cursor;
+    (void)p;
     return fail(ENOSYS);
 }
 
-status_t isam_cursor_next(struct isam_cursor *cursor)
+status_t isam_cursor_next(struct isam_cursor *p)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
 
-    (void)cursor;
+    (void)p;
     return fail(ENOSYS);
 }
 
-status_t isam_cursor_prev(struct isam_cursor *cursor)
+status_t isam_cursor_prev(struct isam_cursor *p)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
 
-    (void)cursor;
+    (void)p;
     return fail(ENOSYS);
 }
 
 status_t isam_cursor_get(
-    struct isam_cursor *cursor,
+    struct isam_cursor *p,
     uint64_t *out_record_id,
     void *dest,
     size_t destsize,
     size_t *out_record_len)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
     assert(out_record_id != NULL);
     assert(dest != NULL);
     assert(out_record_len != NULL);
 
-    (void)cursor;
+    (void)p;
     (void)out_record_id;
     (void)dest;
     (void)destsize;
@@ -83,10 +83,10 @@ status_t isam_cursor_get(
     return fail(ENOSYS);
 }
 
-status_t isam_cursor_close(struct isam_cursor *cursor)
+status_t isam_cursor_close(struct isam_cursor *p)
 {
-    assert(cursor != NULL);
+    assert(p != NULL);
 
-    (void)cursor;
+    (void)p;
     return fail(ENOSYS);
 }

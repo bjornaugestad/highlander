@@ -11,26 +11,26 @@ struct isam_env {
 
 struct isam_env *isam_env_new(void)
 {
-    struct isam_env *env = malloc(sizeof *env);
-    if (env == NULL)
+    struct isam_env *p = malloc(sizeof *p);
+    if (p == NULL)
         return NULL;
 
-    env->path = NULL;
-    return env;
+    p->path = NULL;
+    return p;
 }
 
-void isam_env_free(struct isam_env *env)
+void isam_env_free(struct isam_env *p)
 {
-    assert(env != NULL);
-    assert(env->path == NULL);
+    assert(p != NULL);
+    assert(p->path == NULL);
 
-    free(env);
+    free(p);
 }
 
-status_t isam_env_open(struct isam_env *env, const char *path)
+status_t isam_env_open(struct isam_env *p, const char *path)
 {
-    assert(env != NULL);
-    assert(env->path == NULL);
+    assert(p != NULL);
+    assert(p->path == NULL);
     assert(path != NULL);
     assert(*path != '\0');
 
@@ -41,20 +41,20 @@ status_t isam_env_open(struct isam_env *env, const char *path)
     if (!S_ISDIR(st.st_mode))
         return fail(ENOTDIR);
 
-    env->path = strdup(path);
-    if (env->path == NULL)
+    p->path = strdup(path);
+    if (p->path == NULL)
         return failure;
 
     return success;
 }
 
-status_t isam_env_close(struct isam_env *env)
+status_t isam_env_close(struct isam_env *p)
 {
-    assert(env != NULL);
-    assert(env->path != NULL);
-    assert(*env->path != '\0');
+    assert(p != NULL);
+    assert(p->path != NULL);
+    assert(*p->path != '\0');
 
-    free(env->path);
-    env->path = NULL;
+    free(p->path);
+    p->path = NULL;
     return success;
 }

@@ -66,13 +66,13 @@ size_t isam_schema_get_min_len(const struct isam_schema *p);
 size_t isam_schema_get_max_len(const struct isam_schema *p);
 
 status_t isam_schema_add_index(
-    struct isam_schema *schema,
+    struct isam_schema *p,
     uint32_t flags,
     uint32_t *out_index_id,
     struct isam_index_def **out_index);
 
 status_t isam_index_def_add_part(
-    struct isam_index_def *index,
+    struct isam_index_def *p,
     uint64_t record_offset,
     size_t len,
     uint32_t type);
@@ -81,55 +81,55 @@ status_t isam_index_def_add_part(
 /* new returns a closed object or NULL with errno set. */
 struct isam_env *isam_env_new(void);
 /* free requires a closed object. */
-void isam_env_free(struct isam_env *env);
+void isam_env_free(struct isam_env *p);
 /* open requires a closed object and leaves it closed on failure. */
-status_t isam_env_open(struct isam_env *env, const char *path);
-status_t isam_env_close(struct isam_env *env);
+status_t isam_env_open(struct isam_env *p, const char *path);
+status_t isam_env_close(struct isam_env *p);
 
 /* File creation borrows the schema description. */
 status_t isam_file_create(
-    struct isam_env *env,
+    struct isam_env *p,
     const char *name,
     const struct isam_schema *schema);
 
 status_t isam_file_open(
-    struct isam_env *env,
+    struct isam_env *p,
     const char *name,
     struct isam_file **out_file);
-status_t isam_file_close(struct isam_file *file);
+status_t isam_file_close(struct isam_file *p);
 
 /* Handle ownership after failed commit or rollback is still open. */
 status_t isam_tx_begin(
-    struct isam_env *env,
+    struct isam_env *p,
     uint32_t mode,
     struct isam_txn **out_txn);
 
-status_t isam_tx_commit(struct isam_txn *txn);
-status_t isam_tx_rollback(struct isam_txn *txn);
+status_t isam_tx_commit(struct isam_txn *p);
+status_t isam_tx_rollback(struct isam_txn *p);
 
 /* Record IDs may be reused after deletion. */
 status_t isam_record_insert(
-    struct isam_file *file,
+    struct isam_file *p,
     const void *src,
     size_t srclen,
     uint64_t *out_record_id);
 
 status_t isam_tx_record_insert(
-    struct isam_txn *txn,
+    struct isam_txn *p,
     struct isam_file *file,
     const void *src,
     size_t srclen,
     uint64_t *out_record_id);
 
 status_t isam_record_get(
-    struct isam_file *file,
+    struct isam_file *p,
     uint64_t record_id,
     void *dest,
     size_t destsize,
     size_t *out_record_len);
 
 status_t isam_tx_record_get(
-    struct isam_txn *txn,
+    struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
     void *dest,
@@ -137,53 +137,53 @@ status_t isam_tx_record_get(
     size_t *out_record_len);
 
 status_t isam_record_update(
-    struct isam_file *file,
+    struct isam_file *p,
     uint64_t record_id,
     const void *src,
     size_t srclen);
 
 status_t isam_tx_record_update(
-    struct isam_txn *txn,
+    struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
     const void *src,
     size_t srclen);
 
 status_t isam_record_delete(
-    struct isam_file *file,
+    struct isam_file *p,
     uint64_t record_id);
 
 status_t isam_tx_record_delete(
-    struct isam_txn *txn,
+    struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id);
 
 /* Ordinary cursors do not require an explicit transaction. */
 status_t isam_cursor_open(
-    struct isam_file *file,
+    struct isam_file *p,
     uint32_t index_id,
     uint32_t order,
     struct isam_cursor **out_cursor);
 
 /* Seek positions only; next/prev do not retain a search filter. */
 status_t isam_cursor_find(
-    struct isam_cursor *cursor,
+    struct isam_cursor *p,
     const void *key,
     size_t keylen,
     enum isam_seek seek);
 
-status_t isam_cursor_first(struct isam_cursor *cursor);
-status_t isam_cursor_next(struct isam_cursor *cursor);
-status_t isam_cursor_prev(struct isam_cursor *cursor);
+status_t isam_cursor_first(struct isam_cursor *p);
+status_t isam_cursor_next(struct isam_cursor *p);
+status_t isam_cursor_prev(struct isam_cursor *p);
 
 status_t isam_cursor_get(
-    struct isam_cursor *cursor,
+    struct isam_cursor *p,
     uint64_t *out_record_id,
     void *dest,
     size_t destsize,
     size_t *out_record_len);
 
-status_t isam_cursor_close(struct isam_cursor *cursor);
+status_t isam_cursor_close(struct isam_cursor *p);
 
 /* Consistency check is read-only. */
 status_t isam_check(const char *path);
