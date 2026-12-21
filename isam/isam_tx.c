@@ -1,4 +1,5 @@
 #include "isam.h"
+#include <assert.h>
 #include <errno.h>
 
 status_t isam_tx_begin(
@@ -6,6 +7,10 @@ status_t isam_tx_begin(
     uint32_t mode,
     struct isam_txn **out_txn)
 {
+    assert(env != NULL);
+    assert(mode == ISAM_TXN_READ || mode == ISAM_TXN_WRITE);
+    assert(out_txn != NULL);
+
     (void)env;
     (void)mode;
     (void)out_txn;
@@ -14,12 +19,16 @@ status_t isam_tx_begin(
 
 status_t isam_tx_commit(struct isam_txn *txn)
 {
+    assert(txn != NULL);
+
     (void)txn;
     return fail(ENOSYS);
 }
 
 status_t isam_tx_rollback(struct isam_txn *txn)
 {
+    assert(txn != NULL);
+
     (void)txn;
     return fail(ENOSYS);
 }
@@ -31,6 +40,11 @@ status_t isam_tx_record_insert(
     size_t srclen,
     uint64_t *out_record_id)
 {
+    assert(txn != NULL);
+    assert(file != NULL);
+    assert(src != NULL);
+    assert(out_record_id != NULL);
+
     (void)txn;
     (void)file;
     (void)src;
@@ -47,6 +61,11 @@ status_t isam_tx_record_get(
     size_t destsize,
     size_t *out_record_len)
 {
+    assert(txn != NULL);
+    assert(file != NULL);
+    assert(dest != NULL);
+    assert(out_record_len != NULL);
+
     (void)txn;
     (void)file;
     (void)record_id;
@@ -63,6 +82,10 @@ status_t isam_tx_record_update(
     const void *src,
     size_t srclen)
 {
+    assert(txn != NULL);
+    assert(file != NULL);
+    assert(src != NULL);
+
     (void)txn;
     (void)file;
     (void)record_id;
@@ -76,6 +99,9 @@ status_t isam_tx_record_delete(
     struct isam_file *file,
     uint64_t record_id)
 {
+    assert(txn != NULL);
+    assert(file != NULL);
+
     (void)txn;
     (void)file;
     (void)record_id;

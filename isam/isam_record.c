@@ -1,4 +1,5 @@
 #include "isam.h"
+#include <assert.h>
 #include <errno.h>
 
 status_t isam_record_insert(
@@ -7,6 +8,10 @@ status_t isam_record_insert(
     size_t srclen,
     uint64_t *out_record_id)
 {
+    assert(file != NULL);
+    assert(src != NULL);
+    assert(out_record_id != NULL);
+
     (void)file;
     (void)src;
     (void)srclen;
@@ -21,6 +26,10 @@ status_t isam_record_get(
     size_t destsize,
     size_t *out_record_len)
 {
+    assert(file != NULL);
+    assert(dest != NULL);
+    assert(out_record_len != NULL);
+
     (void)file;
     (void)record_id;
     (void)dest;
@@ -35,6 +44,9 @@ status_t isam_record_update(
     const void *src,
     size_t srclen)
 {
+    assert(file != NULL);
+    assert(src != NULL);
+
     (void)file;
     (void)record_id;
     (void)src;
@@ -46,6 +58,8 @@ status_t isam_record_delete(
     struct isam_file *file,
     uint64_t record_id)
 {
+    assert(file != NULL);
+
     (void)file;
     (void)record_id;
     return fail(ENOSYS);

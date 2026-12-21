@@ -11,6 +11,7 @@ struct isam_env {
 status_t isam_env_open(const char *path, struct isam_env **out_env)
 {
     assert(path != NULL);
+    assert(*path != '\0');
     assert(out_env != NULL);
 
     struct isam_env *env = malloc(sizeof *env);
@@ -30,6 +31,8 @@ status_t isam_env_open(const char *path, struct isam_env **out_env)
 status_t isam_env_close(struct isam_env *env)
 {
     assert(env != NULL);
+    assert(env->path != NULL);
+    assert(*env->path != '\0');
     free(env->path);
     free(env);
     return success;
