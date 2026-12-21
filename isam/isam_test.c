@@ -78,13 +78,14 @@ static void check_schema_indexes(void)
     check(p != NULL && other != NULL, "allocate index schemas");
     const struct isam_index_def *indexes[ISAM_MAX_INDEXES];
 
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
-        check(isam_schema_get_index(p, i) == NULL, "empty index slot");
-        check(isam_schema_get_index(other, i) == NULL,
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+        check(isam_schema_get_index(p, (uint32_t)i) == NULL,
+            "empty index slot");
+        check(isam_schema_get_index(other, (uint32_t)i) == NULL,
             "empty independent index slot");
     }
 
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
             ISAM_INDEX_DUPLICATES;
         uint32_t id = ISAM_MAX_INDEXES;
@@ -93,10 +94,11 @@ static void check_schema_indexes(void)
         check(id == i, "index ID");
         indexes[i] = isam_schema_get_index(p, id);
         check(indexes[i] != NULL, "index pointer");
-        for (uint32_t j = 0; j < i; j++)
+        for (size_t j = 0; j < i; j++)
             check(indexes[i] != indexes[j], "distinct index pointers");
 
-        check(isam_schema_get_index(p, i) == indexes[i], "index lookup");
+        check(isam_schema_get_index(p, (uint32_t)i) == indexes[i],
+            "index lookup");
         check(isam_index_def_get_flags(indexes[i]) == flags, "index flags");
     }
 
@@ -105,13 +107,14 @@ static void check_schema_indexes(void)
     check(result == failure && errno == ENOSPC, "index capacity");
     check(id == ISAM_MAX_INDEXES, "index ID changed on failure");
 
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
             ISAM_INDEX_DUPLICATES;
-        check(isam_schema_get_index(p, i) == indexes[i], "stable index");
+        check(isam_schema_get_index(p, (uint32_t)i) == indexes[i],
+            "stable index");
         check(isam_index_def_get_flags(indexes[i]) == flags,
             "stable index flags");
-        check(isam_schema_get_index(other, i) == NULL,
+        check(isam_schema_get_index(other, (uint32_t)i) == NULL,
             "independent schema");
     }
 

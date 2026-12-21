@@ -19,12 +19,11 @@ static struct isam_index_def *isam_index_def_new(uint32_t flags)
 {
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
 
-    struct isam_index_def *p = malloc(sizeof *p);
+    struct isam_index_def *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
 
     p->flags = flags;
-    p->nparts = 0;
     return p;
 }
 
@@ -32,15 +31,12 @@ struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 {
     assert(min_len <= max_len);
 
-    struct isam_schema *p = malloc(sizeof *p);
+    struct isam_schema *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
 
     p->min_len = min_len;
     p->max_len = max_len;
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++)
-        p->indexes[i] = NULL;
-
     return p;
 }
 
@@ -48,7 +44,7 @@ void isam_schema_free(struct isam_schema *p)
 {
     assert(p != NULL);
 
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++)
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
         free(p->indexes[i]);
 
     free(p);
@@ -77,7 +73,7 @@ status_t isam_schema_add_index(
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
     assert(out_index_id != NULL);
 
-    for (uint32_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         if (p->indexes[i] != NULL)
             continue;
 
@@ -86,7 +82,7 @@ status_t isam_schema_add_index(
             return failure;
 
         p->indexes[i] = index;
-        *out_index_id = i;
+        *out_index_id = (uint32_t)i;
         return success;
     }
 

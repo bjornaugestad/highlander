@@ -11,12 +11,7 @@ struct isam_env {
 
 struct isam_env *isam_env_new(void)
 {
-    struct isam_env *p = malloc(sizeof *p);
-    if (p == NULL)
-        return NULL;
-
-    p->path = NULL;
-    return p;
+    return calloc(1, sizeof(struct isam_env));
 }
 
 void isam_env_free(struct isam_env *p)

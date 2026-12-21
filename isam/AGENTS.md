@@ -73,6 +73,15 @@ until integration is addressed explicitly.
 - Preserve errno when propagating errors from POSIX functions that
   already set it. Return failure or NULL directly as appropriate.
   Use fail(error_code) when establishing an error cause ourselves.
+- Prefer calloc() when an object needs zero initialization. Use
+  malloc() when all relevant members are initialized explicitly.
+- Use memset() rather than hand-written loops for bytewise filling
+  or clearing. Do not clear memory already initialized by calloc().
+  On supported targets, an all-zero pointer representation is NULL.
+- Use size_t for array subscripts, loop counters over arrays, sizes
+  and element counts. Use fixed-width integers for identifiers and
+  fields requiring an explicit width. Narrow only when the value
+  is known to fit.
 
 ## ADT lifecycle
 
