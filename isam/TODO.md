@@ -91,7 +91,8 @@ rather than silently ignoring them.
 
 - [x] 0015: Positional I/O callback contract and dispatch tests.
       Test full, short, zero and failed transfers.
-- [ ] 0016: POSIX backend file lifecycle.
+- [x] 0016: POSIX backend file lifecycle and off_t offsets.
+      Test missing files, exclusive creation, close and reopening.
 - [ ] 0017: POSIX positional transfers, file size and sync.
 - [ ] 0018: Exact transfers and deterministic fault injection.
 - [ ] 0019: Approve and document the data file format.

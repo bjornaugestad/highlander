@@ -1,6 +1,8 @@
 #include "isam.h"
 #include "isam_io.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -227,7 +229,7 @@ struct io_fixture {
 static status_t fixture_read_at(
     void *context,
     uint64_t file_id,
-    uint64_t offset,
+    off_t offset,
     void *dest,
     size_t destsize,
     size_t *out_nread)
@@ -239,7 +241,7 @@ static status_t fixture_read_at(
 
     struct io_fixture *p = context;
     check(file_id == UINT64_C(0x100000001), "read file ID");
-    check(offset == UINT64_C(0x200000002), "read offset");
+    check(offset == INT64_C(0x200000002), "read offset");
     check(destsize == sizeof p->bytes, "read capacity");
     p->calls++;
     if (p->error != 0) {
@@ -255,7 +257,7 @@ static status_t fixture_read_at(
 static status_t fixture_write_at(
     void *context,
     uint64_t file_id,
-    uint64_t offset,
+    off_t offset,
     const void *src,
     size_t srclen,
     size_t *out_nwritten)
@@ -267,7 +269,7 @@ static status_t fixture_write_at(
 
     struct io_fixture *p = context;
     check(file_id == UINT64_C(0x100000001), "write file ID");
-    check(offset == UINT64_C(0x200000002), "write offset");
+    check(offset == INT64_C(0x200000002), "write offset");
     check(srclen == sizeof p->bytes, "write length");
     p->calls++;
     if (p->error != 0) {
@@ -289,7 +291,7 @@ static void check_io(void)
         .write_at = fixture_write_at
     };
     const uint64_t file_id = UINT64_C(0x100000001);
-    const uint64_t offset = UINT64_C(0x200000002);
+    const off_t offset = INT64_C(0x200000002);
     const unsigned char src[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     unsigned char dest[8] = {0};
     size_t count = 0;
@@ -340,6 +342,54 @@ static void check_io(void)
     puts("ISAM byte I/O callback contracts: OK");
 }
 
+static void check_posix_lifecycle(void)
+{
+    const struct isam_io_ops *p = isam_io_posix_ops();
+    check(p != NULL, "POSIX backend");
+    char directory[] = "./isam-io-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create io test directory");
+    char path[sizeof directory + sizeof "/data"];
+    int len = snprintf(path, sizeof path, "%s/data", directory);
+    check(len > 0 && (size_t)len < sizeof path, "io test path");
+
+    uint64_t id = UINT64_MAX;
+    status_t result = isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &id);
+    check(result == failure && errno == ENOENT, "open missing file");
+    check(id == UINT64_MAX, "file ID unchanged after missing open");
+    check(isam_io_open(p, path, ISAM_IO_CREATE_NEW, &id) == success,
+        "create POSIX file");
+    check(id <= INT_MAX, "POSIX descriptor token");
+    int fd = (int)id;
+    int flags = fcntl(fd, F_GETFD);
+    check(flags >= 0 && (flags & FD_CLOEXEC) != 0, "close-on-exec");
+    const unsigned char data[] = {1, 2, 3, 4};
+    check(write(fd, data, sizeof data) == (ssize_t)sizeof data,
+        "seed file");
+
+    uint64_t other = UINT64_MAX;
+    result = isam_io_open(p, path, ISAM_IO_CREATE_NEW, &other);
+    check(result == failure && errno == EEXIST, "exclusive create");
+    check(other == UINT64_MAX, "file ID unchanged after duplicate create");
+    check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &other) == success,
+        "open second handle");
+    check(other != id && other <= INT_MAX, "distinct live file handles");
+    check(isam_io_close(p, other) == success, "close second handle");
+    check(isam_io_close(p, id) == success, "close created file");
+    check(fcntl(fd, F_GETFD) == -1 && errno == EBADF, "descriptor closed");
+
+    check(isam_io_open(p, path, ISAM_IO_OPEN_EXISTING, &id) == success,
+        "reopen POSIX file");
+    check(id <= INT_MAX, "reopened descriptor token");
+    unsigned char dest[sizeof data] = {0};
+    check(read((int)id, dest, sizeof dest) == (ssize_t)sizeof dest,
+        "read reopened file");
+    check(memcmp(dest, data, sizeof data) == 0, "reopened bytes");
+    check(isam_io_close(p, id) == success, "close reopened file");
+    check(unlink(path) == 0, "remove io test file");
+    check(rmdir(directory) == 0, "remove io test directory");
+    puts("ISAM POSIX file lifecycle: OK");
+}
+
 int main(void)
 {
     check_env();
@@ -347,6 +397,7 @@ int main(void)
     check_schema_indexes();
     check_schema_index_parts();
     check_io();
+    check_posix_lifecycle();
     return EXIT_SUCCESS;
 }
 #endif

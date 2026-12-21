@@ -88,10 +88,14 @@ implementation. Do not reuse C-ISAM numeric error values as `errno` values.
 ## ISAM-03: Positional byte I/O
 
 **Decision:** Introduce an internal `struct isam_io_ops` interface
-with a borrowed context and read/write callbacks. File IDs and
-offsets are uint64_t; buffer lengths and transfer counts are size_t.
-The file ID identifies an open file in the backend context; it is
-not an operating system descriptor or a persistent WAL identity.
+with a borrowed context and read/write callbacks. File IDs are
+uint64_t, runtime offsets are off_t, and buffer lengths and transfer
+counts are size_t. Require 64-bit or larger off_t; build with
+_FILE_OFFSET_BITS=64. Persistent offsets use explicitly encoded
+fixed-width integers, validated before conversion to off_t.
+
+The file ID is an opaque backend-local token valid only while the
+file is open. It is not a persistent WAL identity.
 
 Each callback attempts one nonzero-length positional transfer and
 returns success or failure. Success reports the actual byte count,
@@ -106,8 +110,18 @@ and their retry policy will be separate operations above this
 primitive. This keeps the backend replaceable by memory,
 fault-injection and transaction implementations.
 
-**Still to decide:** The file lifecycle interface and mapping of
-file IDs to resources, file size and synchronization operations,
+**Decision:** Open and close are also callbacks. Open existing files
+without creation or truncation. Create new files exclusively. Open
+failure leaves the output file ID unchanged. Close consumes the ID,
+including on failure; do not retry close on the Linux target.
+
+The stateless POSIX backend uses the nonnegative descriptor as its
+backend-local token, without a separate table. It opens read/write
+with O_CLOEXEC and creates files with mode 0600 subject to umask.
+Descriptors may be reused after close. Higher layers must not
+interpret the token or serialize it as a persistent identity.
+
+**Still to decide:** File size and synchronization operations,
 the exact-transfer retry policy and durable file identities.
 Extend the interface as each operation is implemented and tested.
 

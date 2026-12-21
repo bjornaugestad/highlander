@@ -2,6 +2,7 @@ TOOLCHAIN ?= gcc
 CC = $(TOOLCHAIN)
 AR ?= ar
 BUILD ?= debug
+CPPFLAGS += -D_FILE_OFFSET_BITS=64
 CFLAGS += -std=gnu17 -Wall -Wextra -Wpedantic -Werror \
     -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
     -Wsign-conversion -pthread
@@ -16,7 +17,7 @@ endif
 
 out = .build/$(TOOLCHAIN)/$(BUILD)
 sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
-    isam_record.c isam_cursor.c isam_check.c isam_io.c
+    isam_record.c isam_cursor.c isam_check.c isam_io.c isam_io_posix.c
 objects = $(sources:%.c=$(out)/%.o)
 
 .PHONY: all check clean
