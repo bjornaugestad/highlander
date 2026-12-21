@@ -84,3 +84,45 @@ the process C `errno` variable.
 `errno` value, including corruption, duplicate keys, end-of-range, and
 resource failures. Record those mappings in `REQUIREMENTS.md` before
 implementation. Do not reuse C-ISAM numeric error values as `errno` values.
+
+## ISAM-03: Positional byte I/O
+
+**Decision:** Introduce an internal `struct isam_io_ops` interface
+with a borrowed context and read/write callbacks. File IDs and
+offsets are uint64_t; buffer lengths and transfer counts are size_t.
+The file ID identifies an open file in the backend context; it is
+not an operating system descriptor or a persistent WAL identity.
+
+Each callback attempts one nonzero-length positional transfer and
+returns success or failure. Success reports the actual byte count,
+including a short transfer or zero. Failure preserves the errno
+supplied by the callback; the dispatch functions leave the caller's
+transfer count unchanged. Failure makes no promise about the state
+of the destination buffer or the file.
+
+The dispatcher does not retry EINTR, loop over short transfers,
+buffer data, synchronize storage or acquire locks. Exact transfers
+and their retry policy will be separate operations above this
+primitive. This keeps the backend replaceable by memory,
+fault-injection and transaction implementations.
+
+**Still to decide:** The file lifecycle interface and mapping of
+file IDs to resources, file size and synchronization operations,
+the exact-transfer retry policy and durable file identities.
+Extend the interface as each operation is implemented and tested.
+
+## ISAM-03: Text collation
+
+**Decision:** Plan for a separate text key type and a configurable
+comparison callback, independent of the storage I/O backend.
+A composite key may use different comparison rules per key part.
+
+Persistent index metadata must identify the collation rule and,
+where applicable, its version. Never persist a callback address.
+Resolve the rule to a function and context when opening an index.
+A changed ordering rule may require rebuilding the index; do not
+silently use an incompatible comparator on an existing tree.
+
+**Still to decide:** The callback signature, registration API,
+collation identifiers, versioning and compatibility checks.
+Implement and test these when key comparison is introduced.

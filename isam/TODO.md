@@ -81,6 +81,29 @@ For adaptations, keep the source rule and link the new contract.
 
 ## ISAM-04  Build and test the standalone library
 
+### First milestone: persistent fixed-length records
+
+Store a record, close the file and environment, terminate the
+process, then reopen from a separate process and read the exact
+bytes by record ID. This milestone does not promise crash recovery.
+Reject unsupported index definitions and variable-length schemas
+rather than silently ignoring them.
+
+- [x] 0015: Positional I/O callback contract and dispatch tests.
+      Test full, short, zero and failed transfers.
+- [ ] 0016: POSIX backend file lifecycle.
+- [ ] 0017: POSIX positional transfers, file size and sync.
+- [ ] 0018: Exact transfers and deterministic fault injection.
+- [ ] 0019: Approve and document the data file format.
+- [ ] 0020: Encode and validate persistent metadata.
+- [ ] 0021: ISAM file create, open and close.
+- [ ] 0022: Insert fixed-length records.
+- [ ] 0023: Retrieve records by ID.
+- [ ] 0024: Test persistence across independent processes.
+
+B+ trees, update/delete, slot reuse, variable-length records,
+locking and transactions are separate milestones.
+
 - [ ] Add embedded tests to the existing build. Start with memory,
       file and failing I/O. Reopen files and compare exact bytes.
 - [ ] Test fixed records, CRUD and slot reuse. Add variable records

@@ -16,7 +16,7 @@ endif
 
 out = .build/$(TOOLCHAIN)/$(BUILD)
 sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
-    isam_record.c isam_cursor.c isam_check.c
+    isam_record.c isam_cursor.c isam_check.c isam_io.c
 objects = $(sources:%.c=$(out)/%.o)
 
 .PHONY: all check clean
@@ -29,7 +29,7 @@ $(out)/%.o: %.c isam.h
 $(out)/libisam.a: $(objects)
 	$(AR) rcs $@ $^
 
-$(out)/isam_test: isam_test.c $(out)/libisam.a
+$(out)/isam_test: isam_test.c isam_io.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 check: $(out)/isam_test

@@ -1,7 +1,9 @@
 #include "isam.h"
+#include "isam_io.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #ifdef CHECK_ISAM
@@ -215,12 +217,136 @@ static void check_schema_index_parts(void)
     puts("ISAM composite key parts and capacity: OK");
 }
 
+struct io_fixture {
+    unsigned char bytes[8];
+    size_t transfer;
+    int error;
+    size_t calls;
+};
+
+static status_t fixture_read_at(
+    void *context,
+    uint64_t file_id,
+    uint64_t offset,
+    void *dest,
+    size_t destsize,
+    size_t *out_nread)
+{
+    assert(context != NULL);
+    assert(dest != NULL);
+    assert(destsize > 0);
+    assert(out_nread != NULL);
+
+    struct io_fixture *p = context;
+    check(file_id == UINT64_C(0x100000001), "read file ID");
+    check(offset == UINT64_C(0x200000002), "read offset");
+    check(destsize == sizeof p->bytes, "read capacity");
+    p->calls++;
+    if (p->error != 0) {
+        *out_nread = 0;
+        return fail(p->error);
+    }
+
+    memcpy(dest, p->bytes, p->transfer);
+    *out_nread = p->transfer;
+    return success;
+}
+
+static status_t fixture_write_at(
+    void *context,
+    uint64_t file_id,
+    uint64_t offset,
+    const void *src,
+    size_t srclen,
+    size_t *out_nwritten)
+{
+    assert(context != NULL);
+    assert(src != NULL);
+    assert(srclen > 0);
+    assert(out_nwritten != NULL);
+
+    struct io_fixture *p = context;
+    check(file_id == UINT64_C(0x100000001), "write file ID");
+    check(offset == UINT64_C(0x200000002), "write offset");
+    check(srclen == sizeof p->bytes, "write length");
+    p->calls++;
+    if (p->error != 0) {
+        *out_nwritten = 0;
+        return fail(p->error);
+    }
+
+    memcpy(p->bytes, src, p->transfer);
+    *out_nwritten = p->transfer;
+    return success;
+}
+
+static void check_io(void)
+{
+    struct io_fixture fixture = {0};
+    const struct isam_io_ops io = {
+        .context = &fixture,
+        .read_at = fixture_read_at,
+        .write_at = fixture_write_at
+    };
+    const uint64_t file_id = UINT64_C(0x100000001);
+    const uint64_t offset = UINT64_C(0x200000002);
+    const unsigned char src[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    unsigned char dest[8] = {0};
+    size_t count = 0;
+
+    fixture.transfer = sizeof src;
+    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+        == success, "full callback write");
+    check(count == sizeof src && fixture.calls == 1, "full write count");
+    check(memcmp(fixture.bytes, src, sizeof src) == 0, "written bytes");
+    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+        == success, "full callback read");
+    check(count == sizeof dest && fixture.calls == 2, "full read count");
+    check(memcmp(dest, src, sizeof dest) == 0, "read bytes");
+
+    fixture.transfer = 3;
+    memset(fixture.bytes, 0, sizeof fixture.bytes);
+    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+        == success, "short callback write");
+    check(count == 3 && fixture.calls == 3, "short write count");
+    check(memcmp(fixture.bytes, src, 3) == 0 && fixture.bytes[3] == 0,
+        "short written bytes");
+    memset(dest, 0, sizeof dest);
+    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+        == success, "short callback read");
+    check(count == 3 && fixture.calls == 4, "short read count");
+    check(memcmp(dest, src, 3) == 0 && dest[3] == 0, "short read bytes");
+
+    fixture.transfer = 0;
+    check(isam_io_read_at(&io, file_id, offset, dest, sizeof dest, &count)
+        == success, "zero byte callback read");
+    check(count == 0 && fixture.calls == 5, "zero read count");
+    check(isam_io_write_at(&io, file_id, offset, src, sizeof src, &count)
+        == success, "zero byte callback write");
+    check(count == 0 && fixture.calls == 6, "zero write count");
+
+    fixture.error = EINTR;
+    count = 123;
+    status_t result = isam_io_read_at(&io, file_id, offset, dest,
+        sizeof dest, &count);
+    check(result == failure && errno == EINTR, "read callback error");
+    check(count == 123 && fixture.calls == 7, "failed read count");
+
+    fixture.error = ENOSPC;
+    result = isam_io_write_at(&io, file_id, offset, src, sizeof src,
+        &count);
+    check(result == failure && errno == ENOSPC, "write callback error");
+    check(count == 123 && fixture.calls == 8, "failed write count");
+    puts("ISAM byte I/O callback contracts: OK");
+}
+
 int main(void)
 {
     check_env();
     check_schema();
     check_schema_indexes();
     check_schema_index_parts();
+    check_io();
     return EXIT_SUCCESS;
 }
 #endif
