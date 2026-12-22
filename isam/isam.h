@@ -174,8 +174,9 @@ status_t isam_tx_record_insert(
 /*
  * Read a fixed-length record from an open file. On success, write
  * its bytes and length; do not touch unused destination capacity.
- * Return ENOENT for an absent ID (including zero), ENOBUFS if the
- * destination is too small, EIO for malformed geometry or slot state.
+ * Return ENOENT for an absent or deleted ID (including zero), ENOBUFS
+ * if the destination is too small for a live record, EIO for malformed
+ * geometry or slot state.
  * On failure out_record_len is unchanged. A payload I/O error may
  * leave dest partially modified. The file is never modified.
  */
@@ -197,7 +198,7 @@ status_t isam_tx_record_get(
 /*
  * Replace the payload of an existing fixed-length record in an open file.
  * srclen must match the configured record length. Return ENOENT for an
- * absent ID and EIO for invalid geometry or slot state. The record ID,
+ * absent or deleted ID and EIO for invalid geometry or slot state. The ID,
  * file size and slot state are unchanged. An I/O failure may leave the
  * payload partially modified. No concurrency or rollback is supported.
  */
@@ -214,6 +215,13 @@ status_t isam_tx_record_update(
     const void *src,
     size_t srclen);
 
+/*
+ * Delete a live fixed-length record. Overwrite its entire payload with
+ * zero bytes before marking the slot deleted. Absent or already deleted
+ * IDs return ENOENT; invalid geometry or state returns EIO. A failed
+ * delete may leave a live record with a partially or fully zeroed
+ * payload. No rollback, sync or physical-media erasure is guaranteed.
+ */
 status_t isam_record_delete(
     struct isam_file *p,
     uint64_t record_id);
@@ -251,8 +259,9 @@ status_t isam_cursor_get(
 status_t isam_cursor_close(struct isam_cursor *p);
 
 /*
- * Validate an existing version 1 data file (header, geometry, slot state).
- * Read-only; payload bytes are opaque. The caller must exclude writers.
+ * Validate an existing version 1 data file (header, geometry, slot state
+ * and zero payloads of deleted slots).
+ * Read-only; live payload bytes are opaque. The caller must exclude writers.
  */
 status_t isam_check(const char *path);
 

@@ -1257,7 +1257,7 @@ static void check_record_get(void)
     fixture.size_error = EACCES;
     check_get_error(p, 1, 4, EACCES);
     fixture.size_error = 0;
-    check(fixture.reads == reads, "invalid get must not read");
+    check(fixture.reads == reads + 2, "small buffers read only slot state");
 
     fixture.budget = 0;
     fixture.read_error = EACCES;
@@ -1281,7 +1281,7 @@ static void check_record_get(void)
 
     int fd = open(path, O_RDWR);
     check(fd >= 0, "open get file for corruption test");
-    const unsigned char bad_states[] = {0, 2, 255};
+    const unsigned char bad_states[] = {2, 255};
     for (size_t i = 0; i < sizeof bad_states; i++) {
         check(pwrite(fd, &bad_states[i], 1, 128) == 1,
             "corrupt first slot state");
@@ -1434,6 +1434,161 @@ static void check_record_update(void)
     check(unlink(path) == 0, "remove update file");
     check(rmdir(directory) == 0, "remove update directory");
     puts("ISAM fixed-length record update and failure handling: OK");
+}
+
+static void check_record_delete(void)
+{
+    char directory[] = "./isam-delete-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create delete directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int n = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(n > 0 && (size_t)n < sizeof path, "delete test path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env != NULL && p != NULL && schema != NULL, "allocate delete objects");
+    struct insert_fixture fixture = {
+        .budget = SIZE_MAX,
+        .max_write = SIZE_MAX
+    };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.get_size = insert_fixture_size;
+    ops.read_at = update_fixture_read;
+    ops.write_at = insert_fixture_write;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, directory) == success, "open delete env");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create delete file");
+    check(isam_file_open(p, env, "data.dat") == success, "open delete file");
+
+    status_t result = isam_record_delete(p, 1);
+    check(result == failure && errno == ENOENT, "delete empty file");
+    const unsigned char first[] = {1, 2, 3, 4};
+    const unsigned char second[] = {5, 6, 7, 8};
+    const unsigned char original[] = {1, 1, 2, 3, 4, 1, 5, 6, 7, 8};
+    const unsigned char partial[] = {1, 0, 0, 3, 4, 1, 5, 6, 7, 8};
+    const unsigned char scrubbed[] = {1, 0, 0, 0, 0, 1, 5, 6, 7, 8};
+    const unsigned char deleted[] = {0, 0, 0, 0, 0, 1, 5, 6, 7, 8};
+    const unsigned char appended[] = {
+        0, 0, 0, 0, 0, 1, 5, 6, 7, 8, 1, 1, 2, 3, 4
+    };
+    uint64_t id;
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 1, "insert first delete record");
+    check(isam_record_insert(p, second, sizeof second, &id) == success
+        && id == 2, "insert second delete record");
+
+    size_t writes = fixture.writes;
+    const uint64_t absent[] = {0, 3, UINT64_MAX};
+    for (size_t i = 0; i < sizeof absent / sizeof absent[0]; i++) {
+        result = isam_record_delete(p, absent[i]);
+        check(result == failure && errno == ENOENT, "delete absent ID");
+    }
+    fixture.size_error = EACCES;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == EACCES, "delete size failure");
+    fixture.size_error = 0;
+    fixture.fake_size = 137;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == EIO, "delete invalid geometry");
+    fixture.fake_size = 0;
+    fixture.read_error = EACCES;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == EACCES, "delete state read failure");
+    fixture.read_error = 0;
+    int fd = open(path, O_RDWR);
+    check(fd >= 0, "open raw delete file");
+    const unsigned char invalid = 255;
+    check(pwrite(fd, &invalid, 1, 128) == 1, "corrupt delete state");
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == EIO, "delete invalid state");
+    const unsigned char live = 1;
+    check(pwrite(fd, &live, 1, 128) == 1, "restore live state");
+    check(close(fd) == 0, "close raw delete file");
+    check(fixture.writes == writes, "invalid delete must not write");
+    check_slot_bytes(path, original, sizeof original);
+
+    fixture.budget = 0;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == ENOSPC, "delete before progress");
+    check_slot_bytes(path, original, sizeof original);
+    fixture.budget = 2;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == ENOSPC, "delete partial scrub");
+    check_slot_bytes(path, partial, sizeof partial);
+    fixture.budget = 4;
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == ENOSPC, "delete state write fails");
+    check_slot_bytes(path, scrubbed, sizeof scrubbed);
+
+    fixture.budget = SIZE_MAX;
+    fixture.max_write = 1;
+    writes = fixture.writes;
+    check(isam_record_delete(p, 1) == success, "delete with short writes");
+    check(fixture.writes == writes + 5, "delete writes payload then state");
+    check_slot_bytes(path, deleted, sizeof deleted);
+    check(isam_check(path) == success, "checker accepts deleted slot");
+
+    writes = fixture.writes;
+    check_get_error(p, 1, 4, ENOENT);
+    check_get_error(p, 1, 0, ENOENT);
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == ENOENT, "update deleted record");
+    result = isam_record_delete(p, 1);
+    check(result == failure && errno == ENOENT, "delete deleted record");
+    check(fixture.writes == writes, "deleted record must not be written");
+    check(isam_file_close(p) == success, "close after delete");
+    check(isam_file_open(p, env, "data.dat") == success, "reopen after delete");
+    check_get_error(p, 1, 4, ENOENT);
+    unsigned char dest[4];
+    size_t len;
+    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
+        && len == sizeof dest && memcmp(dest, second, len) == 0,
+        "delete preserves neighboring record");
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 3, "insert still appends after deletion");
+    check_slot_bytes(path, appended, sizeof appended);
+
+    check(isam_file_close(p) == success, "close delete file");
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove delete file");
+
+    /* Exercise multiple zero-buffer chunks and a nonzero tail. */
+    unsigned char large[8193];
+    memset(large, 0xa5, sizeof large);
+    schema = isam_schema_new(sizeof large, sizeof large);
+    check(schema != NULL, "allocate large record schema");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create large delete file");
+    check(isam_file_open(p, env, "data.dat") == success, "open large delete file");
+    fixture.max_write = SIZE_MAX;
+    check(isam_record_insert(p, large, sizeof large, &id) == success
+        && id == 1, "insert large record");
+    check(isam_record_delete(p, id) == success, "delete large record");
+    fd = open(path, O_RDWR);
+    check(fd >= 0, "open raw large delete file");
+    check(pread(fd, large, sizeof large, 129) == (ssize_t)sizeof large,
+        "read large deleted payload");
+    for (size_t i = 0; i < sizeof large; i++)
+        check(large[i] == 0, "large deleted payload not zero");
+
+    check(isam_check(path) == success, "check large deleted record");
+    const unsigned char nonzero = 0xa5;
+    check(pwrite(fd, &nonzero, 1, 129 + sizeof large - 1) == 1,
+        "corrupt deleted payload tail");
+    result = isam_check(path);
+    check(result == failure && errno == EIO, "checker rejects nonzero deleted payload");
+    check(close(fd) == 0, "close raw large delete file");
+    check(isam_file_close(p) == success, "close large delete file");
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close delete env");
+    isam_env_free(env);
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove large delete file");
+    check(rmdir(directory) == 0, "remove delete directory");
+    puts("ISAM fixed-length record deletion and failure handling: OK");
 }
 
 struct persistence_record {
@@ -1605,7 +1760,7 @@ static void check_checker_io(const char *path)
     assert(path != NULL && *path != '\0');
 
     struct get_fixture fixture = {
-        .budget = 130,
+        .budget = 134,
         .max_read = 17,
         .interrupts = 2
     };
@@ -1631,6 +1786,9 @@ static void check_checker_io(const char *path)
     fixture.budget = 128;
     result = isam_check_io(&ops, path);
     check(result == failure && errno == EACCES, "checker slot read error");
+    fixture.budget = 129;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EACCES, "checker deleted payload read error");
     fixture.budget = 129;
     fixture.read_error = 0;
     result = isam_check_io(&ops, path);
@@ -1687,6 +1845,10 @@ static void check_data_file(void)
     check_dat_case(fd, path, bytes, sizeof bytes, 0);
     check_dat_case(fd, path, valid, sizeof valid, 0);
 
+    memcpy(bytes, valid, sizeof bytes);
+    memset(bytes + 128, 0, 5);
+    check_dat_case(fd, path, bytes, sizeof bytes, 0);
+
     check(fchmod(fd, 0400) == 0, "make checker file read-only");
     check(isam_check(path) == success, "check read-only file");
     check_checker_io(path);
@@ -1731,6 +1893,7 @@ int main(int argc, char *argv[])
     check_record_insert();
     check_record_get();
     check_record_update();
+    check_record_delete();
     check_persistence(argv[0]);
     check_data_file();
     return EXIT_SUCCESS;

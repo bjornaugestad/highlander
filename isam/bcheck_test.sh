@@ -36,9 +36,17 @@ grep -Fx -- "$file: OK" "$directory/stdout" >/dev/null
 test ! -s "$directory/stderr"
 cmp "$file" "$directory/expected"
 
-# Corrupt the state of the second 32-byte record's slot.
+# A deleted slot with a zero payload is valid.
 chmod 600 "$file"
-printf '\000' | dd of="$file" bs=1 seek=161 count=1 conv=notrunc 2>/dev/null
+dd if=/dev/zero of="$file" bs=1 seek=161 count=33 conv=notrunc 2>/dev/null
+cp "$file" "$directory/expected"
+expect_status 0 "$bcheck" "$file"
+grep -Fx -- "$file: OK" "$directory/stdout" >/dev/null
+test ! -s "$directory/stderr"
+cmp "$file" "$directory/expected"
+
+# Corrupt the state of the second 32-byte record's slot.
+printf '\002' | dd of="$file" bs=1 seek=161 count=1 conv=notrunc 2>/dev/null
 cp "$file" "$directory/expected"
 expect_status 1 "$bcheck" "$file"
 test ! -s "$directory/stdout"

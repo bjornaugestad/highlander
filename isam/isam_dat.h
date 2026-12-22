@@ -5,6 +5,7 @@
 #include <sys/types.h>
 
 #define ISAM_DAT_HEADER_LEN 128
+#define ISAM_DAT_SLOT_DELETED 0
 #define ISAM_DAT_SLOT_LIVE 1
 
 /*

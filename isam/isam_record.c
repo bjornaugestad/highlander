@@ -112,6 +112,9 @@ static status_t check_live_slot(const struct isam_file *p, off_t offset)
     if (!isam_io_read_exact(ops, p->fd, offset, &state, sizeof state))
         return failure;
 
+    if (state == ISAM_DAT_SLOT_DELETED)
+        return fail(ENOENT);
+
     if (state != ISAM_DAT_SLOT_LIVE)
         return fail(EIO);
 
@@ -136,11 +139,11 @@ status_t isam_record_get(
     if (!record_offset(p, record_id, &offset))
         return failure;
 
-    if (destsize < p->record_len)
-        return fail(ENOBUFS);
-
     if (!check_live_slot(p, offset))
         return failure;
+
+    if (destsize < p->record_len)
+        return fail(ENOBUFS);
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     if (!isam_io_read_exact(ops, p->fd, offset + 1, dest, p->record_len))
@@ -179,8 +182,31 @@ status_t isam_record_delete(
     uint64_t record_id)
 {
     assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
 
-    (void)p;
-    (void)record_id;
-    return fail(ENOSYS);
+    off_t offset;
+    if (!record_offset(p, record_id, &offset))
+        return failure;
+
+    if (!check_live_slot(p, offset))
+        return failure;
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    const unsigned char zeros[4096] = {0};
+    size_t remaining = p->record_len;
+    off_t pos = offset + 1;
+    while (remaining > 0) {
+        size_t len = remaining < sizeof zeros ? remaining : sizeof zeros;
+        if (!isam_io_write_exact(ops, p->fd, pos, zeros, len))
+            return failure;
+
+        /* The validated slot bounds cover the entire payload. */
+        pos += (off_t)len;
+        remaining -= len;
+    }
+
+    const unsigned char state = ISAM_DAT_SLOT_DELETED;
+    return isam_io_write_exact(ops, p->fd, offset, &state, sizeof state);
 }

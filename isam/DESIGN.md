@@ -220,15 +220,15 @@ payload:
 
 | Slot-relative offset | Width | Meaning |
 | -------------------- | ----- | ------- |
-| 0 | 1 | state; 1 = live |
-| 1 | record_len | opaque application bytes |
+| 0 | 1 | state; 0 = deleted, 1 = live |
+| 1 | record_len | opaque live payload or all zero if deleted |
 
-In version 1, only state 1 is valid. Reserve state 0 for potential
-future use; it does not yet describe a free slot and must not be
-accepted as a live record. All other state values are invalid.
-The one-byte overhead leaves room to introduce deletion state
-without moving records. Enabling other states requires a reviewed
-format compatibility decision.
+Version 1 originally accepted only state 1. Patch 0029 enables the
+reserved state 0 for deleted slots with entirely zeroed payloads.
+All other state values are invalid. Existing live slots are unchanged.
+The header version and slot geometry remain unchanged; older code
+rejects deleted slots with EIO on retrieval or checking. Use 0029
+or newer when working with files containing deleted slots.
 
 No padding, stored record number, or per-slot length is present.
 Slots begin immediately after the header. Alignment of payload
@@ -445,9 +445,11 @@ isam_record_get() uses the existing version 1 layout. Obtain file
 size via io_ops and validate geometry; validate the ID before
 calculating the slot offset. Read and validate the state byte before
 reading the payload. Reject absent records (including reserved ID 0)
-with ENOENT, invalid states and partial slots with EIO. A destination
-too small for the record returns ENOBUFS. Capacity zero is permitted
-with a non-NULL buffer and also returns ENOBUFS for an existing ID.
+with ENOENT, invalid states and partial slots with EIO. Starting
+with 0029 deleted slots also return ENOENT, before checking capacity.
+A destination too small for a live record returns ENOBUFS. Capacity
+zero is permitted with a non-NULL buffer and also returns ENOBUFS
+for a live record.
 
 The file must be open and dest and out_record_len non-NULL. On success,
 copy exactly the record bytes into dest and set out_record_len; unused
@@ -500,15 +502,17 @@ retain their previous access modes.
 
 The data-file checker and isam_file_open() share the header and
 geometry validator, isam_dat_read_metadata(). The checker examines
-each slot's state byte. Only state 1 is valid for version 1.
+each slot's state byte. Patch 0029 adds state 0 and validates that
+its payload contains only zero bytes.
 Malformed geometry or invalid state returns EIO; header and
 underlying I/O errors follow the existing error mapping. Close
 consumes the descriptor and an earlier failure takes precedence
 over a close error. There are no writes, truncation or repairs.
 
 The initial implementation performs one exact read of each slot
-state, with bounded constant memory. It does not read payloads
-or verify payload contents, which are opaque and have no checksum.
+state, with bounded constant memory. It does not read live payloads
+or verify their contents, which are opaque and have no checksum.
+Deleted payloads are read in bounded chunks and checked for zero.
 The caller must exclude concurrent modifications. Index
 checks, richer diagnostics and performance tuning remain separate
 tasks.
@@ -572,3 +576,32 @@ Evidence: check_record_update() in isam_test.c verifies exact bytes,
 short writes, reopen/readback, unchanged neighbor and geometry,
 absent IDs, invalid state, size/read/write errors, partial payload
 writes and retry. The test also runs isam_check() after the update.
+
+## ISAM-04: Fixed-length record deletion (0029)
+
+A successful delete overwrites the entire payload with zeros through
+io_ops, using a fixed 4096-byte buffer, then writes state 0. No record
+ID, file size or neighboring slot changes. No heap allocation is
+needed. Get, update and delete of absent/deleted records return
+ENOENT. Get checks state before destination capacity. Invalid states
+or geometry return EIO. Insert still appends at EOF; reuse is a
+separate task.
+
+A failed delete may leave the slot live with a partly or completely
+zeroed payload. If the slot is still live, retrying delete can finish
+the operation. No automatic rollback, synchronization, concurrency
+or crash-safety is introduced. A later WAL design must preserve the
+required before images and reconcile retention with deletion policy.
+Logical zeroing does not promise physical erasure of storage media,
+prior versions, snapshots, backups or logs.
+
+The checker accepts state 0 only if every payload byte is zero and
+continues to treat live payloads as opaque. It uses bounded memory
+and performs no writes. An older checker rejects state 0 as EIO.
+
+Evidence: check_record_delete() tests exact bytes, absent/deleted
+IDs, state/geometry validation, injected size/read/write errors,
+partial scrub, failure at the state write, retry, short writes,
+neighbor preservation, reopen, append and multichunk scrubbing.
+Checker tests cover zero and nonzero deleted payloads, read errors
+and the CLI's exit status for mixed live/deleted files.
