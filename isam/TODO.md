@@ -228,7 +228,7 @@ bcheck coverage and corruption tests with each persistent structure.
       together. Replace the development format without a legacy reader.
 - [x] 0043c: Persist complete schemas at creation. Validate on open
       and in bcheck. Block unsupported mutations on indexed files.
-- [ ] 0043d: Expose the file-owned schema. Test independent reopen,
+- [x] 0043d: Expose the file-owned schema. Test independent reopen,
       holes, optional primary, all slots, errors and damaged files.
 - [ ] Review add/drop on populated files and temporary index lifetime
       before introducing operations that change the stored schema.

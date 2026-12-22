@@ -234,3 +234,13 @@ status_t isam_file_close(struct isam_file *p)
 
     return success;
 }
+
+const struct isam_schema *isam_file_get_schema(const struct isam_file *p)
+{
+    assert(p != NULL);
+    assert(p->env != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(p->schema != NULL);
+
+    return p->schema;
+}

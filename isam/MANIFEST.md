@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0043c (persistent index definitions).
+Status: standalone prototype through 0043d (read-only schema discovery).
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
@@ -32,7 +32,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0043c |
+| Component | Implemented and tested through 0043d |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -57,7 +57,9 @@ C-ISAM are not promised.
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
 Create persists complete definitions in .dat. Open reconstructs the
-schema. Both checkers validate DEF-1. Until B+ trees are implemented,
+schema. Borrow it with isam_file_get_schema() until the file becomes
+closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
+validate DEF-1. Until B+ trees are implemented,
 indexed files reject record mutations with ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions and cursor
 searches remain ENOSYS stubs. isam_check(path) checks one physical

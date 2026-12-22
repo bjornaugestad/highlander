@@ -2754,7 +2754,16 @@ static void check_physical_cursors(void)
     size_t writes = io.writes;
     check(isam_cursor_open(b, file, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_DESCENDING) == success, "open descending");
+    size_t reads = io.reads;
+    const struct isam_schema *view = isam_file_get_schema(file);
+    check(view && view != schema && isam_schema_get_min_len(view) == 4,
+        "borrow independent schema");
+    for (uint32_t i = 1; i <= ISAM_MAX_INDEXES; i++)
+        check(isam_schema_get_index(view, i) == NULL, "unindexed file");
+
     check(!isam_file_close(file) && errno == EBUSY, "two cursor references");
+    check(isam_file_get_schema(file) == view && io.reads == reads &&
+        io.writes == writes, "busy close preserves schema without I/O");
     check(isam_cursor_first(a) && isam_cursor_first(b), "opposite starts");
     check(!isam_cursor_find(a, "x", 1, ISAM_EQ) && errno == ENOSYS,
         "physical cursor cannot search keys");
@@ -3599,8 +3608,58 @@ static void check_definition_slots(void)
     puts("ISAM DEF-1 fixtures, corruption and 64 full slots: OK");
 }
 
-static void check_stored_definitions(void)
+/* The reader starts after exec and has no creation schema. */
+static void read_stored_schema(const char *directory, bool sparse)
 {
+    assert(directory != NULL && *directory != '\0');
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *file = isam_file_new();
+    check(env && file && isam_env_open(env, directory) &&
+        isam_file_open(file, env, "data"), "schema reader open");
+    const struct isam_schema *schema = isam_file_get_schema(file);
+    check(schema && isam_schema_get_min_len(schema) == 8 &&
+        isam_schema_get_max_len(schema) == 8, "reopened record bounds");
+
+    for (uint32_t id = 1; id <= 64; id++) {
+        const struct isam_index_def *def = isam_schema_get_index(schema, id);
+        if (sparse && id != 2 && id != 64) {
+            check(def == NULL, "unexpected index in a gap");
+            continue;
+        }
+
+        check(def != NULL, "missing index after exec");
+        if (id == 1) {
+            check(isam_index_def_get_flags(def) == ISAM_INDEX_UNIQUE &&
+                isam_index_def_get_nparts(def) == 1, "primary definition");
+            const struct isam_key_part *part = isam_index_def_get_part(def, 0);
+            check(part->key_type == ISAM_KEY_SINT && !part->descending &&
+                part->record_offset == 0 && part->part_len == 8 &&
+                part->byte_order == ISAM_KEY_LITTLE_ENDIAN, "primary part");
+            continue;
+        }
+
+        check(isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES &&
+            isam_index_def_get_nparts(def) == 2, "secondary definition");
+        const struct isam_key_part *a = isam_index_def_get_part(def, 0);
+        const struct isam_key_part *b = isam_index_def_get_part(def, 1);
+        check(a->record_offset == (id - 1) % 8 && a->part_len == 1 &&
+            a->key_type == ISAM_KEY_BYTES && !a->descending &&
+            a->byte_order == 0, "secondary byte part");
+        check(b->record_offset == (id - 1) / 8 && b->part_len == 1 &&
+            b->key_type == ISAM_KEY_UINT && b->descending &&
+            b->byte_order == ISAM_KEY_BIG_ENDIAN, "secondary integer part");
+    }
+
+    check(isam_file_close(file) && isam_env_close(env), "schema reader close");
+    isam_file_free(file);
+    isam_env_free(env);
+}
+
+static void check_stored_definitions(const char *program)
+{
+    assert(program != NULL && *program != '\0');
+
     char dir[] = "./isam-def-XXXXXX";
     char base[128], dat[128], idx[128];
     check(mkdtemp(dir) != NULL, "schema directory");
@@ -3680,6 +3739,7 @@ static void check_stored_definitions(void)
     }
 
     check(close(fd) == 0 && isam_file_open(file, env, "data") &&
+        isam_schema_get_index(isam_file_get_schema(file), 2) &&
         isam_file_close(file), "retry after invalid schema");
     check(unlink(dat) == 0 && unlink(idx) == 0, "remove secondary");
 
@@ -3695,13 +3755,15 @@ static void check_stored_definitions(void)
 
     schema = isam_schema_new(8, 8);
     check(schema && isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) &&
-        isam_schema_add_index_part(schema, 1, 0, 8, ISAM_KEY_SINT),
+        isam_schema_add_index_part(schema, 1, 0, 8,
+            ISAM_KEY_SINT | ISAM_KEY_LITTLE_ENDIAN),
         "full schema primary");
     for (uint32_t i = 2; i <= 64; i++) {
         check(isam_schema_add_index(schema, ISAM_INDEX_DUPLICATES, &id) &&
             id == i && isam_schema_add_index_part(schema, id, (i - 1) % 8, 1,
                 ISAM_KEY_BYTES) && isam_schema_add_index_part(schema,
-                id, (i - 1) / 8, 1, ISAM_KEY_UINT),
+                id, (i - 1) / 8, 1,
+                ISAM_KEY_UINT | ISAM_KEY_BIG_ENDIAN | ISAM_KEY_DESCENDING),
             "full schema secondary");
     }
 
@@ -3723,15 +3785,27 @@ static void check_stored_definitions(void)
     read_fault.budget = SIZE_MAX;
     check(isam_check_pair(&reader, base, &error) && !read_fault.interrupts &&
         isam_file_open(file, env, "data"), "all slots and short reads");
-    for (uint32_t i = 1; i <= 64; i++) {
-        const struct isam_index_def *def = isam_schema_get_index(file->schema, i);
-        check(def && isam_index_def_get_nparts(def) == (i == 1 ? 1U : 2U),
-            "missing stored definition");
+    check(isam_file_close(file) == success, "close full schema");
+    run_persistence_process(program, "--schema-full", dir);
+
+    /* Simulate gaps in a disposable file until drop is implemented. */
+    fd = open(dat, O_RDWR);
+    check(fd >= 0, "open schema fixture");
+    const unsigned char empty[416] = {0};
+    for (uint32_t i = 1; i <= 63; i++) {
+        if (i == 2)
+            continue;
+
+        off_t offset = 128 + (i - 1) * 416;
+        check(pwrite(fd, empty, sizeof empty, offset) == 416,
+            "clear definition slot");
     }
 
-    check(isam_file_close(file) && unlink(dat) == 0 && unlink(idx) == 0,
-        "remove full schema");
-
+    check(close(fd) == 0 && isam_check_pair(&ops, base, &error),
+        "check schema with gaps");
+    run_persistence_process(program, "--schema-sparse", dir);
+    check(unlink(dat) == 0 && unlink(idx) == 0, "remove sparse schema");
+    puts("ISAM schema discovery across exec, full and sparse: OK");
 
     schema = isam_schema_new(8, 8);
     check(schema && isam_file_create(env, "data", schema) &&
@@ -3752,6 +3826,12 @@ int main(int argc, char *argv[])
     assert(argc > 0);
     assert(argv != NULL && argv[0] != NULL);
 
+    if (argc == 3 && (strcmp(argv[1], "--schema-full") == 0 ||
+        strcmp(argv[1], "--schema-sparse") == 0)) {
+        read_stored_schema(argv[2], strcmp(argv[1], "--schema-sparse") == 0);
+        return EXIT_SUCCESS;
+    }
+
     if (argc == 3 && strcmp(argv[1], "--persist-write") == 0) {
         persistence_write(argv[2]);
         return EXIT_SUCCESS;
@@ -3769,7 +3849,7 @@ int main(int argc, char *argv[])
     check_definition_bytes();
     check_bad_definition();
     check_definition_slots();
-    check_stored_definitions();
+    check_stored_definitions(argv[0]);
     check_schema_indexes();
     check_schema_index_parts();
     check_schema_key_directions();

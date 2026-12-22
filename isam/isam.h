@@ -169,6 +169,11 @@ status_t isam_file_open(
  * close leaves the file closed even if an underlying close fails. */
 status_t isam_file_close(struct isam_file *p);
 
+/* Borrow the open file's read-only schema. The schema, definitions
+ * and parts remain valid until the file becomes closed. EBUSY on
+ * close preserves them. Do not free these borrowed objects. */
+const struct isam_schema *isam_file_get_schema(const struct isam_file *p);
+
 /* Handle ownership after failed commit or rollback is still open. */
 status_t isam_tx_begin(
     struct isam_env *p,

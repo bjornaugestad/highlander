@@ -1427,3 +1427,21 @@ Until index maintenance exists, reject record mutations before
 any I/O if any definition is present. Physical reads and the
 independent application counter do not change index entries.
 Changing definitions on an open file is unsupported.
+
+## ISAM-04: Schema discovery (0043d)
+
+C-ISAM 7.2, 2-12 to 2-13, Figures 2-7 and 2-8, uses isindexinfo
+with selector zero for dictionary information and positive numbers
+for key descriptions. This lets a caller discover a file without
+retaining its creation arguments. See CIS72-ID-001 and CIS72-IDX-007.
+
+Return a borrowed const schema from the open file. Open already
+decoded it. Reuse the schema getters without a second description
+format, allocation, I/O or global state. Enumerate IDs 1 through
+ISAM_MAX_INDEXES and skip NULL entries. A gap does not end the list.
+Physical selector zero remains outside the schema. Runtime record
+counts and tree statistics are outside this interface.
+
+The open handle owns the schema and its nested definitions and
+parts. EBUSY on close keeps them valid. Any close that leaves the
+handle closed ends all borrows, including on a backend close error.

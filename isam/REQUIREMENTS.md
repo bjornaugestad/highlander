@@ -421,7 +421,8 @@ live records.
 When: Query metadata and enumerate definitions after reopen.
 Expect: Separate the flag from the count and recover both lengths,
 sizes, count and part definitions.
-Decision: Introspection pending. No global state proposed.
+Decision: Adopt schema discovery in HI-DEF-003. Runtime counts,
+node size and variable-length flags remain outside this interface.
 Test: Cross-check the catalog against the definitions used to build the
 file. Include a localized index after Appendix B review.
 
@@ -979,3 +980,16 @@ Both checkers must reject malformed definitions with EIO.
 For indexed files, insert, update and delete return ENOTSUP without
 writes or a published ID. Reuse the handle on an unindexed file and
 verify normal writes resume. Application IDs remain independent.
+
+## HI-DEF-003 (0043d) Read-only schema discovery
+
+Given an open file, isam_file_get_schema returns its non-NULL,
+file-owned schema, including when no index is defined. Repeated
+calls return the same pointer until the handle becomes closed.
+A close refused with EBUSY preserves the borrow. Do not free the
+result or use it after the file becomes closed.
+
+Test discovery after exec using only the public schema API. Check
+record bounds, all IDs, gaps, flags, part order, offsets, lengths,
+types, direction and resolved byte order. Also verify the schema
+after a failed open followed by a successful retry.
