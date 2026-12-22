@@ -165,7 +165,7 @@ Implement and test these when key comparison is introduced.
 ## ISAM-03: Fixed-length data file, format version 1 (0019)
 
 **Status:** Approved in 0019; header, file lifecycle, insert and get
-implemented through 0024. Independent-process tests (0025) pending.
+implemented through 0024. Independent-process tests passed in 0025.
 The initial implementation supports inserting and reading fixed-length
 records without indexes, deletion, locking or transactions. It uses our own
 format; it does not promise C-ISAM disk compatibility. Variable-length
@@ -462,4 +462,30 @@ both records, reopen, short reads and EINTR, absent IDs including
 UINT64_MAX, insufficient capacity, size/read failures, unexpected
 EOF, invalid states and partial file geometry. It checks output
 length, destination bytes and persisted bytes. Independent-process
-persistence remains the next task (0025).
+persistence is verified separately in 0025.
+
+## ISAM-04: Independent-process persistence (0025)
+
+The test executable has writer and reader modes. The parent starts
+the writer with fork and exec, waits for successful termination
+with waitpid, then starts a fresh reader with fork and exec. The
+parent passes only the directory name; neither child inherits a
+live ISAM object or a descriptor for the data file from the parent
+or the other child.
+
+The writer creates a fixed-length file, inserts two initialized
+32-byte structs with IDs 1 and 2, closes all resources and exits.
+The reader opens the existing file without a schema object and
+retrieves both records in reverse order, comparing every payload
+byte against the expected structs. The parent verifies a 194-byte
+file (128-byte header plus two 33-byte slots) and cleans up.
+
+Evidence: check_persistence() in isam_test.c, run by make check.
+Manual negative controls additionally confirm that the reader fails
+if the file is missing or a payload byte has changed.
+
+This verifies ordinary process restart on the same platform and
+filesystem. It does not verify power-loss durability, crash
+recovery, cross-architecture payload compatibility or simultaneous
+access by multiple processes. No production source or persistent
+format changes were required for this milestone.

@@ -1,8 +1,9 @@
 # Highlander ISAM TODO
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
-Active task: ISAM-04, patch 0025. ISAM-01 and ISAM-02 are open.
-The immediate priority is the independent-process persistence milestone.
+ISAM-04: first persistence milestone complete (0025). ISAM-01 and
+ISAM-02 remain open. Review the next task with the maintainer.
+Next proposed task: read-only data-file checking.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
@@ -126,10 +127,13 @@ rather than silently ignoring them.
       (EIO), corrupt geometry, short reads, unexpected EOF and injected
       I/O errors, ENOBUFS and output length unchanged on failure.
       Read only through io_ops. No explicit transaction is required.
-- [ ] 0025: Test persistence across independent processes.
+- [x] 0025: Test persistence across independent processes.
       Use a real C struct and separate writer/reader processes, with
       the writer exiting before the reader opens. Compare the bytes
-      and record IDs. No crash or power-loss guarantee implied.
+      and record IDs. Evidence: check_persistence(), persistence_write()
+      and persistence_read() in isam_test.c; GCC debug/release and
+      ASan/UBSan (leak detection disabled). No crash or power-loss
+      guarantee implied.
 
 ### After the first milestone
 

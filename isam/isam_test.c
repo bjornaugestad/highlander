@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #ifdef CHECK_ISAM
@@ -1305,8 +1306,147 @@ static void check_record_get(void)
     puts("ISAM fixed-length record retrieval and failure handling: OK");
 }
 
-int main(void)
+struct persistence_record {
+    uint32_t user_id;
+    uint32_t flags;
+    char name[24];
+};
+
+_Static_assert(sizeof(struct persistence_record) == 32,
+    "persistence test requires a padding-free record");
+
+static const struct persistence_record persistence_records[] = {
+    {17, UINT32_C(0x12345678), "Ada"},
+    {42, UINT32_C(0x87654321), "Grace"}
+};
+
+static void persistence_write(const char *directory)
 {
+    assert(directory != NULL);
+    assert(*directory != '\0');
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema =
+        isam_schema_new(sizeof(struct persistence_record),
+            sizeof(struct persistence_record));
+    check(env != NULL && p != NULL && schema != NULL,
+        "allocate persistence writer objects");
+    check(isam_env_open(env, directory) == success, "open writer env");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create persistence file");
+    isam_schema_free(schema);
+    check(isam_file_open(p, env, "data.dat") == success,
+        "open persistence writer file");
+
+    for (size_t i = 0; i < sizeof persistence_records /
+        sizeof persistence_records[0]; i++) {
+        uint64_t id;
+        check(isam_record_insert(p, &persistence_records[i],
+            sizeof persistence_records[i], &id) == success && id == i + 1,
+            "insert persisted struct");
+    }
+
+    check(isam_file_close(p) == success, "close writer file");
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close writer env");
+    isam_env_free(env);
+}
+
+static void persistence_read(const char *directory)
+{
+    assert(directory != NULL);
+    assert(*directory != '\0');
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    check(env != NULL && p != NULL, "allocate persistence reader objects");
+    check(isam_env_open(env, directory) == success, "open reader env");
+    check(isam_file_open(p, env, "data.dat") == success,
+        "open persistence reader file");
+
+    for (size_t i = sizeof persistence_records /
+        sizeof persistence_records[0]; i > 0; i--) {
+        struct persistence_record dest;
+        memset(&dest, 0xaa, sizeof dest);
+        size_t len = 0;
+        check(isam_record_get(p, i, &dest, sizeof dest, &len) == success
+            && len == sizeof dest, "read persisted struct");
+        check(memcmp(&dest, &persistence_records[i - 1], sizeof dest) == 0,
+            "persisted struct bytes differ");
+    }
+
+    check(isam_file_close(p) == success, "close reader file");
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close reader env");
+    isam_env_free(env);
+}
+
+static void run_persistence_process(const char *program, const char *mode,
+    const char *directory)
+{
+    assert(program != NULL && *program != '\0');
+    assert(mode != NULL && *mode != '\0');
+    assert(directory != NULL && *directory != '\0');
+
+    pid_t pid = fork();
+    check(pid >= 0, "fork persistence process");
+    if (pid == 0) {
+        execlp(program, program, mode, directory, (char *)NULL);
+        perror("exec persistence process");
+        _exit(127);
+    }
+
+    int status;
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited == -1 && errno == EINTR);
+
+    check(waited == pid, "wait for persistence process");
+    check(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS,
+        "persistence process failed");
+}
+
+static void check_persistence(const char *program)
+{
+    assert(program != NULL && *program != '\0');
+
+    char directory[] = "./isam-persist-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create persistence directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int n = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(n > 0 && (size_t)n < sizeof path, "persistence file path");
+
+    run_persistence_process(program, "--persist-write", directory);
+    /* The writer has exited. The reader starts with a fresh image. */
+    run_persistence_process(program, "--persist-read", directory);
+
+    struct stat st;
+    check(stat(path, &st) == 0 && st.st_size == 194,
+        "persisted file size");
+    check(unlink(path) == 0, "remove persistence file");
+    check(rmdir(directory) == 0, "remove persistence directory");
+    puts("ISAM persistence across independent processes: OK");
+}
+
+int main(int argc, char *argv[])
+{
+    assert(argc > 0);
+    assert(argv != NULL && argv[0] != NULL);
+
+    if (argc == 3 && strcmp(argv[1], "--persist-write") == 0) {
+        persistence_write(argv[2]);
+        return EXIT_SUCCESS;
+    }
+
+    if (argc == 3 && strcmp(argv[1], "--persist-read") == 0) {
+        persistence_read(argv[2]);
+        return EXIT_SUCCESS;
+    }
+
+    check(argc == 1, "unexpected test arguments");
+
     check_env();
     check_schema();
     check_schema_indexes();
@@ -1319,6 +1459,7 @@ int main(void)
     check_file_lifecycle();
     check_record_insert();
     check_record_get();
+    check_persistence(argv[0]);
     return EXIT_SUCCESS;
 }
 #endif

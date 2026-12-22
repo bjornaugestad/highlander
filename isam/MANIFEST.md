@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through patch 0024 (2026-12-22).
-Next functional patch: 0025, independent-process persistence.
+Status: standalone prototype, through patch 0025 (2026-12-22).
+First persistence milestone complete; review the next task in TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
 relevant sections of [DESIGN.md](DESIGN.md) before making changes.
@@ -27,7 +27,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0024 |
+| Component | Implemented and tested through 0025 |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -54,17 +54,18 @@ partial slot; later open or append rejects inconsistent geometry.
 No concurrent access, atomic transaction, crash recovery, backup
 or power-loss durability guarantee exists in this prototype.
 
-## Immediate objective
+## First milestone (complete)
 
 Store an ordinary C struct, close the file and environment, exit,
 start another process and read the original bytes by record ID.
 
 - 0024: isam_record_get() implemented and tested.
-- 0025: Verify persistence in independent writer/reader processes.
+- 0025: Independent writer/reader process persistence verified.
 
-Finish this small vertical slice before implementing indexes or
-transactions. Do not add infrastructure merely for anticipated
-features. After it passes, review the next tasks in TODO.md.
+The writer closes all ISAM resources and exits; waitpid() confirms
+its exit before the reader starts with exec. The reader compares
+the exact bytes of two C structs by ID. Review the next task in TODO.md
+before implementing indexes or transactions.
 
 The manual extraction work (ISAM-01 and ISAM-02) remains open.
 Continue it alongside subsequent feature design, before settling
@@ -148,10 +149,10 @@ From isam/, the normal test matrix is:
     make check TOOLCHAIN=clang BUILD=release
 
 The tests are in isam_test.c under CHECK_ISAM. The current baseline
-has thirteen reported test groups. GCC debug/release passed on 0024.
+has fourteen reported test groups. GCC debug/release passed on 0025.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0024 with leak detection disabled. Clang was
-not available to the assistant on 0024. Do not treat historical
+ASan/UBSan passed on 0025 with leak detection disabled. Clang was
+not available to the assistant on 0025. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.
