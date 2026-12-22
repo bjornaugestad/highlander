@@ -114,6 +114,22 @@ Test: Reopen and reuse, bounded-memory allocation, mixed delete/insert
 traffic, all-free/all-live files, invalid or duplicate references,
 short and failed I/O and checker consistency.
 
+### HI-IDX-001
+
+Source: Maintainer approval of 4096-byte pages and dictionary design;
+DESIGN.md, IDX-DICT-1.
+Rule: Encode/decode the version 1 dictionary independently of disk
+I/O, with explicit little-endian fields and reserved bytes zero.
+Given: A valid dictionary with two independent list heads.
+When: Encode and decode it.
+Expect: Exactly 4096 encoded bytes and identical logical values.
+Given: A short or invalid dictionary, an unsupported version, or
+unrepresentable length or page extent.
+When: Decode it.
+Expect: Report the specified error and leave output unchanged.
+Decision: adopt.
+Test: check_idx_header() and check_bad_idx_header().
+
 ## Coverage
 
 This is the initial allocation-related extraction only. Other

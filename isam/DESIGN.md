@@ -734,3 +734,60 @@ document and test failure behavior and do not claim crash safety.
 **Status:** Architecture accepted by maintainer. No format changes
 or implementation in this documentation patch.
 Requirements: CIS72-ALLOC-002, HI-ALLOC-002, HI-ALLOC-003.
+
+## ISAM-03: Index dictionary page, version 1 (0030a)
+
+**Decision:** Use 4096-byte index pages, numbered from 0. Page 0
+contains the dictionary. A null page reference is zero; the first
+allocatable page is 1. Page offsets are page_id * page_size.
+All persistent integer fields use unsigned little-endian encoding.
+Do not write native C structures to disk.
+
+C-ISAM's D-2 dictionary has separate free data-record and index-
+node list heads. We retain this distinction but use 64-bit page
+identifiers and 4096-byte pages rather than the original documented
+512/1024-byte nodes. Derive the next append position from file
+geometry rather than duplicating the next-page counter on disk.
+
+### IDX-DICT-1
+
+| Offset | Width | Encoding | Field |
+| ------ | ----- | -------- | ----- |
+| 0 | 8 | ASCII, no NUL | HISAMIDX |
+| 8 | 4 | uint32 LE | format_version = 1 |
+| 12 | 4 | uint32 LE | page_size = 4096 |
+| 16 | 8 | uint64 LE | positive data record length |
+| 24 | 8 | uint64 LE | free_record_head (page ID or 0) |
+| 32 | 8 | uint64 LE | free_page_head (page ID or 0) |
+| 40 | 4056 | bytes | reserved, all zero |
+
+Both list heads are zero in an empty dictionary. If both are
+nonzero, they must differ. The record length must satisfy the same
+bounds as the fixed-length data header; every nonzero page ID must
+denote a whole page whose end offset fits in off_t. Validation of
+actual file size, page type, data-file pairing, list membership and
+cycles belongs to subsequent file and allocator tasks.
+
+The codec has no file I/O. It accepts unaligned buffers and ignores
+bytes beyond the dictionary page. Encode writes exactly one page.
+Outputs are unchanged on failure. A short input, unexpected page
+size, reserved byte, zero length or aliased nonzero head is EIO;
+wrong magic is EINVAL; unsupported version is ENOTSUP; an
+unrepresentable length or page extent is EOVERFLOW.
+
+### Subsequent allocation decisions
+
+Free-record list pages are a persistent stack of record IDs in
+chained pages. The reviewed proposal uses a 16-byte prefix
+(4-byte type, 4-byte count and 8-byte next page) with 510
+eight-byte record IDs per page. Return emptied pages to the free
+index-page list. Exact node encodings and lifecycle, file naming,
+data/index association and recovery rules must be settled before
+those stages. No node codec or allocator is implemented here.
+
+**Evidence:** check_idx_header() verifies independent exact-byte
+fixtures, zero and nonzero heads, 64-bit values, unaligned buffers,
+all truncated lengths, incorrect magic/version/page size, reserved
+bytes, invalid lengths and aliased/overflowing heads. Encode/decode
+failure tests verify unchanged outputs. Existing data header tests
+also pass after extracting the shared endian helpers.

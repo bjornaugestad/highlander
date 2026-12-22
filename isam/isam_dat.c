@@ -1,4 +1,5 @@
 #include "isam_dat.h"
+#include "isam_codec.h"
 #include "isam_io.h"
 #include <assert.h>
 #include <limits.h>
@@ -22,59 +23,7 @@ enum {
 static const unsigned char magic[] = "HISAMDAT";
 
 _Static_assert(sizeof magic - 1 == MAGIC_LEN, "Invalid data magic length");
-_Static_assert(CHAR_BIT == 8, "ISAM requires eight-bit bytes");
 _Static_assert(RESERVED2_OFFSET < ISAM_DAT_HEADER_LEN, "Invalid header layout");
-
-static void encode_uint(unsigned char *dest, size_t width, uint64_t value)
-{
-    assert(dest != NULL);
-    assert(width == 4 || width == 8);
-    assert(width == 8 || value <= UINT32_MAX);
-
-    for (size_t i = 0; i < width; i++) {
-        dest[i] = (unsigned char)(value & UINT64_C(0xff));
-        value >>= 8;
-    }
-}
-
-static uint64_t decode_uint(const unsigned char *src, size_t width)
-{
-    assert(src != NULL);
-    assert(width == 4 || width == 8);
-
-    uint64_t value = 0;
-    for (size_t i = width; i > 0; i--)
-        value = (value << 8) | src[i - 1];
-
-    return value;
-}
-
-static int all_zero(const unsigned char *src, size_t len)
-{
-    assert(src != NULL);
-    assert(len > 0);
-
-    for (size_t i = 0; i < len; i++) {
-        if (src[i] != 0)
-            return 0;
-    }
-
-    return 1;
-}
-
-static status_t validate_record_len(uint64_t record_len)
-{
-    assert(record_len > 0);
-
-    size_t slot_len;
-    off_t slot_len_off;
-    if (__builtin_add_overflow(record_len, 1, &slot_len) ||
-        __builtin_add_overflow(record_len, 1, &slot_len_off) ||
-        slot_len > (size_t)SSIZE_MAX)
-        return fail(EOVERFLOW);
-
-    return success;
-}
 
 status_t isam_dat_header_encode(
     void *dest,
@@ -90,17 +39,17 @@ status_t isam_dat_header_encode(
     if (__builtin_add_overflow(record_len, 0, &disk_len))
         return fail(EOVERFLOW);
 
-    if (!validate_record_len(disk_len))
+    if (!isam_validate_record_len(disk_len))
         return failure;
 
     unsigned char *buf = dest;
     memset(buf, 0, ISAM_DAT_HEADER_LEN);
     memcpy(buf, magic, MAGIC_LEN);
-    encode_uint(buf + VERSION_OFFSET, 4, FORMAT_VERSION);
-    encode_uint(buf + HEADER_LEN_OFFSET, 4, ISAM_DAT_HEADER_LEN);
-    encode_uint(buf + RECORD_FORMAT_OFFSET, 4, RECORD_FORMAT_FIXED);
-    encode_uint(buf + MIN_LEN_OFFSET, 8, disk_len);
-    encode_uint(buf + MAX_LEN_OFFSET, 8, disk_len);
+    isam_encode_uint(buf + VERSION_OFFSET, 4, FORMAT_VERSION);
+    isam_encode_uint(buf + HEADER_LEN_OFFSET, 4, ISAM_DAT_HEADER_LEN);
+    isam_encode_uint(buf + RECORD_FORMAT_OFFSET, 4, RECORD_FORMAT_FIXED);
+    isam_encode_uint(buf + MIN_LEN_OFFSET, 8, disk_len);
+    isam_encode_uint(buf + MAX_LEN_OFFSET, 8, disk_len);
     return success;
 }
 
@@ -119,26 +68,26 @@ status_t isam_dat_header_decode(
     if (memcmp(buf, magic, MAGIC_LEN) != 0)
         return fail(EINVAL);
 
-    if (decode_uint(buf + VERSION_OFFSET, 4) != FORMAT_VERSION)
+    if (isam_decode_uint(buf + VERSION_OFFSET, 4) != FORMAT_VERSION)
         return fail(ENOTSUP);
 
-    if (decode_uint(buf + HEADER_LEN_OFFSET, 4) != ISAM_DAT_HEADER_LEN)
+    if (isam_decode_uint(buf + HEADER_LEN_OFFSET, 4) != ISAM_DAT_HEADER_LEN)
         return fail(EIO);
 
-    if (decode_uint(buf + RECORD_FORMAT_OFFSET, 4) != RECORD_FORMAT_FIXED)
+    if (isam_decode_uint(buf + RECORD_FORMAT_OFFSET, 4) != RECORD_FORMAT_FIXED)
         return fail(ENOTSUP);
 
-    if (!all_zero(buf + RESERVED1_OFFSET, MIN_LEN_OFFSET - RESERVED1_OFFSET)
-        || !all_zero(buf + RESERVED2_OFFSET,
+    if (!isam_all_zero(buf + RESERVED1_OFFSET, MIN_LEN_OFFSET - RESERVED1_OFFSET)
+        || !isam_all_zero(buf + RESERVED2_OFFSET,
             ISAM_DAT_HEADER_LEN - RESERVED2_OFFSET))
         return fail(EIO);
 
-    uint64_t min_len = decode_uint(buf + MIN_LEN_OFFSET, 8);
-    uint64_t max_len = decode_uint(buf + MAX_LEN_OFFSET, 8);
+    uint64_t min_len = isam_decode_uint(buf + MIN_LEN_OFFSET, 8);
+    uint64_t max_len = isam_decode_uint(buf + MAX_LEN_OFFSET, 8);
     if (min_len == 0 || min_len != max_len)
         return fail(EIO);
 
-    if (!validate_record_len(min_len))
+    if (!isam_validate_record_len(min_len))
         return failure;
 
     *out_record_len = (size_t)min_len;

@@ -1,6 +1,7 @@
 #include "isam.h"
 #include "isam_check_internal.h"
 #include "isam_dat.h"
+#include "isam_idx.h"
 #include "isam_env_internal.h"
 #include "isam_io.h"
 #include <errno.h>
@@ -702,6 +703,121 @@ static void check_dat_header(void)
     check(memcmp(header, expected, sizeof expected) == 0,
         "encode modified destination on failure");
     puts("ISAM data header codec and validation: OK");
+}
+
+static void check_bad_idx_header(const unsigned char *src, size_t srclen,
+    int expected)
+{
+    assert(src != NULL);
+    assert(expected != 0);
+
+    struct isam_idx_header header = {123, 456, 789};
+    status_t result = isam_idx_header_decode(src, srclen, &header);
+    check(result == failure && errno == expected, "invalid index dictionary");
+    check(header.record_len == 123 && header.free_record_head == 456 &&
+        header.free_page_head == 789, "index decode changed output on failure");
+}
+
+static void check_idx_header(void)
+{
+    const unsigned char expected[4096] = {
+        'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
+        [8] = 1, [13] = 0x10, [16] = 4
+    };
+    unsigned char bytes[sizeof expected + 2];
+    unsigned char *buf = bytes + 1;
+    memset(bytes, 0xff, sizeof bytes);
+    check(ISAM_IDX_PAGE_SIZE == sizeof expected, "index dictionary page size");
+
+    struct isam_idx_header header = { .record_len = 4 };
+    check(isam_idx_header_encode(buf, sizeof expected + 1, &header)
+        == success, "encode empty index dictionary");
+    check(memcmp(buf, expected, sizeof expected) == 0,
+        "index dictionary exact bytes");
+    check(bytes[0] == 0xff && buf[sizeof expected] == 0xff,
+        "index encode exceeded page");
+
+    struct isam_idx_header decoded = {123, 456, 789};
+    check(isam_idx_header_decode(buf, sizeof expected + 1, &decoded)
+        == success && decoded.record_len == 4 &&
+        decoded.free_record_head == 0 && decoded.free_page_head == 0,
+        "decode empty dictionary with trailing data");
+
+    const unsigned char populated[4096] = {
+        'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
+        [8] = 1, [13] = 0x10, [16] = 4, 3, 2, 1,
+        [24] = 5, 4, 3, 2, 1, [32] = 8, 7, 6, 5, 4
+    };
+    header.record_len = 0x01020304;
+    header.free_record_head = UINT64_C(0x0102030405);
+    header.free_page_head = UINT64_C(0x0405060708);
+    check(isam_idx_header_encode(buf, sizeof expected, &header) == success,
+        "encode populated dictionary");
+    check(memcmp(buf, populated, sizeof populated) == 0,
+        "index dictionary multibyte exact bytes");
+    check(isam_idx_header_decode(populated, sizeof populated, &decoded)
+        == success && decoded.record_len == header.record_len &&
+        decoded.free_record_head == header.free_record_head &&
+        decoded.free_page_head == header.free_page_head,
+        "decode populated dictionary");
+
+    if (SIZE_MAX > UINT32_MAX && SSIZE_MAX > INT32_MAX) {
+        memcpy(buf, expected, sizeof expected);
+        buf[20] = 1;
+        check(isam_idx_header_decode(buf, sizeof expected, &decoded)
+            == success && decoded.record_len == UINT64_C(0x100000004),
+            "decode 64-bit index record length");
+        check(isam_idx_header_encode(buf, sizeof expected, &decoded)
+            == success && buf[20] == 1, "encode 64-bit index record length");
+    }
+
+    for (size_t i = 0; i < sizeof expected; i++)
+        check_bad_idx_header(expected, i, EIO);
+
+    const struct {
+        size_t offset;
+        unsigned char value;
+        int error;
+    } bad[] = {
+        {0, 'X', EINVAL}, {8, 2, ENOTSUP}, {13, 8, EIO},
+        {16, 0, EIO}, {40, 1, EIO}, {4095, 1, EIO}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        memcpy(buf, expected, sizeof expected);
+        buf[bad[i].offset] = bad[i].value;
+        check_bad_idx_header(buf, sizeof expected, bad[i].error);
+    }
+
+    memcpy(buf, expected, sizeof expected);
+    memset(buf + 16, 0xff, 8);
+    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
+    memcpy(buf, expected, sizeof expected);
+    memset(buf + 24, 0xff, 8);
+    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
+    memcpy(buf, expected, sizeof expected);
+    memset(buf + 32, 0xff, 8);
+    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
+    memcpy(buf, expected, sizeof expected);
+    buf[24] = 1;
+    buf[32] = 1;
+    check_bad_idx_header(buf, sizeof expected, EIO);
+
+    memcpy(buf, expected, sizeof expected);
+    header.record_len = (size_t)SSIZE_MAX;
+    status_t result = isam_idx_header_encode(buf, sizeof expected, &header);
+    check(result == failure && errno == EOVERFLOW,
+        "index encode length overflow");
+    check(memcmp(buf, expected, sizeof expected) == 0,
+        "index encode changed destination on length failure");
+
+    header.record_len = 4;
+    header.free_record_head = UINT64_MAX;
+    result = isam_idx_header_encode(buf, sizeof expected, &header);
+    check(result == failure && errno == EOVERFLOW,
+        "index encode page offset overflow");
+    check(memcmp(buf, expected, sizeof expected) == 0,
+        "index encode changed destination on page failure");
+    puts("ISAM index dictionary codec and validation: OK");
 }
 
 static status_t fail_header_write(void *context, int fd, off_t offset,
@@ -1888,6 +2004,7 @@ int main(int argc, char *argv[])
     check_exact_io();
     check_posix_lifecycle();
     check_dat_header();
+    check_idx_header();
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();
