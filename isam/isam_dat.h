@@ -32,4 +32,15 @@ status_t isam_dat_slot_count(
     size_t record_len,
     uint64_t *out_nslots);
 
+struct isam_io_ops;
+
+/* Read and validate the header and geometry of an open data file.
+ * Both outputs remain unchanged on failure.
+ */
+status_t isam_dat_read_metadata(
+    const struct isam_io_ops *ops,
+    int fd,
+    size_t *out_record_len,
+    uint64_t *out_nslots);
+
 #endif

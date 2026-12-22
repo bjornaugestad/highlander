@@ -15,7 +15,8 @@ status_t isam_io_open(
     assert(p->open != NULL);
     assert(path != NULL);
     assert(*path != '\0');
-    assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW);
+    assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW ||
+        mode == ISAM_IO_OPEN_READONLY);
     assert(out_fd != NULL);
 
     int fd = -1;

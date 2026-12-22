@@ -3,7 +3,7 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next proposed task: read-only data-file checking.
+Next proposed task: standalone bcheck utility, then update/delete.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
@@ -140,11 +140,20 @@ rather than silently ignoring them.
 Review the next step with the maintainer. The following is an
 ordered proposal, not approved new file formats or patch numbers.
 
-- [ ] Implement read-only data-file checking and corruption tests.
+- [x] 0026: Implement read-only data-file checking and corruption tests.
+      Validate header, geometry and every slot state through io_ops.
+      Test short reads, EINTR, injected errors and unchanged bytes.
+- [ ] Add a standalone bcheck utility using isam_check().
+- [ ] Review a read-only public file-open mode. The checker already
+      has an internal read-only backend mode.
 - [ ] Complete fixed-record update/delete and define slot reuse.
       Agree on state-byte semantics and format compatibility first.
+- [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
+      separate from reusable slot IDs.
 - [ ] Design and test persistent B+ nodes, key comparison, collation
-      and temporary/persistent index lifecycle.
+      and temporary/persistent index lifecycle. Support zero indexes,
+      optional primary key and physical record-order navigation.
+      Persist index definitions independently of rebuildable nodes.
 - [ ] Implement variable-length records; settle physical layout and
       free-space policy before changing the persistent format.
 - [ ] Establish basic reader/writer synchronization and recovery; see

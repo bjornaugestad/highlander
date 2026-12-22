@@ -6,7 +6,8 @@
 
 enum isam_io_open_mode {
     ISAM_IO_OPEN_EXISTING,
-    ISAM_IO_CREATE_NEW
+    ISAM_IO_CREATE_NEW,
+    ISAM_IO_OPEN_READONLY
 };
 
 /*
@@ -14,7 +15,8 @@ enum isam_io_open_mode {
  * the backend context. The table and context are borrowed by callers.
  * A NULL context is permitted for stateless backends.
  * CREATE_NEW must not overwrite an existing file. OPEN_EXISTING
- * must not create or truncate a file. A descriptor is nonnegative.
+ * must not create or truncate a file. OPEN_READONLY opens an existing
+ * file for reading only. A descriptor is nonnegative.
  * Close consumes it; callers must not retry close after failure.
  *
  * Each callback attempts one transfer of a nonzero length no greater

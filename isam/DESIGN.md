@@ -300,8 +300,8 @@ builds. Never rely on assertions for corrupted persistent data.
 Opening validates the header and file geometry, not every payload.
 Retrieval checks the individual slot state. A read-only consistency
 checker scans all slot states and validates the layout; it must not
-repair, truncate, or rewrite the file. Its implementation and fault
-tests are separate work. Arbitrary payload corruption cannot be
+repair, truncate, or rewrite the file. This is implemented in 0026.
+Arbitrary payload corruption cannot be
 detected by this format.
 
 At this milestone, successful close followed by independent-process
@@ -489,3 +489,44 @@ filesystem. It does not verify power-loss durability, crash
 recovery, cross-architecture payload compatibility or simultaneous
 access by multiple processes. No production source or persistent
 format changes were required for this milestone.
+
+## ISAM-04: Read-only data file checker (0026)
+
+isam_check(path) opens an existing regular data file through the
+read-only io_ops mode. The POSIX backend uses O_RDONLY, O_CLOEXEC
+and O_NONBLOCK, and rejects nonregular files with EINVAL after
+fstat; this avoids blocking on a FIFO. Normal file open and create
+retain their previous access modes.
+
+The data-file checker and isam_file_open() share the header and
+geometry validator, isam_dat_read_metadata(). The checker examines
+each slot's state byte. Only state 1 is valid for version 1.
+Malformed geometry or invalid state returns EIO; header and
+underlying I/O errors follow the existing error mapping. Close
+consumes the descriptor and an earlier failure takes precedence
+over a close error. There are no writes, truncation or repairs.
+
+The initial implementation performs one exact read of each slot
+state, with bounded constant memory. It does not read payloads
+or verify payload contents, which are opaque and have no checksum.
+The caller must exclude concurrent modifications. A CLI, index
+checks, richer diagnostics and performance tuning remain separate
+tasks.
+
+Evidence: check_data_file() in isam_test.c covers empty files,
+valid files, corrupt headers and states, partial slots, read-only
+descriptors, nonregular files and unchanged file contents.
+check_checker_io() covers short reads and EINTR, size, header and
+slot I/O errors, EOF and close failure/error precedence.
+
+## ISAM-03: Optional primary index
+
+C-ISAM 7.2 Programmer's Manual, printed pages 2-12 and 8-18:
+a primary index description with zero key parts permits physical
+record-number access without a primary key. Additional indexes
+may be created later. Highlander therefore keeps zero-index
+creation valid. A record ID identifies a storage slot; a user
+primary key identifies an application record. Do not create a B+
+tree solely for direct fixed-slot record-ID lookup. Design
+persistent index definitions, optional primary-key semantics,
+and physical-order cursors in their respective tasks.

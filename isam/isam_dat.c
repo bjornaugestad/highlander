@@ -1,4 +1,5 @@
 #include "isam_dat.h"
+#include "isam_io.h"
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
@@ -166,6 +167,38 @@ status_t isam_dat_slot_count(
         0, &nslots))
         return fail(EOVERFLOW);
 
+    *out_nslots = nslots;
+    return success;
+}
+
+status_t isam_dat_read_metadata(
+    const struct isam_io_ops *ops,
+    int fd,
+    size_t *out_record_len,
+    uint64_t *out_nslots)
+{
+    assert(ops != NULL);
+    assert(fd >= 0);
+    assert(out_record_len != NULL);
+    assert(out_nslots != NULL);
+
+    unsigned char header[ISAM_DAT_HEADER_LEN];
+    if (!isam_io_read_exact(ops, fd, 0, header, sizeof header))
+        return failure;
+
+    size_t record_len;
+    if (!isam_dat_header_decode(header, sizeof header, &record_len))
+        return failure;
+
+    off_t size;
+    if (!isam_io_get_size(ops, fd, &size))
+        return failure;
+
+    uint64_t nslots;
+    if (!isam_dat_slot_count(size, record_len, &nslots))
+        return failure;
+
+    *out_record_len = record_len;
     *out_nslots = nslots;
     return success;
 }

@@ -243,7 +243,10 @@ status_t isam_cursor_get(
 
 status_t isam_cursor_close(struct isam_cursor *p);
 
-/* Consistency check is read-only. */
+/*
+ * Validate an existing version 1 data file (header, geometry, slot state).
+ * Read-only; payload bytes are opaque. The caller must exclude writers.
+ */
 status_t isam_check(const char *path);
 
 #endif

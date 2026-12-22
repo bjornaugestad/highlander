@@ -1,16 +1,63 @@
 #include "isam.h"
+#include "isam_check_internal.h"
+#include "isam_dat.h"
 #include <assert.h>
 #include <errno.h>
-#include <sys/stat.h>
+
+static status_t check_data(const struct isam_io_ops *ops, int fd)
+{
+    assert(ops != NULL);
+    assert(fd >= 0);
+
+    size_t record_len;
+    uint64_t nslots;
+    if (!isam_dat_read_metadata(ops, fd, &record_len, &nslots))
+        return failure;
+
+    off_t slot_len;
+    if (__builtin_add_overflow(record_len, 1, &slot_len))
+        return fail(EOVERFLOW);
+
+    off_t offset = ISAM_DAT_HEADER_LEN;
+    for (uint64_t i = 0; i < nslots; i++) {
+        unsigned char state;
+        if (!isam_io_read_exact(ops, fd, offset, &state, sizeof state))
+            return failure;
+
+        if (state != ISAM_DAT_SLOT_LIVE)
+            return fail(EIO);
+
+        /* Metadata validation guarantees that the end fits off_t. */
+        offset += slot_len;
+    }
+
+    return success;
+}
+
+status_t isam_check_io(const struct isam_io_ops *ops, const char *path)
+{
+    assert(ops != NULL);
+    assert(path != NULL);
+    assert(*path != '\0');
+
+    int fd;
+    if (!isam_io_open(ops, path, ISAM_IO_OPEN_READONLY, &fd))
+        return failure;
+
+    status_t result = check_data(ops, fd);
+    if (result == failure) {
+        int cause = errno;
+        (void)isam_io_close(ops, fd);
+        return fail(cause);
+    }
+
+    return isam_io_close(ops, fd);
+}
 
 status_t isam_check(const char *path)
 {
     assert(path != NULL);
     assert(*path != '\0');
 
-    struct stat st;
-    if (stat(path, &st) != 0)
-        return failure;
-
-    return fail(ENOSYS);
+    return isam_check_io(isam_io_posix_ops(), path);
 }

@@ -13,17 +13,37 @@ static status_t posix_open(
 {
     assert(path != NULL);
     assert(*path != '\0');
-    assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW);
+    assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_CREATE_NEW ||
+        mode == ISAM_IO_OPEN_READONLY);
     assert(out_fd != NULL);
 
     (void)context;
-    int flags = O_RDWR | O_CLOEXEC;
+    int flags = O_CLOEXEC;
+    if (mode == ISAM_IO_OPEN_READONLY)
+        flags |= O_RDONLY | O_NONBLOCK;
+    else
+        flags |= O_RDWR;
+
     if (mode == ISAM_IO_CREATE_NEW)
         flags |= O_CREAT | O_EXCL;
 
     int fd = open(path, flags, 0600);
     if (fd == -1)
         return failure;
+
+    if (mode == ISAM_IO_OPEN_READONLY) {
+        struct stat st;
+        if (fstat(fd, &st) == -1) {
+            int cause = errno;
+            (void)close(fd);
+            return fail(cause);
+        }
+
+        if (!S_ISREG(st.st_mode)) {
+            (void)close(fd);
+            return fail(EINVAL);
+        }
+    }
 
     *out_fd = fd;
     return success;

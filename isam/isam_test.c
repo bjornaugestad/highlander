@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_check_internal.h"
 #include "isam_dat.h"
 #include "isam_env_internal.h"
 #include "isam_io.h"
@@ -56,7 +57,7 @@ static void check_env(void)
     isam_env_free(first);
 
     status_t result = isam_check(filename);
-    check(result == failure && errno == ENOSYS, "existing check file");
+    check(result == failure && errno == EIO, "empty check file");
     check(unlink(filename) == 0, "unlink failed");
     result = isam_check(filename);
     check(result == failure && errno == ENOENT, "missing check file");
@@ -1430,6 +1431,147 @@ static void check_persistence(const char *program)
     puts("ISAM persistence across independent processes: OK");
 }
 
+static void check_dat_case(int fd, const char *path,
+    const unsigned char *bytes, size_t len, int expected)
+{
+    assert(fd >= 0);
+    assert(path != NULL && *path != '\0');
+    assert(bytes != NULL);
+    assert(len > 0 && len <= 138);
+
+    check(pwrite(fd, bytes, len, 0) == (ssize_t)len, "write checker fixture");
+    check(ftruncate(fd, (off_t)len) == 0, "size checker fixture");
+    status_t result = isam_check(path);
+    check(expected == 0 ? result == success :
+        result == failure && errno == expected, "checker result");
+
+    struct stat st;
+    check(fstat(fd, &st) == 0 && st.st_size == (off_t)len,
+        "checker changed file size");
+    unsigned char actual[138];
+    check(pread(fd, actual, len, 0) == (ssize_t)len, "read checked file");
+    check(memcmp(actual, bytes, len) == 0, "checker modified bytes");
+}
+
+static status_t checker_open(void *context, const char *path,
+    enum isam_io_open_mode mode, int *out_fd)
+{
+    assert(context != NULL);
+    assert(path != NULL && *path != '\0');
+    assert(out_fd != NULL);
+
+    (void)context;
+    check(mode == ISAM_IO_OPEN_READONLY, "checker requested writable file");
+    if (!isam_io_open(isam_io_posix_ops(), path, mode, out_fd))
+        return failure;
+
+    int flags = fcntl(*out_fd, F_GETFL);
+    check(flags >= 0 && (flags & O_ACCMODE) == O_RDONLY,
+        "checker backend opened writable descriptor");
+    return success;
+}
+
+static void check_checker_io(const char *path)
+{
+    assert(path != NULL && *path != '\0');
+
+    struct get_fixture fixture = {
+        .budget = 130,
+        .max_read = 17,
+        .interrupts = 2
+    };
+    const struct isam_io_ops *posix = isam_io_posix_ops();
+    struct isam_io_ops ops = {
+        .context = &fixture,
+        .open = checker_open,
+        .close = posix->close,
+        .read_at = get_fixture_read,
+        .get_size = get_fixture_size
+    };
+    check(isam_check_io(&ops, path) == success && fixture.budget == 0 &&
+        fixture.interrupts == 0, "checker handles short reads and EINTR");
+    fixture.budget = SIZE_MAX;
+    fixture.size_error = EACCES;
+    status_t result = isam_check_io(&ops, path);
+    check(result == failure && errno == EACCES, "checker size failure");
+    fixture.size_error = 0;
+    fixture.budget = 0;
+    fixture.read_error = EACCES;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EACCES, "checker header read error");
+    fixture.budget = 128;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EACCES, "checker slot read error");
+    fixture.budget = 129;
+    fixture.read_error = 0;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EIO, "checker unexpected EOF");
+
+    fixture.budget = SIZE_MAX;
+    ops.close = fail_file_close;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EIO, "checker close failure");
+    fixture.size_error = EACCES;
+    result = isam_check_io(&ops, path);
+    check(result == failure && errno == EACCES,
+        "checker preserves original error on failed close");
+}
+
+static void check_data_file(void)
+{
+    char path[] = "./isam-check-XXXXXX";
+    int fd = mkstemp(path);
+    check(fd >= 0, "create checker file");
+    const unsigned char valid[138] = {
+        'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
+        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4,
+        [128] = 1, 0xde, 0xad, 0xbe, 0xef,
+        1, 0x11, 0x22, 0x33, 0x44
+    };
+    check_dat_case(fd, path, valid, 128, 0);
+    check_dat_case(fd, path, valid, 133, 0);
+    check_dat_case(fd, path, valid, sizeof valid, 0);
+    check_dat_case(fd, path, valid, 127, EIO);
+    check_dat_case(fd, path, valid, 129, EIO);
+    check_dat_case(fd, path, valid, 137, EIO);
+
+    const struct {
+        size_t offset;
+        unsigned char value;
+        int error;
+    } bad[] = {
+        {0, 'X', EINVAL}, {8, 2, ENOTSUP}, {16, 2, ENOTSUP},
+        {12, 127, EIO}, {20, 1, EIO}, {127, 1, EIO},
+        {24, 0, EIO}, {32, 5, EIO},
+        {128, 0, EIO}, {128, 2, EIO}, {133, 0, EIO}, {133, 255, EIO}
+    };
+    unsigned char bytes[sizeof valid];
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        memcpy(bytes, valid, sizeof bytes);
+        bytes[bad[i].offset] = bad[i].value;
+        check_dat_case(fd, path, bytes, sizeof bytes, bad[i].error);
+    }
+
+    /* Payloads are opaque. A changed payload is not detectable. */
+    memcpy(bytes, valid, sizeof bytes);
+    bytes[129] = 42;
+    check_dat_case(fd, path, bytes, sizeof bytes, 0);
+    check_dat_case(fd, path, valid, sizeof valid, 0);
+
+    check(fchmod(fd, 0400) == 0, "make checker file read-only");
+    check(isam_check(path) == success, "check read-only file");
+    check_checker_io(path);
+    check(close(fd) == 0, "close checker fixture");
+    check(unlink(path) == 0, "remove checker file");
+    check(mkfifo(path, 0600) == 0, "create nonregular checker fixture");
+    status_t result = isam_check(path);
+    check(result == failure && errno == EINVAL, "reject FIFO");
+    check(unlink(path) == 0, "remove checker FIFO");
+    result = isam_check(".");
+    check(result == failure && errno == EINVAL, "reject directory");
+    puts("ISAM read-only data file consistency check: OK");
+}
+
 int main(int argc, char *argv[])
 {
     assert(argc > 0);
@@ -1460,6 +1602,7 @@ int main(int argc, char *argv[])
     check_record_insert();
     check_record_get();
     check_persistence(argv[0]);
+    check_data_file();
     return EXIT_SUCCESS;
 }
 #endif
