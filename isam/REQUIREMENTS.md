@@ -993,3 +993,81 @@ Test discovery after exec using only the public schema API. Check
 record bounds, all IDs, gaps, flags, part order, offsets, lengths,
 types, direction and resolved byte order. Also verify the schema
 after a failed open followed by a successful retry.
+
+## ISAM-03: Concurrency and administration (0044a)
+
+### C-ISAM 7.2 reference (October 2001, 000-7897B)
+
+1. Pages 4-11 to 4-12, Manual Record Locking and Waiting for Locks.
+   isread with ISLOCK requests a record lock. The manual describes
+   waiting with fcntl locking and illustrates deadlock with two
+   processes acquiring records in opposite orders. File locking can
+   block an unrelated update to another record.
+2. Pages 5-9 to 5-12, Data Integrity and Locking. Modified records
+   stay locked until iscommit or isrollback. isrelease can release
+   unmodified records. A transactional read alone need not lock a
+   record. The manual warns that an unlocked reader can observe a
+   temporarily inconsistent view. A transaction can span files.
+3. Page 5-8, isrecover, describes recovery from a backup of the
+   files sharing a log and the corresponding log. Page A-3 describes
+   bcheck prompting to rebuild damaged indexes from data records.
+   These passages do not specify an online snapshot algorithm or
+   the internal protocol used during a concurrent tree split.
+
+### Highlander acceptance cases
+
+Accepted targets, unimplemented. Run the concurrency cases with
+threads and with independent processes. Coordinate interleavings
+with barriers. Use a watchdog to detect hangs, not timing to infer
+that two operations overlapped.
+
+#### HI-CON-001 Independent writers
+
+Allow concurrent CRUD without table locks or automatic escalation.
+Pause A after it updates record 100 and releases internal latches,
+before commit. B must be able to update and commit unrelated record
+200 in the same file while A remains paused. Roll A back. Verify
+both records and their indexes. Repeat with a large write set in A
+to expose escalation. Use disjoint keys and no logical conflicts.
+
+#### HI-CON-002 Ownership and contention
+
+Exercise two compatible readers and an incompatible writer.
+Only an owner may promote its read lock. Race two promotions of the
+same record. No unprotected read-to-write gap, lost update or
+indefinite mutual wait is allowed. Test a conflict on a unique key
+that was absent when both transactions began. At most one insert
+may commit for that key. Specify retry and abort results before
+writing executable tests.
+
+#### HI-CON-003 Atomic multi-file transactions
+
+Provide ACID transactions across files within one environment.
+Use an application-managed user and comment deletion. Coordinate a
+concurrent comment insert on the same user so that no committed
+orphan remains. A different user's independent transaction must be
+able to commit. Inject failure between files and during index
+maintenance. After rollback or recovery, verify all records and
+indexes against a valid committed outcome. Ordinary reads must
+remain possible without an explicit caller transaction. Define
+their isolation and cursor visibility before implementation.
+
+#### HI-CON-004 Owner death and recovery
+
+Terminate a writer while holding an internal mutex and separately
+after releasing it while retaining transaction locks. Recover twice.
+Check for orphaned locks, partially published data, stale page
+references and lost acknowledged commits. A survivor must never
+use inconsistent state as though recovery had succeeded.
+
+#### HI-CON-005 Online backup and checking
+
+While writers commit across two files, take an online backup and
+run read-only bcheck on consistent snapshots. Pause the scan and
+verify that independent writes can complete. Restore the backup
+into a clean environment. Each snapshot must reflect one committed
+point in time across its files, including corresponding data and indexes.
+Reject a mixed pre-commit and post-commit pair. Verify that bcheck
+reports a deliberately damaged index in a disposable snapshot
+without altering it. Separate repair and rebuild may exclude other
+access to the affected files for the duration of maintenance.

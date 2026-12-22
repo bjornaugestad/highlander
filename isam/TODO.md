@@ -90,7 +90,7 @@ For adaptations, keep the source rule and link the new contract.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
       Design .var allocation. Define multi-file commit durability.
-- [ ] Decide read isolation, writer serialization and multiprocess
+- [ ] Decide read isolation, promotion and cross-process
       locking. Specify WAL ordering and the recovery boundary. List
       each departure from C-ISAM with its reason in `DESIGN.md`.
 
@@ -232,8 +232,12 @@ bcheck coverage and corruption tests with each persistent structure.
       holes, optional primary, all slots, errors and damaged files.
 - [ ] Review add/drop on populated files and temporary index lifetime
       before introducing operations that change the stored schema.
-- [ ] 0044: Define node layout and capacity. Account for possible
-      future compression. Defer implementing compression.
+- [x] 0044a: Record the concurrency and administration contract in
+      HI-CON-001 through HI-CON-005. Documentation only.
+- [ ] 0044b: Compare latch crabbing and B-link trees. Review split
+      publication, page reuse and WAL implications before deciding
+      node layout and capacity. Allow for future compression and
+      defer its implementation.
 - [ ] 0045: Leaf entries and record references. Start an independent
       sorted in-memory model for randomized checks.
 - [ ] 0046: Internal nodes with inclusive upper bounds and the
@@ -317,7 +321,8 @@ contracts before implementation. Keep index logic in libisam.
 
 - [ ] Decide transaction lifecycle, read isolation and lock ownership.
       Ordinary record operations must not require explicit read
-      transactions. Test concurrent callers with serialized writes.
+      transactions. Specify promotion, conflict and retry outcomes.
+      Test independent writers and contention (HI-CON-001/002).
 - [ ] Define multi-file commit and WAL sequencing (including per-thread
       logs or buffers), recovery, logical full-record CUD images and
       replication order. Separate physical tree recovery from index
@@ -330,10 +335,11 @@ contracts before implementation. Keep index logic in libisam.
       transaction, preserving keys until all dependent deletes are
       identified. Inject failures and verify rollback/recovery of the
       entire cascade, including every affected index (DESIGN.md 0029a).
-- [ ] Run concurrent readers and writers, then multiple processes.
-      Include writer death. Check visibility and lost updates.
-- [ ] Restore a backup into a clean directory and compare records
-      and indexes. Test replication restart at a known commit.
+- [ ] Run HI-CON-003/004 across threads and processes. Test owner
+      death with and without a held mutex and repeat recovery.
+- [ ] Run HI-CON-005 during multi-file commits. Restore a snapshot,
+      compare records and indexes and test maintenance exclusion.
+      Test replication restart at a known commit.
 - [ ] Run debug, release and sanitizer tests. Measure throughput and
       commit latency under documented durability settings.
 

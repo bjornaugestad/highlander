@@ -2,6 +2,9 @@
 
 Working name: isam. Module: highlander/isam.
 Status: standalone prototype through 0043d (read-only schema discovery).
+0044a records accepted concurrency requirements only. The prototype
+still requires externally serialized access. See HI-CON-001 through
+HI-CON-005 in REQUIREMENTS.md and the 0044a decision in DESIGN.md.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
@@ -130,9 +133,9 @@ manual-first workflow in AGENTS.md.
   keys, range searches and bidirectional cursors.
 - Text sorting with a configurable comparison callback and a
   persistent collation identity/version; no persisted addresses.
-- Multiple reader and writer threads in beepdbd. Multiple callers
-  may write concurrently; serial execution of writes is acceptable.
-  Support multiple processes later.
+- One locking and recovery model for concurrent reader and writer
+  threads and processes. Independent writes can proceed in parallel.
+  Ordinary CRUD must not acquire or escalate to a table lock.
 - Ordinary reads must not require explicit transaction begin/end.
   Optional explicit read locks or transactions for consistent groups
   of reads; ownership, visibility and upgrade rules need design.
@@ -142,8 +145,9 @@ manual-first workflow in AGENTS.md.
 - Replication and ordered logical CUD records with complete record
   images where needed for undo/replay. Physical B+ tree recovery
   and logical index rebuilding are separate concerns.
-- Read-only consistency checker in the spirit of bcheck; separate
-  repair, import/export and administration utilities.
+- Online backup and read-only bcheck use consistent snapshots.
+  Separate repair and rebuild may exclude access to affected files.
+  Keep import/export and administration utilities separate.
 - Full-text search and media deduplication/perceptual matching
   are application-level concerns, outside the ISAM library.
   Beep plans to store text posts and comments as variable-length
@@ -162,11 +166,10 @@ manual-first workflow in AGENTS.md.
 - Supply a base name to create and open. Both .dat and .idx are
   required. Variable-length records remain a requirement. The
   future .var component will hold variable data. Its layout is open.
-- Keep future persistent identities, variable-length allocation, lock
-  granularity, reader isolation, WAL ordering, commit and recovery
-  mechanisms open until reviewed. Consider a single serialized
-  writer and pthread mutexes first. Per-thread WAL sequencing
-  and multiprocess locking need particular attention.
+- Start with robust process-shared pthread mutexes for short internal
+  operations. Transaction lock ownership, promotion, isolation, WAL
+  ordering, snapshot mechanism and recovery protocol remain open.
+  Persistent identities and variable-length allocation need review.
 - Later, a dbserver managed by meta_process can handle startup,
   checkpointing and orderly shutdown. Connection workers use the
   library directly; Beep keeps its existing RPC layer.
