@@ -16,7 +16,7 @@ Appendix D lists dictionary, key-description, remainder-storage, B+ tree,
 free-list, and audit-trail nodes as index-file node kinds (D-1). This
 document now covers dictionary and key-description nodes (D-2 to
 D-4), fixed-length data records (D-7), and the documented parts
-of free-list nodes (D-6). Extraction remains incremental.
+of B+ tree and free-list nodes (D-6). Extraction remains incremental.
 
 Chapter 2 says the `.idx` file contains one dictionary block, key-
 description nodes, index nodes, and list nodes; it describes the
@@ -140,6 +140,38 @@ The variable-length extension described by D-7 has additional
 fields and is outside this extraction pass. The manual does not
 say that deleting a record scrubs the complete old payload.
 
+## CIS72-BTREE-NODE — B+ node
+
+Source: D-6, PDF page 330, B+ Tree Node, checked against the
+rendered page. See also 2-14 to 2-22 and 2-26 to 2-29. Offsets
+below retain the printed expressions. The brace spans offsets 2
+through the pointer row. This group repeats for each key entry.
+
+| ID | Offset | Width | Interpretation |
+| --- | ---: | ---: | --- |
+| BT-01 | 0 | 2 | Number of used bytes |
+| BT-02 | 2 | 1 | Prefix count when compressed |
+| BT-03 | 3 | 1 | Trailing blank count when compressed |
+| BT-04 | 4 | k | Key bytes, possibly compressed |
+| BT-05 | 4+k | 2 | Duplicate information when compressed |
+| BT-06 | 6+k | 4 | Data record reference, high bit possibly marks a duplicate |
+| BT-07 | N-2 | 1 | Tree number |
+| BT-08 | N-1 | 1 | Level, with zero identifying leaves |
+
+The table gives no general stride for entries. It does not make
+clear whether N is the allocated length or the used length here.
+The width k is symbolic. Do not assume that a count is physically
+present when its compression option is off. Page 2-29 describes
+a repeated key being replaced by two bytes. Adding two bytes to
+every stored key would be an unsupported reading of the diagram.
+
+Page 2-16 distinguishes child pointers from leaf record references.
+D-6 does not identify the encoding of the internal pointer, the
+optional final unkeyed child or the exact duplicate flag bits.
+Sibling links, prefix restart rules and duplicate ordering cannot
+be inferred from this table. These observations are insufficient
+to construct a binary-compatible decoder.
+
 ## CIS72-FREE-NODE — free-list structure
 
 Sources: 2-22 to 2-24, D-6 (PDF page 330), checked against the
@@ -178,5 +210,5 @@ recreation of a data-record free list.
 ## Not covered in this task
 
 Remainder-storage nodes and variable-length records (D-5, D-7),
-B+ nodes (D-6), audit and transaction formats (D-7 to D-12).
+audit and transaction formats (D-7 to D-12).
 Exact free-list entry and chain encoding remain unknown.

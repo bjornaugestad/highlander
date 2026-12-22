@@ -34,9 +34,10 @@ Check column alignment and footnotes against the rendered pages.
 - [ ] D-5 and D-7. Trace a variable-length record from its data slot
       to the remainder page and slot. Cover fixed records, deletion,
       valid length, allocated space and continuation pointers.
-- [ ] D-6. Map B+ tree entries and both free lists. Check the free-list
-      table against pp. 2-23 to 2-24. It mentions key compression.
-      Flag the ambiguity before assigning meanings to those fields.
+- [x] 0037: Transcribe D-6 B+ node fields and unresolved encodings.
+      See CIS72-BTREE-NODE and the existing CIS72-FREE-NODE.
+- [ ] Resolve unknown pointer and compression layouts if further
+      evidence becomes available. Review both free-list encodings.
 - [ ] D-7 to D-8. Separate the index node for audit configuration
       from the audit records and their before/after images.
 - [ ] D-9 to D-12. Catalogue transaction headers, record types and
@@ -51,6 +52,8 @@ Check column alignment and footnotes against the rendered pages.
 - [x] Create `REQUIREMENTS.md` in structured Markdown. Use a stable
       ID as each heading and the same field names throughout.
       Keep a coverage list by manual section, including omissions.
+- [x] 0037: Extract chapter 2 into CIS72-IDX-001 through 019.
+      Prose acceptance cases only. Decisions remain open.
 - [ ] Chapters 1 to 3. Extract record access, key definitions, types,
       ordering, duplicate handling, partial keys and cursor movement.
 - [ ] Chapters 4 to 6. Extract locking, transaction boundaries,
@@ -189,6 +192,10 @@ ordered proposal, not approved new file formats or patch numbers.
       Constant space per cursor. Scans issue no writes to either file.
 
 ### Next milestone: B+ indexes
+
+- [ ] Review chapter 3 and Appendix B for typed comparisons, per-part
+      direction, collation and equality. Decide duplicate handling
+      and test comparator properties before defining node layouts.
 
 - [ ] Extract composite keys from records and compare them, including
       collation and duplicate ordering. Review the manual first.

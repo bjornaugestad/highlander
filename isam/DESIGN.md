@@ -1030,3 +1030,34 @@ Reuse is visible immediately. Inserts and updates never reposition
 cursors. No snapshot or concurrent mutation guarantee. Callers
 serialize access. The file counts borrowers and refuses close
 while any cursor remains open. No on-disk or locking changes.
+
+## ISAM-03: Chapter 2 review (0037, pending decisions)
+
+See CIS72-IDX-001 through 019 in REQUIREMENTS.md. These are
+engineering hypotheses and review questions, not format decisions.
+
+1. Fixed-prefix parts permit bounded extraction from every record.
+   The schema already checks each range. Decide the total byte limit
+   after accounting for entry overhead and minimum fanout. A count
+   of parts alone cannot bound the space an entry needs.
+2. A mixed-direction index could serve a common query in one scan.
+   Define direction per part independently of cursor traversal.
+   Compare in descriptor order. Reversing a cursor reverses the
+   whole sequence. Test comparator equality, antisymmetry of sign
+   and transitivity before relying on it for tree descent.
+3. Keep logical equality distinct from physical placement. Adding a
+   record ID to every comparison would hide unique-key collisions.
+   Decide how equal keys span leaves and how to find the first one.
+   Review locale identity, availability and comparison semantics
+   before persisting any localized definition.
+4. Inclusive upper bounds explain why the promoted leaf value is
+   still reachable on equality. The sequential split avoids leaving
+   half-empty pages behind an increasing stream. Its singleton
+   result rules out assuming a universal half-full invariant.
+   Empty-node reclamation alone does not specify how to repair
+   ancestors. Keep boundary maintenance, root shrink and duplicates
+   across splits open until tested against the reference cases.
+
+Next review: key parts, directions and typed comparisons. Check
+chapter 3 and Appendix B first. No changes to the public API,
+the 4096-byte page layout or allocation policy in this patch.

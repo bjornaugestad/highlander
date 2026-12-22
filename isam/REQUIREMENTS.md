@@ -295,3 +295,305 @@ Expect: Independent positions, ENOENT at either end, ENODATA
 without a position, preserved positions on transfer errors and
 the new bytes on reuse. File close reports EBUSY until both close.
 Test: check_physical_cursors() in isam_test.c.
+
+## Indexing (0037, ISAM-02)
+
+Chapter 2 of the October 2001 edition, printed pages 2-3 to 2-31.
+The entries below are reference rules and proposed acceptance cases.
+Existing schema or allocator tests cover only the named subset.
+No indexed file operations, new limits or disk layout are approved
+by this extraction. See CIS72-BTREE-NODE for D-6 layout evidence.
+
+| Pages | Subject | Entries |
+| --- | --- | --- |
+| 2-3 to 2-10 | Definitions, flags and mixed directions | 001 to 004 |
+| 2-8 to 2-13 | Lifecycle, physical order and discovery | 005 to 007, CIS72-ID-001 |
+| 2-14 to 2-17 | Levels, routing and lookup | 008 and 009 |
+| 2-18 to 2-22 | Growth, deletion and reuse | 010 to 012 |
+| 2-23 to 2-25 | Allocation and capacity | 013 and 014 |
+| 2-26 to 2-29 | Optional compression | 015 to 017 |
+| 2-30 to 2-31 | Index maintenance, localization and summary | 018 and 019 |
+
+Detailed type semantics (chapter 3), partial searches (isstart and
+isread), localized comparisons (Appendix B), transaction recovery
+and per-call errors need separate review. Tests below use small
+invented fixtures except where a manual figure is identified.
+
+### CIS72-IDX-001
+
+Source: 2-3 to 2-6, 2-10 and 8-10 (isaddindex).
+Rule: Only bytes in the fixed prefix may contribute to an index.
+Given: A record with minimum length 12 and maximum 200.
+When: Define a four-byte part at offset 8, then try offset 9.
+Expect: Only the first range fits, even for a 200-byte record.
+Decision: Already enforced for schema arguments. Disk validation
+pending.
+Test: Accept the boundary. For rejection use malformed metadata once a
+decoder exists. Never trigger a caller assertion.
+
+### CIS72-IDX-002
+
+Source: 2-4 to 2-10, Figures 2-1 to 2-5.
+Rule: Parts select byte ranges by zero-based start, length and type. A
+range can cover only part of a field. Each index has its own ordered
+description.
+Given: Bytes ABCDEFGH, with parts (5,2) then (0,3), both byte keys.
+When: Extract in descriptor order. Change bytes 3, 4 and 7.
+Expect: Both extractions yield FGABC. Changing byte 6 changes the key.
+Decision: Schema stores parts. Extraction pending.
+Test: Check noncontiguous ranges, reverse offsets, embedded zeros and
+independent definitions on the same record.
+
+### CIS72-IDX-003
+
+Source: 2-7/8, 2-10 and 2-31, F-2.
+Rule: Each part defaults to ascending and may independently descend.
+The prose on 2-8 says IDESC but the example and header use ISDESC.
+Given: A byte category ASC and integer score DESC, with (B,9), (A,2),
+(A,7).
+When: Read in key order and then backwards.
+Expect: Forward gives (A,7), (A,2), (B,9). Reverse gives (B,9), (A,2),
+(A,7).
+Decision: Per-part direction pending review. API representation
+pending.
+Test: Verify the first differing part decides. Equal scores must
+compare equal within a category. Reverse traversal must invert the
+complete order.
+
+### CIS72-IDX-004
+
+Source: 2-6 to 2-10, 2-25, 2-31, 8-10 and F-3.
+Rule: Uniqueness applies to the whole selected key. The printed header
+defaults to 8 parts and 120 bytes total. F-3 notes a 16-part, 240-byte
+AF251 variant.
+Given: Two records with the same selected prefixes and different
+unselected suffixes.
+When: Insert both under each uniqueness policy.
+Expect: Unique rejects the second. Duplicate-enabled permits both.
+Equal first parts alone do not imply a collision.
+Decision: Existing limit is 16 parts. Aggregate byte limit and
+duplicate tie order remain open.
+Test: Vary only the final selected byte. Check collisions on insert and
+update, including unchanged data after rejection.
+
+### CIS72-IDX-005
+
+Source: 2-5, 2-8 to 2-11 and 8-10.
+Rule: Creation allows at most the primary. Add a secondary under
+exclusive read/write access by indexing existing records. Dropping a
+secondary requires exclusive access and its descriptor. The primary
+cannot be dropped.
+Given: A populated file with a primary, a hole and two live records.
+When: Build a secondary, traverse it and drop it. Attempt to drop the
+primary.
+Expect: Only the live records appear. Data and other indexes survive.
+Primary removal fails.
+Decision: Pending. The in-memory schema API does not settle file
+creation or locking.
+Test: Test empty and populated files, denied access, duplicate
+definitions and conflicting live keys when adding a unique index.
+Review 8-10 separately for non-rollback and recovery.
+
+### CIS72-IDX-006
+
+Source: 2-11, 2-12/13, Figures 2-7 and 2-8.
+Rule: A zero-part descriptor selects physical access even with other
+indexes. File information uses number 0. Primary number 1 is reserved
+for the primary, and secondary numbering can change.
+Given: Records 1 and 2 whose keys sort in reverse physical order.
+When: Select physical order, select key order and return to physical
+order.
+Expect: Physical traversal gives 1,2 and key traversal gives 2,1. No
+synthetic key is needed.
+Decision: See CIS72-ID-001 and 0033. Stable schema IDs are a local
+choice.
+Test: Repeat without a primary and after adding and dropping a
+secondary.
+
+### CIS72-IDX-007
+
+Source: 2-12/13 (isindexinfo) and F-3.
+Rule: File information reports index count with a variable-length flag,
+maximum record length, node size and record count. Minimum length is
+returned via isreclen. Individual queries describe each key.
+Given: A variable-length file with known bounds, two indexes and three
+live records.
+When: Query metadata and enumerate definitions after reopen.
+Expect: Separate the flag from the count and recover both lengths,
+sizes, count and part definitions.
+Decision: Introspection pending. No global state proposed.
+Test: Cross-check the catalog against the definitions used to build the
+file. Include a localized index after Appendix B review.
+
+### CIS72-IDX-008
+
+Source: 2-14 to 2-16, Figure 2-9.
+Rule: Level zero holds every key with its record reference. Higher
+levels point down one level. A promoted key remains represented at leaf
+level.
+Given: A tree with several internal levels.
+When: Walk from the root and independently enumerate live records.
+Expect: All leaves have equal depth. Each live record has one matching
+leaf entry per index.
+Decision: Proposed tree and checker invariant.
+Test: Check for dangling references, cycles, wrong levels, lost keys
+and duplicate references to the same slot.
+
+### CIS72-IDX-009
+
+Source: 2-15 to 2-17, Figure 2-9.
+Rule: An internal key bounds its child inclusively from above. A
+further unkeyed pointer may cover greater values. Confirm a match at
+the leaf.
+Given: Upper bounds 10 and 20 with an overflow child and distinct keys.
+When: Seek 10, 11, 20, 21 and a missing value inside an interval.
+Expect: Equality goes to the bounded child. Larger values proceed to
+the next interval. A leaf miss stays a miss.
+Decision: Proposed routing. Duplicate boundaries and missing final
+links require design.
+Test: Trace each descent. Repeat in mixed key order. Check that an
+internal match alone never returns a record.
+
+### CIS72-IDX-010
+
+Source: 2-18/19, Figure 2-10.
+Rule: For an ordinary full-node insertion, include the incoming key
+when choosing the median. Split roughly in half and promote a boundary.
+Splits can propagate through the root.
+Given: A four-entry leaf root containing 18, 89, 143, 414.
+When: Insert 44.
+Expect: Leaves contain [18, 44, 89] and [143,414]. A new level routes
+equality with 89 left.
+Decision: Proposed for review. Four is an illustration, not a page
+limit.
+Test: Look up all five after reopen. Force a second root split and
+check every level.
+
+### CIS72-IDX-011
+
+Source: 2-19 to 2-22, Figures 2-11 to 2-13.
+Rule: When the incoming key exceeds all entries in the full node, the
+illustrated strategy puts it alone in a new node.
+Given: The previous fixture with 415 and 416 added to the right leaf.
+When: Insert 417.
+Expect: The full leaf [143, 414, 415, 416] survives. A new leaf holds 417.
+Parent bounds are 89 and 416 followed by the greater branch.
+Decision: Candidate rule. The figures illustrate increasing input.
+Scope for interior nodes and ties needs review.
+Test: Check the illustrated shape and all lookups. Contrast a middle
+insertion and a smaller-than-all insertion. No symmetric optimization
+is assumed.
+
+### CIS72-IDX-012
+
+Source: 2-22 (Removing Keys), 2-24.
+Rule: Deleting a record removes its entry. A node emptied of keys
+becomes available for reuse. The text does not prescribe a minimum
+fill, sibling borrowing or a root-collapse algorithm.
+Given: Two records with equal keys plus a neighboring leaf.
+When: Delete one record, then empty a non-root leaf and allocate again.
+Expect: The other matching record survives the first delete. No
+reachable pointer leads to a freed page. Reuse precedes growth.
+Decision: Removal and reuse required. Repair strategy pending.
+Test: Delete the largest key of a bounded child. Check searches on both
+sides, then delete through an empty tree and reinsert.
+
+### CIS72-IDX-013
+
+Source: 2-23/24, Figure 2-14 and D-6.
+Rule: The index file holds one dictionary plus key descriptions, tree
+nodes and list nodes. Free-list blocks are chained and consumed before
+extending the file.
+Given: Two index roots and a free page from an earlier drop.
+When: Force one node allocation and reopen.
+Expect: Reuse leaves file length unchanged. Each tree keeps its own
+references.
+Decision: Existing page reuse covers allocation only. See
+CIS72-FREE-NODE.
+Test: Extend allocator checks to prove reachability and disjointness of
+both trees, metadata, free pages and record-stack pages.
+
+### CIS72-IDX-014
+
+Source: 2-16 and 2-24/25.
+Rule: With uniform capacity n keys and h levels above leaves, the
+illustration bounds records by n times (n+1)^h. Shorter keys can
+increase capacity and also create collisions.
+Given: A model with n=4 and h=2.
+When: Calculate full capacity and compare two keys differing only
+outside a selected prefix.
+Expect: Capacity is 100. The shortened keys compare equal.
+Decision: Illustrative model only. The 75 percent example is no
+occupancy guarantee.
+Test: Derive actual capacity from the approved page format. Test exact
+fit and one extra entry for each node kind.
+
+### CIS72-IDX-015
+
+Source: 2-26/27, Figure 2-15.
+Rule: LCOMPRESS omits the prefix shared with the preceding key and
+records the length in one byte.
+Given: Consecutive byte strings CAR and CAT.
+When: Encode and decode the second after the first.
+Expect: Two shared bytes and suffix T reconstruct CAT.
+Decision: Pending. Restart rules at page boundaries are unspecified
+here.
+Test: Compare decoded order with plain keys. Exercise zero overlap and
+an invalid count larger than the predecessor.
+
+### CIS72-IDX-016
+
+Source: 2-26 and 2-28, Figure 2-16.
+Rule: TCOMPRESS counts omitted trailing spaces in one byte and can
+combine with prefix compression.
+Given: Two fixed-width keys with a common prefix and two trailing
+spaces.
+When: Round-trip with each technique and both together.
+Expect: Restore the original widths and spaces. Internal spaces
+survive.
+Decision: Pending.
+Test: Exercise all-space keys, embedded zero bytes and counts that
+would exceed the defined width.
+
+### CIS72-IDX-017
+
+Source: 2-26 and 2-29, Figure 2-17.
+Rule: DCOMPRESS substitutes a two-byte indication for repeated keys.
+COMPRESS combines all three techniques.
+Given: Three equal keys associated with different records.
+When: Traverse, remove one occurrence and reopen.
+Expect: Every surviving record remains accessible. Compression cannot
+change logical multiplicity.
+Decision: Pending. D-6 leaves flag encoding unclear.
+Test: Compare all eight combinations against plain traversal where
+duplicates are allowed. Check deletion of the first copy.
+
+### CIS72-IDX-018
+
+Source: 2-30 (index maintenance).
+Rule: More affected indexes imply more update work. The manual suggests
+building an occasional index for batch processing and dropping it
+afterwards.
+Given: Two indexes on disjoint fields plus an unindexed payload.
+When: Rewrite the payload, then one indexed field.
+Expect: The first rewrite preserves both logical orders. Only the
+affected order may change on the second.
+Decision: Functional test proposed. Temporary index lifetime remains
+open.
+Test: Verify lookups before and after reopen. Treat timing examples as
+workload observations, never acceptance thresholds.
+
+### CIS72-IDX-019
+
+Source: 2-10, 2-13 and 2-31.
+Rule: Localized character fields can use a specific collation. The
+manual refers to Appendix B for creation and discovery.
+Given: Two strings ordered differently by byte order and a chosen test
+collation.
+When: Build one index of each kind, traverse and reopen.
+Expect: Each index reproduces its own order.
+Decision: Pending Appendix B review. Highlander must decide how to
+identify a comparator on reopen.
+Test: Specify equal-weight strings, uniqueness and missing collation
+behavior before coding. Test that reversing traversal leaves equality
+unchanged.
