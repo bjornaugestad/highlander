@@ -193,21 +193,50 @@ ordered proposal, not approved new file formats or patch numbers.
 
 ### Next milestone: B+ indexes
 
-- [ ] Review chapter 3 and Appendix B for typed comparisons, per-part
-      direction, collation and equality. Decide duplicate handling
-      and test comparator properties before defining node layouts.
+The sequence is provisional. Split work into subpatches as needed.
+Each change needs failing tests before implementation. Review new
+contracts and on-disk layouts before coding. Include read-only
+bcheck coverage and corruption tests with each persistent structure.
 
-- [ ] Extract composite keys from records and compare them, including
-      collation and duplicate ordering. Review the manual first.
+- [x] 0038: Review key types and localized order. See CIS72-TYPE-001
+      through 005, CIS72-GLS-001 through 005 and HI-KEY-001/002.
+- [ ] 0039: Per-part ASC/DESC in the in-memory schema. Preserve the
+      distinction between part direction and cursor direction.
+- [ ] 0040: Extract composite keys in descriptor order from the fixed
+      prefix, checking offsets, total size and output bounds.
+- [ ] 0041: Compare bytes and typed integers. Settle input encoding,
+      text callback contract, collation scope, identity and version.
+      Test equality, ordering laws, mixed directions and unaligned data.
+- [ ] 0042: Define unique collisions, duplicate order, equal-weight
+      text and lookups that cross leaf boundaries.
+- [ ] 0043: Persist definitions separately from rebuildable nodes.
+      Cover zero indexes, optional primary and reopening. Review
+      creation, drop and temporary versus persistent lifetime.
+- [ ] 0044: Define node layout and capacity. Account for possible
+      future compression. Defer implementing compression.
+- [ ] 0045: Leaf entries and record references. Start an independent
+      sorted in-memory model for randomized checks.
+- [ ] 0046: Internal nodes with inclusive upper bounds and the
+      greater-than branch. Check equality at separator keys.
+- [ ] 0047: Tree lookup, misses and boundary matches.
+- [ ] 0048: Insert into non-full nodes.
+- [ ] 0049: Median splits, parent propagation and root growth.
+- [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
+      original leaf and new singleton. Review interior and tie cases.
+- [ ] 0051: Delete entries, repair ancestors and release empty pages.
+      Defer general redistribution and merging until justified.
+- [ ] 0052: Indexed cursors, partial searches and traversal in both
+      directions. Keep physical order available.
+- [ ] 0053: Integrate CRUD and cross-check data, keys and allocation
+      in bcheck. Follow 0029a for deletion. Preserve original keys
+      and undo information before wiping. Remove only the matching
+      duplicate ID. Carry rollback cases into transaction testing.
 
-- [ ] Design and test persistent B+ nodes, key comparison, collation
-      and temporary/persistent index lifecycle. Support zero indexes,
-      optional primary key and physical record-order navigation.
-      Persist index definitions independently of rebuildable nodes.
-- [ ] Implement indexed deletion as specified in DESIGN.md (0029a).
-      Preserve original keys and required undo information before
-      nulling the payload; remove only the matching record ID from
-      nonunique indexes. Test rollback and reuse with multiple indexes.
+From 0045 onward, use repeatable seeds and log failing operations.
+Compare every supported operation against the model in batches,
+including reopen, slot reuse, index mutations and later updates.
+Check the complete ordered sequence of keys and IDs, failed lookups
+and counts. Avoid sharing the tree's comparison implementation.
 
 ### Remaining work, order open
 

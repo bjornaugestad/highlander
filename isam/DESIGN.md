@@ -1061,3 +1061,45 @@ engineering hypotheses and review questions, not format decisions.
 Next review: key parts, directions and typed comparisons. Check
 chapter 3 and Appendix B first. No changes to the public API,
 the 4096-byte page layout or allocation policy in this patch.
+
+## ISAM-03: Key comparison review (0038)
+
+Read with the existing Text collation decision and the reference
+cases in REQUIREMENTS.md. These are review notes, not new API or
+format decisions.
+
+1. A record is opaque to CRUD. Extracting a numeric key requires an
+   interpretation of the selected bytes. Informix supplies conversion
+   routines and defines the integer encoding (3-11). Our metadata
+   encoding does not determine how a caller filled a C struct.
+   Choose the input convention before testing signed and unsigned
+   order. A native representation is convenient for direct structs
+   but carries portability costs. Keep input decoding separate from
+   eventual persistent key encoding. Never assume aligned addresses.
+2. Treat per-part direction as an attribute of the key definition.
+   Cursor direction reverses the complete order. An ascending part
+   followed by a descending part must work in both traversal orders.
+   Compare signs, including a callback returning INT_MIN. Negating
+   an arbitrary negative result can overflow.
+3. Informix ties the localized sequence to the file. A likely reason
+   is to allow a single dictionary setting and a uniform check on
+   reopen. Distinguish a choice of bytes versus localized text per
+   part from a choice of several different locales in one file.
+   A single shared localized rule is the simplest candidate. Multiple
+   such rules would depart from B-9 and need separate justification.
+4. The comparator address and its context are process-local. Resolve
+   a persistent identity for every user of the tree, including bcheck
+   and rebuild. An unavailable rule is a configuration problem.
+   A changed rule can invalidate separators and uniqueness even if
+   every stored byte is intact. Never substitute byte comparison.
+   Decide how to report resolution failure separately from equality
+   and how to handle invalid input before choosing a callback ABI.
+5. Test with a deterministic local comparison function. Exercise
+   different bytes of equal weight, an embedded zero, common prefixes
+   and a later part breaking a tie. Machine locale installation should
+   not determine test results. Keep the independent reference model
+   separate from production comparison, split and traversal code.
+
+The next isolated change is per-part ASC/DESC in the schema. It
+does not require selecting a collation provider, integer byte order
+or persisted node layout.

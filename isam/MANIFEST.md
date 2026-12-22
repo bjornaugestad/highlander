@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0035, documentation through 0037.
+Status: standalone prototype through 0035, documentation through 0038.
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -169,8 +169,11 @@ Keep three types of information distinct:
 The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [REQUIREMENTS.md](REQUIREMENTS.md) and CIS72-BTREE-NODE in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
-in [DESIGN.md](DESIGN.md). Extraction remains incremental. Cite the
-October 2001 edition, part number 000-7897B, and printed page
+in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
+localized order (chapter 3 and Appendix B). See the B+ index plan
+in [TODO.md](TODO.md) before starting 0039. No comparator or new
+index layout has been implemented. Extraction remains incremental.
+Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design
 rationale as source facts or infer verified behavior from TODO.md.

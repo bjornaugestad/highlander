@@ -590,10 +590,198 @@ Rule: Localized character fields can use a specific collation. The
 manual refers to Appendix B for creation and discovery.
 Given: Two strings ordered differently by byte order and a chosen test
 collation.
-When: Build one index of each kind, traverse and reopen.
+When: Build one index per file, traverse and reopen.
 Expect: Each index reproduces its own order.
-Decision: Pending Appendix B review. Highlander must decide how to
+Decision: See CIS72-GLS-002 through 005. Decide how to
 identify a comparator on reopen.
 Test: Specify equal-weight strings, uniqueness and missing collation
 behavior before coding. Test that reversing traversal leaves equality
 unchanged.
+
+## Key types and collation (0038, ISAM-02)
+
+Scope: Chapter 3 and Appendix B as they affect indexed comparison.
+The reference is C-ISAM 7.2, October 2001. Printed pages below.
+Examples describe acceptance cases, not executable or passed tests.
+HI-KEY entries are Highlander proposals. No new disk format, supported
+type, callback signature or error mapping is approved here.
+
+| Pages | Coverage |
+| --- | --- |
+| 3-3 to 3-8 | TYPE-001 and 003, record layout and numeric fields |
+| 3-9 to 3-12 | TYPE-002 to 004, character and numeric conversions |
+| 3-13 to 3-19, F-10 | TYPE-005, packed decimal comparison only |
+| B-2 to B-8 | GLS-001 and 002, locale identity and ordering |
+| B-8 to B-12 | GLS-002 to 005, creation, discovery, access and checks |
+
+Conversion function inventory, decimal arithmetic, GLS installation,
+legacy migration and glfiles options (B-12 to B-16) remain outside
+this pass. Figures 3-2 and 3-4 and the B-8 mapping were checked
+against the rendered pages. See CIS72-IDX-001 through 004 and 019.
+
+### CIS72-TYPE-001
+
+Source: 3-3 to 3-8, Figures 3-1 to 3-6.
+Rule: Each key part supplies its position, type and byte length.
+Non-key bytes need no field declarations. Only the fixed prefix of
+a variable-length record can supply key material.
+Given: Two records with the same key ranges and different padding,
+non-key fields and variable tails.
+When: Extract the same composite key from both.
+Expect: Identical parts in declaration order.
+Decision: adapt. Retain the fixed-prefix constraint. Numeric parts need
+no alignment assumption.
+Test: Place a four-byte integer at offset one. End another part
+exactly at the minimum record length. Check unchanged input bytes.
+
+### CIS72-TYPE-002
+
+Source: 3-4, 3-9 (ldchar and stchar), B-7/8.
+Rule: CHARTYPE uses values 0 through 255 in code-set order. Fixed
+character storage uses blank padding without a required terminator.
+The conversion helpers bridge this convention and C strings.
+Given: A four-byte character field containing AB and two spaces.
+When: Convert to a C string and back using the reference convention.
+Expect: The field again occupies four bytes with trailing blanks.
+Decision: adapt. Keep ISAM_KEY_BYTES opaque. No implicit trimming,
+padding, case conversion or C string interpretation. See HI-KEY-001.
+Test: Distinguish conversion of character fields from raw extraction.
+
+### CIS72-TYPE-003
+
+Source: 3-4 to 3-7, 3-10/11 (ldint, stint, ldlong, stlong).
+Rule: INTTYPE and LONGTYPE are signed, respectively two and four
+bytes, most significant byte first in data and index files.
+Given: The value 258 represented in each reference width.
+When: Store using the corresponding reference conversion.
+Expect: Hex 01 02 and 00 00 01 02 respectively, on either host order.
+Decision: adapt. Reference only. This concerns integer fields, not every
+dictionary or pointer field in Appendix D. Highlander payloads stay
+opaque. Numeric interpretation for indexing needs an explicit rule.
+Test: Contrast 255 and 256, then compare a negative value with zero.
+Unsigned byte ordering alone cannot implement signed numeric order.
+
+### CIS72-TYPE-004
+
+Source: 3-4, 3-6, 3-11/12 and 3-19.
+Rule: FLOATTYPE and DOUBLETYPE depend on the machine representation.
+The general portability discussion on 3-7 has this exception.
+Given: A file produced with a different floating-point layout.
+When: Considering a numeric key over the original bytes.
+Expect: No portable interpretation follows from the type name alone.
+Decision: defer. Outside the current byte and integer scope.
+Test: Before adoption specify representation, signed zero, NaN and
+infinities. Do not default to byte ordering for numeric floats.
+
+### CIS72-TYPE-005
+
+Source: 3-13 and 3-19 (DECIMALTYPE), F-10 (packed storage).
+Rule: The decimal index equivalence to CHARTYPE concerns a sortable
+packed representation. F-10 describes unsigned byte comparison,
+base-100 digits and lengths from 2 to 17 bytes.
+Given: Equal-width packed encodings of negative, zero and positive
+values produced by a reference converter.
+When: Sort by unsigned bytes.
+Expect: Numeric order. This does not apply to arbitrary decimal text.
+Decision: defer. No packed codec inferred here.
+Test: Require verified reference vectors before implementing it.
+
+### CIS72-GLS-001
+
+Source: B-2 to B-7 (locale names and CLIENT_LOCALE), B-10.
+Rule: Language, territory, code set and an optional modifier select
+the locale. The default when unset is en_us.8859-1. Invalid settings
+may cause the reference to build an index with default settings.
+Given: Dictionary and telephone-book rules for one language.
+When: Select a rule and later request an unavailable rule.
+Expect: The modifier can matter. Reference fallback risks creating
+an unintended order.
+Decision: adapt. Highlander must not silently substitute an incompatible
+order. Creation failure policy remains to be specified.
+Test: Distinguish an absent request from an unresolvable explicit one.
+
+### CIS72-GLS-002
+
+Source: 1-13/14, 2-31, B-7 to B-10, Figure B-1.
+Rule: CHARTYPE uses code-set order. NCHARTYPE uses localized order.
+A localized index can be created by isbuild or isaddindex. B-9
+requires one collation sequence across all indexes of a file.
+Given: A localized index using sequence A.
+When: Request another localized index using incompatible sequence B.
+Expect: The combination violates the reference requirement. B-9
+does not specify the exact rejection point or errno.
+Decision: pending. Keep type selection separate from locale scope. Review
+one shared localized rule versus independent rules per part.
+Test: Use two files for incompatible orders. Check that one file's
+order cannot accidentally change the other's.
+
+### CIS72-GLS-003
+
+Source: B-11, 8-33 (isglsversion), 8-38 (islanginfo), D-2/3.
+Rule: isglsversion reports presence (1), absence (0) or failure
+(-1). Despite its name it does not return a comparator version.
+islanginfo identifies the associated specification when present.
+See DICT-012 and DICT-027 in CISAM-7.2-FORMAT.md.
+Given: A localized file, a plain file and a nonexistent path.
+When: Inspect each by name from a fresh process.
+Expect: Distinct present, absent and error results. The localized
+file identifies the rule. No callback address survives a restart.
+Decision: adapt. Keep persistent rule identity separate from runtime
+resolution. D-3's 36 bytes do not establish the string encoding.
+Test: Resolve the same identity to a new function context on reopen.
+
+### CIS72-GLS-004
+
+Source: 1-14, 1-21, B-11 (localized lookup and modification).
+Rule: Lookup using an incompatible collation fails. Programs that
+modify indexed records must select the matching locale.
+Given: A tree built under A and a client configured for B.
+When: Seek through the localized index.
+Expect: Failure. The mismatch must not look like an absent key.
+Decision: pending. The cited rule does not establish failure at file open.
+Highlander must choose when to resolve and reject mismatches.
+Test: Exercise missing, changed and matching rules before lookup
+and mutation. Verify both files remain unchanged on refusal.
+
+### CIS72-GLS-005
+
+Source: B-12 (bcheck), B-6/7 and B-11.
+Rule: For localized indexes the reference checker requires
+INFORMIXDIR and CLIENT_LOCALE and checks the selected locale.
+Given: A structurally valid localized tree built under A.
+When: Check under A, under B and with configuration missing.
+Expect: Only a matching, configured check can certify ordering.
+The default from B-7 does not override the B-12 utility requirement.
+Decision: adapt. Reuse the comparison contract in Highlander's checker.
+The mechanism for loading user rules in a separate process is open.
+Test: Distinguish unavailable comparison from incorrect tree order.
+Include an ordinary byte index requiring no locale provider.
+
+### HI-KEY-001
+
+Source: Highlander isam.h, isam_schema.c and DESIGN.md.
+Rule: Proposed order for equal-length byte parts is unsigned
+lexicographic order over all bytes. Integer keys use the declared
+signedness and width, with the payload convention still to decide.
+Given: Hex 41 00 7f, 41 00 80 and 41 00 ff.
+When: Compare in both directions.
+Expect: Ascending order as listed, even past zero. Descending
+reverses the result. Equal values stay equal in both directions.
+Decision: pending. Proposed for 0039 to 0041. No public signature chosen.
+Test: Cover widths 1, 2, 4 and 8. Include extrema, zero, unaligned
+input and differences that overflow subtraction. Compare triples
+for transitivity and swap operands to verify opposite signs.
+
+### HI-KEY-002
+
+Source: Highlander DESIGN.md, CIS72-IDX-003/004 and 019.
+Rule: Proposed logical equality uses all declared parts before any
+physical duplicate ordering. The manual sections reviewed do not
+settle ties between distinct byte strings of equal collation weight.
+Given: A test comparator equating A and a, followed by a numeric part.
+When: Compare (A,2), (a,2) and (a,3), each at a different record ID.
+Expect: The first two compare equal. The third differs. If adopted,
+a unique index rejects the second and a duplicate index retains both.
+Decision: pending. Review equality, tie order and key search.
+Test: Reverse the numeric part. Check equal pairs, a duplicate run
+across a leaf boundary, lookup, deletion of one ID and reopen.
