@@ -871,6 +871,154 @@ static status_t fail_file_unlink(void *context, const char *path)
     return fail(EACCES);
 }
 
+static void check_bad_idx_open(const struct isam_io_ops *ops,
+    const char *path, int expected)
+{
+    assert(ops != NULL && path != NULL && *path != '\0');
+    assert(expected != 0);
+
+    int fd = -1;
+    struct isam_idx_header header = {123, 456, 789};
+    uint64_t npages = 321;
+    status_t result = isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY,
+        &fd, &header, &npages);
+    check(result == failure && errno == expected, "invalid index open");
+    check(fd == -1 && npages == 321 && header.record_len == 123 &&
+        header.free_record_head == 456 && header.free_page_head == 789,
+        "failed index open changed outputs");
+}
+
+static status_t fail_idx_size(void *context, int fd, off_t *out_size)
+{
+    assert(fd >= 0 && out_size != NULL);
+
+    (void)context;
+    (void)fd;
+    (void)out_size;
+    return fail(EACCES);
+}
+
+static status_t track_idx_close(void *context, int fd)
+{
+    assert(context != NULL);
+    assert(fd >= 0);
+
+    size_t *closed = context;
+    (*closed)++;
+    return fail_file_close(NULL, fd);
+}
+
+static void check_idx_lifecycle(void)
+{
+    char directory[] = "/tmp/isam-idx-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create index test directory");
+    char path[sizeof directory + sizeof "/data.idx"];
+    int len = snprintf(path, sizeof path, "%s/data.idx", directory);
+    check(len > 0 && (size_t)len < sizeof path, "index test path");
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    check_bad_idx_open(ops, path, ENOENT);
+    check(isam_idx_create(ops, path, 4) == success, "create index file");
+    status_t result = isam_idx_create(ops, path, 8);
+    check(result == failure && errno == EEXIST, "exclusive index create");
+
+    int fd;
+    struct isam_idx_header header;
+    uint64_t npages;
+    check(isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY,
+        &fd, &header, &npages) == success, "open index read-only");
+    check((fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDONLY,
+        "index opened read-only");
+    check(header.record_len == 4 && header.free_record_head == 0 &&
+        header.free_page_head == 0 && npages == 1, "empty index metadata");
+    const unsigned char expected[4096] = {
+        'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
+        [8] = 1, [13] = 0x10, [16] = 4
+    };
+    unsigned char bytes[sizeof expected];
+    check(isam_io_read_exact(ops, fd, 0, bytes, sizeof bytes) == success &&
+        memcmp(bytes, expected, sizeof bytes) == 0, "index file bytes");
+    check(isam_io_close(ops, fd) == success, "close read-only index");
+
+    check(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING,
+        &fd, &header, &npages) == success, "open index read/write");
+    check((fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDWR,
+        "index opened read/write");
+    check(ftruncate(fd, 3 * ISAM_IDX_PAGE_SIZE) == 0, "extend index fixture");
+    bytes[24] = 1;
+    bytes[32] = 2;
+    check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
+        "write index head fixture");
+    check(isam_idx_read_metadata(ops, fd, &header, &npages) == success &&
+        npages == 3 && header.free_record_head == 1 &&
+        header.free_page_head == 2, "populated index geometry");
+    check(ftruncate(fd, 2 * ISAM_IDX_PAGE_SIZE) == 0, "truncate head page");
+    check_bad_idx_open(ops, path, EIO);
+    bytes[24] = 2;
+    bytes[32] = 1;
+    check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
+        "write out of range record head");
+    check_bad_idx_open(ops, path, EIO);
+    header = (struct isam_idx_header){123, 456, 789};
+    npages = 321;
+    result = isam_idx_read_metadata(ops, fd, &header, &npages);
+    check(result == failure && errno == EIO && npages == 321 &&
+        header.record_len == 123 && header.free_record_head == 456 &&
+        header.free_page_head == 789, "metadata outputs on failure");
+
+    check(isam_io_write_exact(ops, fd, 0, expected, sizeof expected) == success,
+        "restore dictionary fixture");
+    check(ftruncate(fd, ISAM_IDX_PAGE_SIZE + 1) == 0, "partial index page");
+    check_bad_idx_open(ops, path, EIO);
+    check(ftruncate(fd, ISAM_IDX_PAGE_SIZE - 1) == 0, "short dictionary");
+    check_bad_idx_open(ops, path, EIO);
+    check(isam_io_write_exact(ops, fd, 0, expected, sizeof expected) == success,
+        "restore full dictionary");
+    bytes[0] = 'X';
+    check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
+        "damage dictionary magic");
+    check_bad_idx_open(ops, path, EINVAL);
+    check(isam_io_write_exact(ops, fd, 0, expected, sizeof expected) == success,
+        "restore dictionary magic");
+    check(isam_io_close(ops, fd) == success, "close modified index");
+
+    struct isam_io_ops injected = *ops;
+    injected.read_at = fail_header_read;
+    check_bad_idx_open(&injected, path, EIO);
+    injected = *ops;
+    injected.get_size = fail_idx_size;
+    size_t closed = 0;
+    injected.context = &closed;
+    injected.close = track_idx_close;
+    check_bad_idx_open(&injected, path, EACCES);
+    check(closed == 1, "failed index open consumed descriptor once");
+    check(isam_io_unlink(ops, path) == success, "remove index fixture");
+
+    result = isam_idx_create(ops, path, (size_t)SSIZE_MAX);
+    check(result == failure && errno == EOVERFLOW, "invalid index length");
+    check_bad_idx_open(ops, path, ENOENT);
+
+    injected = *ops;
+    injected.write_at = fail_header_write;
+    injected.close = fail_file_close;
+    result = isam_idx_create(&injected, path, 4);
+    check(result == failure && errno == ENOSPC, "preserve index write error");
+    check_bad_idx_open(ops, path, ENOENT);
+    injected = *ops;
+    injected.close = fail_file_close;
+    result = isam_idx_create(&injected, path, 4);
+    check(result == failure && errno == EIO, "index create close error");
+    check_bad_idx_open(ops, path, ENOENT);
+    injected.write_at = fail_header_write;
+    injected.unlink = fail_file_unlink;
+    result = isam_idx_create(&injected, path, 4);
+    check(result == failure && errno == ENOSPC, "index cleanup error");
+    check(isam_io_unlink(ops, path) == success, "remove failed index creation");
+
+    check(rmdir(directory) == 0, "remove index test directory");
+    puts("ISAM index file lifecycle and metadata I/O: OK");
+}
+
 static void check_file_paths(void)
 {
     char directory[] = "./isam-path-XXXXXX";
@@ -2005,6 +2153,7 @@ int main(int argc, char *argv[])
     check_posix_lifecycle();
     check_dat_header();
     check_idx_header();
+    check_idx_lifecycle();
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();

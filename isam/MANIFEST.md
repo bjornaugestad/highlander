@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through code patch 0030a (2026-12-22).
-Documentation decisions through 0030a (index dictionary layout).
+Status: standalone prototype, through code patch 0030b (2026-12-22).
+Documentation decisions through 0030b (private index lifecycle).
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -28,7 +28,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0030a |
+| Component | Implemented and tested through 0030b |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -37,7 +37,7 @@ C-ISAM are not promised.
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
-| Index dictionary | 4096-byte HISAMIDX version 1 codec; no file I/O yet |
+| Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
 | Data file | Exclusive creation, open/close, geometry validation |
 | Insert | Append fixed-length record, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
@@ -162,10 +162,10 @@ From isam/, the normal test matrix is:
 
 The tests are in isam_test.c under CHECK_ISAM and bcheck_test.sh.
 The current baseline
-has nineteen reported test groups. GCC debug/release passed on 0030a.
+has twenty reported test groups. GCC debug/release passed on 0030b.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0030a with leak detection disabled. Clang was
-not available to the assistant on 0030a. Do not treat historical
+ASan/UBSan passed on 0030b with leak detection disabled. Clang was
+not available to the assistant on 0030b. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.

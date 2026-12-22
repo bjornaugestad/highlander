@@ -3,9 +3,10 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next task: .idx lifecycle and metadata validation (0030b).
+Next task: page allocation and free-page list (0030c).
 Initial source extraction recorded; disk-backed .idx free list approved
 (0029c). Dictionary layout approved and codec tested (0030a).
+Private index file lifecycle and geometry tested (0030b).
 Follow the manual-first development workflow in AGENTS.md.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -161,7 +162,7 @@ ordered proposal, not approved new file formats or patch numbers.
       the relevant requirements, compare strategies, agree on stale
       record ID semantics, then test and implement.
       - [x] 0030a: Dictionary codec and independent byte fixtures.
-      - [ ] 0030b: Index file create/open/close and metadata checks.
+      - [x] 0030b: Index file create/open/close and metadata checks.
       - [ ] 0030c: Page allocation and free-page list.
       - [ ] 0030d: Disk-backed free-record stack.
       - [ ] 0030e: Integrate slot reuse with record CRUD.

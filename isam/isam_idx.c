@@ -106,3 +106,105 @@ status_t isam_idx_header_decode(
     out_header->free_page_head = free_page_head;
     return success;
 }
+
+status_t isam_idx_create(
+    const struct isam_io_ops *ops,
+    const char *path,
+    size_t record_len)
+{
+    assert(ops != NULL);
+    assert(path != NULL);
+    assert(*path != '\0');
+    assert(record_len > 0);
+
+    struct isam_idx_header header = { .record_len = record_len };
+    unsigned char bytes[ISAM_IDX_PAGE_SIZE];
+    if (!isam_idx_header_encode(bytes, sizeof bytes, &header))
+        return failure;
+
+    int fd;
+    if (!isam_io_open(ops, path, ISAM_IO_CREATE_NEW, &fd))
+        return failure;
+
+    status_t result = isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes);
+    int cause = errno;
+    if (!isam_io_close(ops, fd) && result == success) {
+        result = failure;
+        cause = errno;
+    }
+
+    if (result == failure) {
+        (void)isam_io_unlink(ops, path);
+        return fail(cause);
+    }
+
+    return success;
+}
+
+status_t isam_idx_read_metadata(
+    const struct isam_io_ops *ops,
+    int fd,
+    struct isam_idx_header *out_header,
+    uint64_t *out_npages)
+{
+    assert(ops != NULL);
+    assert(fd >= 0);
+    assert(out_header != NULL);
+    assert(out_npages != NULL);
+
+    unsigned char bytes[ISAM_IDX_PAGE_SIZE];
+    if (!isam_io_read_exact(ops, fd, 0, bytes, sizeof bytes))
+        return failure;
+
+    struct isam_idx_header header;
+    if (!isam_idx_header_decode(bytes, sizeof bytes, &header))
+        return failure;
+
+    off_t size;
+    if (!isam_io_get_size(ops, fd, &size))
+        return failure;
+
+    if (size < ISAM_IDX_PAGE_SIZE || size % ISAM_IDX_PAGE_SIZE != 0)
+        return fail(EIO);
+
+    uint64_t npages;
+    if (__builtin_add_overflow(size / ISAM_IDX_PAGE_SIZE, 0, &npages))
+        return fail(EOVERFLOW);
+
+    if (header.free_record_head >= npages || header.free_page_head >= npages)
+        return fail(EIO);
+
+    *out_header = header;
+    *out_npages = npages;
+    return success;
+}
+
+status_t isam_idx_open(
+    const struct isam_io_ops *ops,
+    const char *path,
+    enum isam_io_open_mode mode,
+    int *out_fd,
+    struct isam_idx_header *out_header,
+    uint64_t *out_npages)
+{
+    assert(ops != NULL);
+    assert(path != NULL);
+    assert(*path != '\0');
+    assert(mode == ISAM_IO_OPEN_EXISTING || mode == ISAM_IO_OPEN_READONLY);
+    assert(out_fd != NULL);
+    assert(out_header != NULL);
+    assert(out_npages != NULL);
+
+    int fd;
+    if (!isam_io_open(ops, path, mode, &fd))
+        return failure;
+
+    if (!isam_idx_read_metadata(ops, fd, out_header, out_npages)) {
+        int cause = errno;
+        (void)isam_io_close(ops, fd);
+        return fail(cause);
+    }
+
+    *out_fd = fd;
+    return success;
+}

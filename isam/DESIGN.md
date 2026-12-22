@@ -791,3 +791,33 @@ all truncated lengths, incorrect magic/version/page size, reserved
 bytes, invalid lengths and aliased/overflowing heads. Encode/decode
 failure tests verify unchanged outputs. Existing data header tests
 also pass after extracting the shared endian helpers.
+
+## ISAM-03: Index file lifecycle (0030b)
+
+The private index file functions implement exclusive creation with
+an empty dictionary, opening in read/write or read-only mode, and
+metadata validation through io_ops. The caller supplies the exact
+path and closes a successfully opened descriptor with isam_io_close.
+No separate index ADT or redundant close wrapper is required.
+
+Opening validates the dictionary, requires at least one complete
+4096-byte page and rejects a partial final page. The number of
+pages includes the dictionary. Each list head must be less than
+that count (zero still means an empty list). Failure leaves
+outputs unchanged and closes any descriptor acquired by open.
+Creation attempts to unlink a newly created file after a write
+or close error, preserving the original error even if cleanup
+fails. Existing files are never truncated by create.
+
+This implements the dictionary lifecycle already approved for
+HI-ALLOC-003 and HI-IDX-001. There is no change to IDX-DICT-1.
+No page contents, list membership, pair identity, record-length
+agreement with a data file or recovery semantics are checked yet.
+The public data-file API and bcheck are unchanged. Component
+naming and association remain open; create/open do not imply
+atomicity or power-loss durability.
+
+**Evidence:** check_idx_lifecycle() verifies exclusive creation,
+exact bytes, both open modes, metadata from a multi-page fixture,
+out-of-range heads, short/partial files, corrupted magic, missing
+files, failed metadata I/O, cleanup and unchanged failure outputs.

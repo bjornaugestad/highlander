@@ -129,6 +129,11 @@ When: Decode it.
 Expect: Report the specified error and leave output unchanged.
 Decision: adopt.
 Test: check_idx_header() and check_bad_idx_header().
+Lifecycle acceptance (0030b): check_idx_lifecycle() verifies that
+exclusive creation persists the dictionary and that opening checks
+page geometry and list-head bounds, with no change to the format.
+This covers part of the approved HI-ALLOC-003 architecture; pairing
+and recovery remain open.
 
 ## Coverage
 

@@ -1,7 +1,7 @@
 #ifndef ISAM_IDX_H
 #define ISAM_IDX_H
 
-#include "isam.h"
+#include "isam_io.h"
 
 #define ISAM_IDX_PAGE_SIZE 4096
 
@@ -33,5 +33,34 @@ status_t isam_idx_header_decode(
     const void *src,
     size_t srclen,
     struct isam_idx_header *out_header);
+
+/* Create an empty dictionary exclusively. On failure after creation,
+ * attempt to remove the new file and preserve the original error.
+ */
+status_t isam_idx_create(
+    const struct isam_io_ops *ops,
+    const char *path,
+    size_t record_len);
+
+/* Read the dictionary and validate file geometry and head bounds.
+ * npages includes the dictionary. Both outputs are unchanged on failure.
+ */
+status_t isam_idx_read_metadata(
+    const struct isam_io_ops *ops,
+    int fd,
+    struct isam_idx_header *out_header,
+    uint64_t *out_npages);
+
+/* Open and validate an existing index file, read-only or read/write.
+ * On success the caller owns fd and closes it with isam_io_close().
+ * On failure all outputs are unchanged.
+ */
+status_t isam_idx_open(
+    const struct isam_io_ops *ops,
+    const char *path,
+    enum isam_io_open_mode mode,
+    int *out_fd,
+    struct isam_idx_header *out_header,
+    uint64_t *out_npages);
 
 #endif
