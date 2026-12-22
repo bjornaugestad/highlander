@@ -238,6 +238,29 @@ including reopen, slot reuse, index mutations and later updates.
 Check the complete ordered sequence of keys and IDs, failed lookups
 and counts. Avoid sharing the tree's comparison implementation.
 
+### Standalone utilities (0040a backlog)
+
+Highlander CLI proposals. C-ISAM 7.2 describes the library calls
+on 2-8 to 2-13 and the add_indx.c example on 7-6/7. Review the
+contracts before implementation. Keep index logic in libisam.
+
+- [ ] isam_addindex: Build a secondary index on an existing file.
+      Describe uniqueness and ordered parts, including offset, length,
+      type, direction and applicable byte order or collation. Test
+      populated files with holes and rejection of duplicate keys
+      without publishing a partial unique index.
+- [ ] isam_delindex: Drop a secondary index by ID. Reject physical
+      order and the primary index. Verify after reopen that data and
+      other indexes are unchanged and released pages are reusable.
+- [ ] isam_indexinfo: List index IDs, roles, flags and complete part
+      definitions read-only. Test files with no indexes, gaps in IDs
+      and mixed directions. Verify output against the reopened schema.
+- [ ] Evaluate text import and export. Index definitions describe only
+      selected bytes. Decide how to map complete records, including
+      unindexed fields, binary bytes and variable tails. Test round
+      trips with embedded zeros, delimiters and newlines. Specify how
+      to report malformed input and duplicate keys before coding.
+
 ### Remaining work, order open
 
 - [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
