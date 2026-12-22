@@ -20,19 +20,13 @@ Highlander decisions.
 
 ### Free-space allocation
 
-Review C-ISAM's data-slot reuse (1-37), index-block allocation
-(2-23 to 2-24), dictionary (D-2) and free-list node (D-6) before
-deciding the Highlander allocator in 0030. The free-list table in
-D-6 appears to contain compression-related fields; resolve what is
-supported by the manual and leave the remaining details unknown.
-
-State bytes in our fixed-length data file are the authoritative
-record-liveness information. Preserve the zero-payload invariant
-for deleted slots. During 0029c review the maintainer selected a
-disk-backed free list in .idx; see the decision below. Individual
-allocation mechanics and persistent layout remain open. Consider
-append-heavy and high-churn workloads, restart, stale IDs and the
-eventual shared-writer locking contract.
+0030a through 0030f implement the reviewed fixed-slot policy.
+See IDX-DICT-1, IDX-FREE-1, IDX-RECORD-1 and the final two 0030
+sections for the current contracts. Earlier descriptions of
+append-only insertion and single-file operation are historical.
+Slot state determines liveness. The persistent record list must
+agree with it. Concurrency and recovery remain open. The original
+D-6 free-list encoding remains ambiguous.
 
 ### Variable-length records and media
 
@@ -423,10 +417,10 @@ Close consumes the descriptor even on error and resets the file
 object. Failed open leaves the object closed and reusable.
 
 Originally (0021), only a single relative basename was accepted.
-Since 0023, the file name is appended to the environment path using
-asprintf() with the format "%s/%s". Subdirectories must already
-exist; no suffix is appended. The operating system resolves repeated
-separators, dot, dot-dot and symbolic links. No containment is
+From 0023 through 0030d the caller supplied the data filename.
+Since 0030e, create and open append .dat and .idx to a base name.
+Subdirectories must exist. The OS resolves repeated separators,
+dot, dot-dot and symbolic links. No containment is
 promised, and the caller is responsible for trusted paths. A leading
 slash in name does not override the environment prefix. Both strings
 must be nonempty; use "." for the current directory. Keep the working
@@ -450,7 +444,7 @@ configuration function can replace it while closed, borrowing the
 table and context until replaced or the environment is freed.
 This enables deterministic metadata read/write failure tests.
 
-### Fixed-length record insertion (0022)
+### Fixed-length append path (0022, extended by 0030e)
 
 Insert requires an open file and a source buffer of exactly the
 configured record length. The internal slot allocator obtains the
@@ -533,12 +527,16 @@ parent passes only the directory name; neither child inherits a
 live ISAM object or a descriptor for the data file from the parent
 or the other child.
 
-The writer creates a fixed-length file, inserts two initialized
-32-byte structs with IDs 1 and 2, closes all resources and exits.
+In the original 0025 test the writer creates a file and inserts two
+32-byte structs with IDs 1 and 2. It closes all resources and exits.
 The reader opens the existing file without a schema object and
 retrieves both records in reverse order, comparing every payload
 byte against the expected structs. The parent verifies a 194-byte
 file (128-byte header plus two 33-byte slots) and cleans up.
+
+Since 0030e, the writer deletes ID 2 before exit and the reader
+reinserts its expected bytes before retrieving both records.
+Only ID 1 remains live throughout this particular restart test.
 
 Evidence: check_persistence() in isam_test.c, run by make check.
 Manual negative controls additionally confirm that the reader fails
@@ -583,7 +581,7 @@ slot I/O errors, EOF and close failure/error precedence.
 
 ## ISAM-03: Optional primary index
 
-C-ISAM 7.2 Programmer's Manual, printed pages 2-12 and 8-18:
+C-ISAM 7.2 Programmer's Manual, printed pages 2-11 and 8-17:
 a primary index description with zero key parts permits physical
 record-number access without a primary key. Additional indexes
 may be created later. Highlander therefore keeps zero-index
@@ -594,6 +592,9 @@ persistent index definitions, optional primary-key semantics,
 and physical-order cursors in their respective tasks.
 
 ## ISAM-04: Standalone bcheck (0027)
+
+Historical CLI behavior through 0030e. See 0030f below for the
+current base-name interface. isam_check(path) remains data-only.
 
 Build the utility with make bcheck (also included in make all and
 make check). It is placed in .build/$(TOOLCHAIN)/$(BUILD)/bcheck
@@ -972,3 +973,29 @@ Tests cover empty and partial bytes, duplicates across pages,
 a cycle below the head, incorrect free-page owners and slots,
 unreachable pages, record membership in both directions, short
 reads, read and close failures and byte comparisons of both files.
+
+## ISAM-03: Physical order review (0031, no new contract)
+
+The manual distinguishes selection of an access order, positioning,
+reading the current record and reporting a record number. Those
+are separate effects. See REQUIREMENTS.md for the evidence and the
+conflict between isread and iswrite. All cursor calls in isam_cursor.c
+still return ENOSYS for valid arguments.
+
+A physical scan can use existing fixed slot geometry and visit live
+records in slot order. No additional on-disk structure is needed.
+A likely benefit is that the same traversal can later supply records
+to an index builder. This is a proposal, not an API commitment.
+
+The first schema index receives ID 0. A zero-part key descriptor
+in C-ISAM is not a numeric index ID. Consider an explicit physical
+cursor constructor or a selector outside the valid index range.
+Review the current double-pointer cursor constructor against the
+new/free and open/close conventions before implementing it.
+
+A scan of an unchanged file needs only a position and direction.
+Mutation raises an additional problem: deleting the current record
+and reusing its slot can make a saved ID refer to a different
+record. Define the behavior before exposing this case. A second
+cursor, an ordinary get and an insert must each have explicit
+positioning semantics. No isolation or snapshot behavior is implied.

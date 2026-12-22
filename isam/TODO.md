@@ -3,7 +3,8 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next task: specification extraction and coverage review (0031).
+0031 reviewed fixed-slot coverage and extracted physical access rules.
+Next decision: physical cursor semantics. No implementation selected.
 Initial source extraction recorded; disk-backed .idx free list approved
 (0029c). Dictionary layout approved and codec tested (0030a).
 Private index file lifecycle and geometry tested (0030b).
@@ -27,7 +28,7 @@ Check column alignment and footnotes against the rendered pages.
       Give each layout a stable ID. For every field capture offset,
       width, encoding, meaning, conditions and source page. Preserve
       symbolic sizes and repeating groups. Flag gaps and conflicts.
-- [ ] D-1 to D-4. Verify the earlier extraction and persist it in
+- [ ] D-1 to D-4. Independently recheck the existing extraction in
       CISAM-7.2-FORMAT.md. Map node types, dictionary, key descriptions,
       root references, key parts, flags and metadata.
 - [ ] D-5 and D-7. Trace a variable-length record from its data slot
@@ -64,16 +65,8 @@ Check column alignment and footnotes against the rendered pages.
       Review coverage and assign a decision to each item. Link each
       accepted requirement to a test with an observable result.
 
-Example entry for the extraction pass
-
-    ### CIS72-CUR-001
-    Source: 8-68, iswrite
-    Rule: A successful iswrite preserves the current record.
-    Given: A is current and B is a valid new record.
-    When: Insert B with iswrite and read the current record.
-    Expect: The read returns A.
-    Decision: pending
-    Test: write_preserves_current
+See CIS72-CUR-001 in REQUIREMENTS.md for the conflicting iswrite
+statements. Do not infer cursor behavior from isrecnum.
 
 Capture the new record number and index updates as separate rules.
 Use decision values `pending`, `adopt`, `adapt`, `defer` or `omit`.
@@ -86,7 +79,7 @@ For adaptations, keep the source rule and link the new contract.
 - [x] Document the version 1 data format and byte order.
 - [x] Define current io_ops short I/O, error and sync contracts.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
-      lifetime. Decide persistent file identities and free-space policy.
+      lifetime. Record any future change to the current no-ID pairing policy.
       Evaluate a separate .var file. Define multi-file commit durability.
 - [ ] Decide read isolation, writer serialization and multiprocess
       locking. Specify WAL ordering and the recovery boundary. List
@@ -171,10 +164,30 @@ ordered proposal, not approved new file formats or patch numbers.
       - [x] 0030d: Disk-backed free-record stack.
       - [x] 0030e: Integrate slot reuse with record CRUD.
       - [x] 0030f: Extend bcheck and test data/index consistency.
-- [ ] 0031: Continue the specification extraction and coverage review
-      (ISAM-01 and ISAM-02). Record accepted requirements, deferred
-      facilities and explicit omissions. Work incrementally.
-- [ ] Add physical-record iteration, independent of indexes.
+- [x] 0031: Checkpoint after 0030f. Review implemented allocation,
+      capture physical-access rules and flag the iswrite ambiguity.
+      Evidence: REQUIREMENTS.md coverage and DESIGN.md review notes.
+      ISAM-01 and ISAM-02 continue incrementally.
+
+### Proposed next milestone for review
+
+- [ ] Decide how to select physical order without consuming index
+      slot 0. Review CIS72-CUR-001 through CIS72-CUR-005 first.
+- [ ] Define the state after open, first, next, prev, get, EOF,
+      failed reads and repositioning. Choose errno values and specify
+      which outputs and positions survive ENOBUFS and I/O errors.
+- [ ] Decide what happens when the current slot is deleted and reused,
+      when the file closes, and when two cursors share one handle.
+      Decide whether to exclude mutations during the first scan.
+- [ ] If approved, write failing physical-scan tests before coding.
+      Use IDs 1..5, delete 1, 3 and 5, then expect 2, 4 ascending
+      and 4, 2 descending. Reopen, reuse 5 then 3 and expect 2, 3,
+      4, 5 in physical order. Include empty, all-deleted and one
+      live slot, reverse direction, torn slots and invalid states.
+      Verify bounded memory, unchanged bytes and no index allocation.
+
+### Remaining work, order open
+
 - [ ] Extract composite keys from records and compare them, including
       collation and duplicate ordering. Review the manual first.
 - [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),

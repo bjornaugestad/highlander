@@ -2,8 +2,10 @@
 
 Working name: isam. Module: highlander/isam.
 Status: standalone prototype, through code patch 0030f (2026-12-22).
-Documentation decisions through 0030f (read-only pair checks).
-Fixed-length CRUD and bcheck complete; see TODO.md.
+Documentation checkpoint 0031 covers the 0030f baseline.
+Fixed-length CRUD, slot reuse and paired bcheck are implemented.
+Physical iteration is proposed for review. No cursor contract has
+been accepted. See REQUIREMENTS.md, CIS72-CUR-001 through 005.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
 relevant sections of [DESIGN.md](DESIGN.md) before making changes.
@@ -64,6 +66,25 @@ partial slot; later open or append rejects inconsistent geometry.
 No concurrent access, atomic transaction, crash recovery, backup
 or power-loss durability guarantee exists in this prototype.
 
+## Working with a file pair
+
+For a logical file named users in environment /srv/db, pass users
+to isam_file_create and isam_file_open. Both /srv/db/users.dat and
+/srv/db/users.idx must be present at open. A lone data file from
+an earlier prototype needs explicit migration or recreation.
+
+    .build/gcc/debug/bcheck /srv/db/users
+
+The CLI checks both components. isam_check("/srv/db/users.dat")
+checks only the data file. Neither proves that a compatible pair
+comes from the same backup. Exclude writers and retain both files.
+A clean check cannot prove that a live payload survived a failed
+update. There is no repair or recovery tool yet.
+
+The 0030f checker accounts for every index page after page zero
+as allocation metadata. Any new persistent page kind must extend
+that traversal and its corruption tests in the same milestone.
+
 ## First milestone (complete)
 
 Store an ordinary C struct, close the file and environment, exit,
@@ -73,9 +94,12 @@ start another process and read the original bytes by record ID.
 - 0025: Independent writer/reader process persistence verified.
 
 The writer closes all ISAM resources and exits; waitpid() confirms
-its exit before the reader starts with exec. The reader compares
-the exact bytes of two C structs by ID. Review the next task in TODO.md
-before implementing indexes or transactions.
+its exit before the reader starts with exec. Since 0030e, the writer
+inserts two structs and deletes ID 2. The reader reuses ID 2 before
+checking both payloads. ID 1 demonstrates persistence across process
+exit. ID 2 demonstrates persistent free space and reuse.
+
+Review TODO.md before implementing indexes or transactions.
 
 The manual extraction work (ISAM-01 and ISAM-02) remains open.
 Complete the relevant extraction, review and acceptance-test
@@ -87,7 +111,7 @@ manual-first workflow in AGENTS.md.
 - Fixed- and variable-length records, CRUD, reusable free space.
   Distinguish slot identity from permanent application identity.
 - Persistent B+ trees with bounded working memory, multiple
-  primary/secondary indexes, unique and duplicate keys, composite
+  indexes, an optional primary key, unique and duplicate keys, composite
   keys, range searches and bidirectional cursors.
 - Text sorting with a configurable comparison callback and a
   persistent collation identity/version; no persisted addresses.
@@ -123,7 +147,7 @@ manual-first workflow in AGENTS.md.
 - Supply a base name to create and open. Both .dat and .idx are
   required. Variable-length records remain a requirement. The
   proposed .var component remains undecided.
-- Keep persistent file identities, free-space policies, lock
+- Keep future persistent identities, variable-length allocation, lock
   granularity, reader isolation, WAL ordering, commit and recovery
   mechanisms open until reviewed. Consider a single serialized
   writer and pthread mutexes first. Per-thread WAL sequencing
@@ -142,7 +166,7 @@ Keep three types of information distinct:
   acceptance tests. Keep Highlander-specific requirements distinct.
 - DESIGN.md: Highlander's chosen contracts, formats and deviations.
 
-The first two extraction deliverables are in progress (0029c). Cite the
+The first two extraction deliverables are in progress (0031). Cite the
 October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design
@@ -169,7 +193,7 @@ stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
 A failed stack test prints the fixture path and retains it for review.
 The current baseline
 has thirty-one reported test groups. GCC debug/release passed on 0030f.
-The maintainer reported Clang release passing on 0021. GCC
+The maintainer reported the 0030e1 fix and Valgrind passing. GCC
 ASan/UBSan passed on 0030f with leak detection disabled. Clang was
 not available to the assistant on 0030f. Do not treat historical
 results as tests of a later checkout.

@@ -28,7 +28,7 @@ Given: A fixed-length file with a deleted slot.
 When: Insert a new record.
 Expect: The allocator can reuse previously deleted storage, retaining
 the existing record-number-to-slot mapping.
-Decision: adopt (disk-backed reuse approved; list ordering open).
+Decision: adopt (0030d and 0030e use LIFO by local choice).
 Test: insert after delete; verify payload, ID and file geometry.
 
 ### CIS72-ALLOC-003
@@ -83,7 +83,7 @@ Given: A valid data file with deleted and live slots.
 When: Allocate a slot for insert.
 Expect: Never overwrite an existing live record; preserve the
 zero-payload invariant for deleted slots after successful operations.
-Decision: adopt (existing contract; reuse implementation pending).
+Decision: adopt (0029, 0030e and 0030f).
 Test: Mixed state, exact bytes, nonzero deleted payload, invalid
 slot state, reopen, injected I/O errors and retry.
 
@@ -112,8 +112,7 @@ When: Close, reopen and insert.
 Expect: Reuse remains available across reopen with bounded working
 memory. Allocation may not select a live slot or return the same
 slot twice without an intervening delete.
-Decision: adopt (storage architecture approved; exact format,
-ordering, naming, lifecycle and recovery protocol still open).
+Decision: adopt (0030a through 0030f). Recovery is still open.
 Test: Reopen and reuse, bounded-memory allocation, mixed delete/insert
 traffic, all-free/all-live files, invalid or duplicate references,
 short and failed I/O and checker consistency.
@@ -136,7 +135,7 @@ Test: check_idx_header() and check_bad_idx_header().
 Lifecycle acceptance (0030b): check_idx_lifecycle() verifies that
 exclusive creation persists the dictionary and that opening checks
 page geometry and list-head bounds, with no change to the format.
-This covers part of the approved HI-ALLOC-003 architecture; pairing
+Pairing by base name was added in 0030e. Shared identity
 and recovery remain open.
 
 ### HI-IDX-002
@@ -175,10 +174,85 @@ Missing components, length mismatch and invalid candidate slots
 must fail without automatic repair or overwriting a live record.
 Test: check_pair_reuse(), check_record_delete(), check_persistence().
 
-## Coverage
+## Physical access and positioning (0031 review)
 
-This is the initial allocation-related extraction only. Other
-functions, variable-length allocation, comparison, indexing, locking,
-transactions and operational facilities remain to be extracted
-under ISAM-01 and ISAM-02. This document does not approve an exact
-allocator representation or a new disk format.
+These are source observations and proposed tests. No new cursor
+API, globals, locking behavior or error mapping is approved here.
+
+### CIS72-CUR-001
+
+Source: 1-22, 8-47 (isread), 8-66 (iswrcurr), 8-68/69 (iswrite).
+Rule: iswrite reports the new record number. Its own description
+preserves the current record. iswrcurr makes the new record current.
+Conflict: 8-47 says a current or next read after iswrite returns
+the inserted record. This conflicts with the straightforward
+reading of 1-22 and 8-68/69. Keep the observations separate.
+Given: A is current, C follows A, and B will be appended after C.
+When: Insert B and try current and next in independent runs.
+Expect: Record the returned ID and both read results separately.
+The reference does not unambiguously settle the read results.
+Decision: pending.
+Test: Compare both write variants. Avoid a fixture where B would
+already be the next record after A.
+
+### CIS72-CUR-002
+
+Source: 1-31, 2-11, 8-17 (isbuild), 8-47 and 8-62 (isstart).
+Rule: Physical record order requires no primary key. It remains
+available even when indexes exist. A zero-part key descriptor
+selects this order.
+Given: Live IDs 2 and 4 with ID 1 deleted.
+When: Select physical order at the beginning and read current.
+Expect: Retrieve ID 2. No index definition is required.
+Decision: adopt zero-index creation. Physical cursor API pending.
+Test: Repeat with an index whose key order differs once supported.
+
+### CIS72-CUR-003
+
+Source: 8-47 and 8-61 to 8-63.
+Rule: isstart positions without fetching the payload. After a
+successful start, either current or next can fetch the start record.
+Given: Select a starting record with a distinct successor.
+When: Request current in one run and next in a fresh run.
+Expect: Both initial reads return the selected record.
+Decision: pending. Decide whether our first() already positions
+on a readable record before defining next().
+Test: Verify the first record is neither skipped nor repeated.
+
+### CIS72-CUR-004
+
+Source: 1-28/29, 8-46 and 8-48.
+Rule: Moving past an end reports EENDFILE. Page 8-48 describes
+the position as undefined and a further next as ENOCURR.
+Given: A single live record.
+When: Read first, advance past the end and advance again.
+Expect: Distinguish exhaustion from absence of a current record
+in the reference. Test repositioning independently.
+Decision: pending. Highlander errno and post-EOF state are open.
+Test: Include the reverse boundary, empty and all-deleted files.
+
+### CIS72-CUR-005
+
+Source: 8-47, 8-62.
+Rule: A failed isstart search still selects the requested index.
+A successful isread updates current record and record number.
+Given: Two indexes with different traversal order.
+When: Select the second with a missing exact key, then read first.
+Expect: First follows the second index.
+Decision: pending for indexed access. Our draft cursor takes
+an index at open, with no operation to switch it.
+Test: Separate index selection, search outcome and current position.
+
+## Coverage at 0031
+
+| Reference | Implemented evidence | Remaining scope |
+| --- | --- | --- |
+| 1-14/15, 8-17, 8-45 | check_pair_reuse(), check_file_lifecycle() | Indexed and variable-length creation |
+| 1-22, 1-31, 1-37 | check_record_get(), check_record_delete(), check_persistence() | Physical scans and cursor position |
+| 2-11, 2-22 to 2-24, D-2/D-6 | check_idx_pages(), isam_stack_test.c | B+ nodes, keys and ordering |
+| A-5 to A-7 | check_page_cycle(), check_pair_io(), bcheck_test.sh | Repair and checks for future page kinds |
+| 8-46 to 8-48, 8-61 to 8-63, 8-66 to 8-69 | Cursor stubs only | CIS72-CUR-001 through 005 |
+
+This is a partial inventory. Continue ISAM-01 and ISAM-02 by
+feature. Variable-length storage, locking, transactions, recovery,
+backup and administrative calls still need dedicated reviews.
