@@ -54,6 +54,12 @@ Check column alignment and footnotes against the rendered pages.
       Keep a coverage list by manual section, including omissions.
 - [x] 0037: Extract chapter 2 into CIS72-IDX-001 through 019.
       Prose acceptance cases only. Decisions remain open.
+- [x] 0041b1: Inventory the [1985 X/Open calls](doc/XOPEN-ISAM.md)
+      and document the insertion test for CIS72-CUR-001.
+- [ ] Check [D010](doc/README.md) independently. Compare both editions,
+      C-ISAM 7.2 and Highlander in doc/COMPATIBILITY.md. Start with
+      key ordering, duplicate handling and cursor position. Mark unknowns.
+- [ ] Review semantic differences before adopting new requirements.
 - [ ] Chapters 1 to 3. Extract record access, key definitions, types,
       ordering, duplicate handling, partial keys and cursor movement.
 - [ ] Chapters 4 to 6. Extract locking, transaction boundaries,

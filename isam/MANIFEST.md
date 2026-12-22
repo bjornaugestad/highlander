@@ -161,6 +161,9 @@ manual-first workflow in AGENTS.md.
 
 ## Manual and documentation
 
+See [reference material](doc/README.md) for the X/Open editions
+and the [1985 interface inventory](doc/XOPEN-ISAM.md).
+
 Keep three types of information distinct:
 
 - CISAM-7.2-FORMAT.md: original layouts, printed page citations,
