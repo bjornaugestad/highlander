@@ -89,10 +89,10 @@ For adaptations, keep the source rule and link the new contract.
 
 - [x] 0034: Add make sanitize and make valgrind for the full suite.
       See MANIFEST.md for build isolation and runtime dependencies.
-- [ ] 0035: Measure fixed-length CRUD and physical scans from a
-      standalone benchmark linked with the ordinary release library.
-      Keep timing out of library code. Use external tools for syscall
-      counts. Record workload, durability settings and build details.
+- [x] 0035: Standalone release benchmark for fixed-length CRUD, bcheck
+      and physical scans. See MANIFEST.md for the workload and smoke
+      test. No library instrumentation. Use external tools for counts.
+- [ ] Record repeated measurements on the target system before tuning.
 
 ### First milestone: persistent fixed-length records
 

@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0034 (ISAM-04).
+Status: standalone prototype through 0035 (ISAM-04).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -206,6 +206,38 @@ for that invocation only. Valgrind uses the ordinary debug build,
 follows exec and reports memory errors with exit status 99 so they
 cannot satisfy expected bcheck errors. Run these targets separately
 from other jobs building the same configuration.
+
+### Performance baseline (0035)
+
+    make -s benchmark
+    make -s benchmark BENCH_RECORDS=100000 TOOLCHAIN=clang
+
+Use a positive multiple of 100 below UINT32_MAX. The default runs
+10,000 slots per size (64, 256, 1024, 4096 bytes). A private directory
+in the current filesystem holds one file pair at a time. Allow about
+42 MB at the default size. Ordinary exit cleans up the directory.
+
+The standalone program links the normal release archive. One thread,
+buffered I/O, no explicit sync or cache eviction. The same data is
+reused across phases. Do not interpret this as durable throughput.
+Record the commit, compiler, CPU, filesystem and load when comparing
+runs. Repeat on the same host. Run external profilers separately.
+
+- Append consecutive IDs, get in order, then sample with replacement
+  from a fixed seed. Update all, delete all and reinsert in LIFO order.
+- Run the release bcheck executable on the refilled pair, including
+  startup and exit. File lengths are logical bytes, not allocated blocks.
+- Scan both ways with 0, 25, 50 and 90 percent deleted. Rank slots
+  within each hundred by multiplying their zero-based position by
+  37 modulo 100. Delete ranks below the threshold outside the timer.
+- holes% is the starting fraction deleted. Count is the number of
+  operations (live records for scans, slots for bcheck). MiB/s is
+  logical payload per second, not measured disk traffic. CLOCK_MONOTONIC
+  brackets each batch including loop and validation overhead.
+
+Smoke test: make -s benchmark BENCH_RECORDS=100 should report 60
+timed rows and four successful bchecks. Each direction must return
+100, 75, 50 and 10 live records. Invalid counts must fail.
 
 Use small numbered git-apply patches, not autonomous commits.
 Assume the caller is in isam/. Give the test command in a shell

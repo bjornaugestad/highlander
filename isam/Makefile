@@ -24,7 +24,7 @@ sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
     isam_dat.c isam_idx.c isam_page.c isam_bitset.c
 objects = $(sources:%.c=$(out)/%.o)
 
-.PHONY: all bcheck check sanitize valgrind clean
+.PHONY: all bcheck check benchmark run-benchmark sanitize valgrind clean
 all: $(out)/libisam.a $(out)/bcheck
 
 bcheck: $(out)/bcheck
@@ -45,6 +45,17 @@ $(out)/bcheck: bcheck.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 
 $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
+BENCH_RECORDS ?= 10000
+
+benchmark:
+	$(MAKE) run-benchmark BUILD=release
+
+run-benchmark: $(out)/isam_bench $(out)/bcheck
+	$< $(out)/bcheck "$(BENCH_RECORDS)"
+
+$(out)/isam_bench: isam_bench.c isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 sanitize:
 	$(MAKE) check BUILD=sanitize
