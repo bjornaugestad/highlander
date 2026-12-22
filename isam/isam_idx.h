@@ -81,6 +81,9 @@ status_t isam_idx_page_release(
  */
 status_t isam_idx_record_push(const struct isam_io_ops *ops, int fd,
     uint64_t nslots, uint64_t id);
+/* Inspect the next candidate without modifying either file. */
+status_t isam_idx_record_peek(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t *out_id);
 status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
     uint64_t nslots, uint64_t *out_id);
 

@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through code patch 0030d (2026-12-22).
-Documentation decisions through 0030d (record stack).
+Status: standalone prototype, through code patch 0030e (2026-12-22).
+Documentation decisions through 0030e (paired CRUD).
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -28,7 +28,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0030d |
+| Component | Implemented and tested through 0030e |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -39,12 +39,12 @@ C-ISAM are not promised.
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
-| Free record IDs | Private stack in .idx, independent of CRUD |
+| Free record IDs | LIFO stack in .idx shared by delete and insert |
 | Data file | Exclusive creation, open/close, geometry validation |
-| Insert | Append fixed-length record, return uint64_t record ID |
+| Insert | Reuse before append, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
 | Update | Replace a live fixed-length payload in place |
-| Delete | Zero live payload, then mark slot deleted |
+| Delete | Zero live payload, mark deleted, push ID |
 | Check | Read-only header, geometry, slot state and deleted payloads, bcheck |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
@@ -56,8 +56,8 @@ data file only; the standalone bcheck uses that API. No index checker yet.
 
 The current format has no persistent allocation counter. A slot is
 one state byte followed by the exact payload (zeroed if deleted).
-IDs start at 1. Deleted slots are not reused yet; a disk-backed
-list in .idx is approved.
+IDs start at 1. Deleted slots are reused via the disk-backed
+list in .idx. A failed mutation can desynchronize the pair.
 The append boundary is the file size. A failed insert may leave a
 partial slot; later open or append rejects inconsistent geometry.
 No concurrent access, atomic transaction, crash recovery, backup
@@ -119,9 +119,9 @@ manual-first workflow in AGENTS.md.
 - Backend-local fd is int, offsets off_t, sizes/counts size_t.
   Persistent identities and metadata use explicit fixed widths.
   ISAM metadata is little-endian; application bytes are opaque.
-- Evaluate separate .dat, .idx and .var files. Variable-length
-  records are a requirement, not a decision to use .var. File
-  suffixes are not automatically appended today.
+- Supply a base name to create and open. Both .dat and .idx are
+  required. Variable-length records remain a requirement. The
+  proposed .var component remains undecided.
 - Keep persistent file identities, free-space policies, lock
   granularity, reader isolation, WAL ordering, commit and recovery
   mechanisms open until reviewed. Consider a single serialized
@@ -167,10 +167,10 @@ Run make check to include both and bcheck_test.sh. To rerun the
 stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
 A failed stack test prints the fixture path and retains it for review.
 The current baseline
-has twenty-six reported test groups. GCC debug/release passed on 0030d.
+has twenty-eight reported test groups. GCC debug/release passed on 0030e.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0030d with leak detection disabled. Clang was
-not available to the assistant on 0030d. Do not treat historical
+ASan/UBSan passed on 0030e with leak detection disabled. Clang was
+not available to the assistant on 0030e. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.

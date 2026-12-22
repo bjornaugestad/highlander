@@ -35,6 +35,10 @@ status_t isam_dat_slot_count(
 
 struct isam_io_ops;
 
+/* Validate a deleted payload starting immediately after its state. */
+status_t isam_dat_check_deleted(const struct isam_io_ops *ops, int fd,
+    off_t offset, size_t record_len);
+
 /* Read and validate the header and geometry of an open data file.
  * Both outputs remain unchanged on failure.
  */

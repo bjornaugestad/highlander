@@ -915,3 +915,35 @@ mixed operations against an in-memory stack, damaged pages and
 I/O faults. Each fault run restores a clean image and fails one
 callback in sequence including partial transfers. It checks errno,
 unchanged output, and unchanged bytes before the first write.
+
+## ISAM-03: Paired files and slot reuse (0030e)
+
+C-ISAM 7.2 pp. 1-14/15 and 8-45 use one base name for the data
+and index components. Adopt this convention and the reuse rule
+on 1-37. Keep the separate create/open calls and POSIX path rules.
+Append .dat and .idx literally. Existing callers must drop the
+physical suffix. Both version 1 layouts remain unchanged.
+
+Use exclusive create for each component. On failure attempt to
+remove only files created by this call, preserving the first error.
+Open validates both headers and geometries and compares record
+lengths. A missing component fails with ENOENT. Never rebuild on
+open. A common base name and matching record lengths cannot detect
+a swapped compatible index or stale backup. No shared ID is stored.
+isam_check and bcheck still take a physical data path until 0030f.
+
+With exclusive access, zero the payload, mark deleted, then push
+the ID. Peek before pop so a bogus stack entry cannot consume a
+live or dirty slot. Recheck the returned ID, fill the payload,
+then mark live. Append only on an empty stack. Retain existing
+append order so a partial append leaves detectable bad geometry.
+A failed operation may lose a free slot, partially overwrite data
+or leave inconsistent files. No rollback or crash safety. Stop
+using a pair after a failed mutation and inspect or restore it.
+
+**Evidence:** check_pair_reuse() checks missing components,
+record-length mismatch, exclusive creation, reuse of 512 slots
+across a page boundary and a false reference to a live record.
+check_pair_failures() interrupts creation, deletion and reuse.
+check_record_delete() checks a dirty 8193-byte payload tail.
+check_persistence() reuses an ID after the writer process exits.

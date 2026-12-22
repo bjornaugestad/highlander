@@ -160,6 +160,17 @@ Reject malformed local metadata before mutation.
 Test: isam_stack_test.c, including independent bytes, multi-page
 reopen, deterministic model comparisons and injected I/O failures.
 
+### HI-ALLOC-004
+
+Source: C-ISAM 7.2 pp. 1-14/15, 1-37, 8-45 and maintainer review.
+Decision: adopt paired base names, unchanged v1 headers and LIFO.
+Given: A serialized fixed-length file with both components.
+When: Delete a live record, reopen and insert.
+Expect: Reuse that slot without growth or changes to other records.
+Missing components, length mismatch and invalid candidate slots
+must fail without automatic repair or overwriting a live record.
+Test: check_pair_reuse(), check_record_delete(), check_persistence().
+
 ## Coverage
 
 This is the initial allocation-related extraction only. Other

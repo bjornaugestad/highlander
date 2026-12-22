@@ -120,7 +120,8 @@ status_t isam_env_close(struct isam_env *p);
 
 /*
  * File creation borrows the schema description and the open environment.
- * File names are appended to the environment path. Subdirectories must
+ * Supply a base name without an extension. Create adds .dat and .idx
+ * under the environment path, exclusively. Subdirectories must
  * already exist. Path resolution is not a security boundary.
  */
 status_t isam_file_create(
@@ -133,7 +134,8 @@ struct isam_file *isam_file_new(void);
 void isam_file_free(struct isam_file *p);
 
 /* Open uses the same path rules as create, and borrows env until close.
- * Failed open leaves p closed.
+ * Both components must exist with matching record lengths. No shared
+ * identity is stored. Failed open leaves p closed.
  */
 status_t isam_file_open(
     struct isam_file *p,
@@ -155,7 +157,8 @@ status_t isam_tx_rollback(struct isam_txn *p);
 /*
  * Insert a fixed-length record into an open file. srclen must match
  * the file record length. On failure, out_record_id is unchanged.
- * A failed append may leave a partial slot. No concurrent access,
+ * Reuse deleted slots in LIFO order before appending. A failed insert
+ * may lose a free ID or leave partial data. No concurrent access,
  * rollback or power-loss durability is supported at this milestone.
  */
 status_t isam_record_insert(
@@ -220,7 +223,8 @@ status_t isam_tx_record_update(
  * zero bytes before marking the slot deleted. Absent or already deleted
  * IDs return ENOENT; invalid geometry or state returns EIO. A failed
  * delete may leave a live record with a partially or fully zeroed
- * payload. No rollback, sync or physical-media erasure is guaranteed.
+ * payload or an unlisted deleted slot if the index update fails.
+ * No rollback, sync or physical-media erasure is guaranteed.
  */
 status_t isam_record_delete(
     struct isam_file *p,

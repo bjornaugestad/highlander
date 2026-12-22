@@ -3,34 +3,7 @@
 #include "isam_dat.h"
 #include <assert.h>
 #include <errno.h>
-#include <string.h>
 
-/* A deleted slot must contain no remaining application bytes. */
-static status_t check_deleted(const struct isam_io_ops *ops, int fd,
-    off_t offset, size_t record_len)
-{
-    assert(ops != NULL);
-    assert(fd >= 0);
-    assert(offset > ISAM_DAT_HEADER_LEN);
-    assert(record_len > 0);
-
-    const unsigned char zeros[4096] = {0};
-    unsigned char bytes[sizeof zeros];
-    while (record_len > 0) {
-        size_t len = record_len < sizeof bytes ? record_len : sizeof bytes;
-        if (!isam_io_read_exact(ops, fd, offset, bytes, len))
-            return failure;
-
-        if (memcmp(bytes, zeros, len) != 0)
-            return fail(EIO);
-
-        /* The validated slot bounds cover the entire payload. */
-        offset += (off_t)len;
-        record_len -= len;
-    }
-
-    return success;
-}
 
 static status_t check_data(const struct isam_io_ops *ops, int fd)
 {
@@ -53,7 +26,7 @@ static status_t check_data(const struct isam_io_ops *ops, int fd)
             return failure;
 
         if (state == ISAM_DAT_SLOT_DELETED) {
-            if (!check_deleted(ops, fd, offset + 1, record_len))
+            if (!isam_dat_check_deleted(ops, fd, offset + 1, record_len))
                 return failure;
         } else if (state != ISAM_DAT_SLOT_LIVE)
             return fail(EIO);

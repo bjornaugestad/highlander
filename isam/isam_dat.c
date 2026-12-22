@@ -151,3 +151,30 @@ status_t isam_dat_read_metadata(
     *out_nslots = nslots;
     return success;
 }
+
+/* A deleted slot must contain no remaining application bytes. */
+status_t isam_dat_check_deleted(const struct isam_io_ops *ops, int fd,
+    off_t offset, size_t record_len)
+{
+    assert(ops != NULL);
+    assert(fd >= 0);
+    assert(offset > ISAM_DAT_HEADER_LEN);
+    assert(record_len > 0);
+
+    const unsigned char zeros[4096] = {0};
+    unsigned char bytes[sizeof zeros];
+    while (record_len > 0) {
+        size_t len = record_len < sizeof bytes ? record_len : sizeof bytes;
+        if (!isam_io_read_exact(ops, fd, offset, bytes, len))
+            return failure;
+
+        if (memcmp(bytes, zeros, len) != 0)
+            return fail(EIO);
+
+        /* The validated slot bounds cover the entire payload. */
+        offset += (off_t)len;
+        record_len -= len;
+    }
+
+    return success;
+}

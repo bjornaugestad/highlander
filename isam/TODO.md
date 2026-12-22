@@ -3,12 +3,13 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next task: integrate slot reuse with CRUD (0030e).
+Next task: read-only data and index consistency checks (0030f).
 Initial source extraction recorded; disk-backed .idx free list approved
 (0029c). Dictionary layout approved and codec tested (0030a).
 Private index file lifecycle and geometry tested (0030b).
 Index page reuse tested in check_idx_pages() (0030c, IDX-FREE-1).
 Record stack tested in isam_stack_test.c (0030d, IDX-RECORD-1).
+Paired CRUD tested in check_pair_reuse() and check_pair_failures() (0030e).
 Follow the manual-first development workflow in AGENTS.md.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -167,7 +168,7 @@ ordered proposal, not approved new file formats or patch numbers.
       - [x] 0030b: Index file create/open/close and metadata checks.
       - [x] 0030c: Page allocation and free-page list.
       - [x] 0030d: Disk-backed free-record stack.
-      - [ ] 0030e: Integrate slot reuse with record CRUD.
+      - [x] 0030e: Integrate slot reuse with record CRUD.
       - [ ] 0030f: Extend bcheck and test data/index consistency.
 - [ ] 0031: Continue the specification extraction and coverage review
       (ISAM-01 and ISAM-02). Record accepted requirements, deferred

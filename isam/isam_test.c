@@ -3,6 +3,7 @@
 #include "isam_dat.h"
 #include "isam_idx.h"
 #include "isam_env_internal.h"
+#include "isam_file_internal.h"
 #include "isam_io.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -1019,6 +1020,99 @@ static void check_idx_lifecycle(void)
     puts("ISAM index file lifecycle and metadata I/O: OK");
 }
 
+static void remove_index(const char *directory)
+{
+    assert(directory != NULL);
+
+    char path[256];
+    int len = snprintf(path, sizeof path, "%s/data.idx", directory);
+    check(len > 0 && (size_t)len < sizeof path, "index cleanup path");
+    check(unlink(path) == 0, "remove paired index");
+}
+
+static void check_pair_reuse(void)
+{
+    char dir[] = "./isam-pair-XXXXXX";
+    check(mkdtemp(dir) != NULL, "create pair directory");
+    char dat[sizeof dir + sizeof "/data.dat"];
+    char idx[sizeof dir + sizeof "/data.idx"];
+    check(snprintf(dat, sizeof dat, "%s/data.dat", dir) > 0, "pair data path");
+    check(snprintf(idx, sizeof idx, "%s/data.idx", dir) > 0, "pair index path");
+    struct isam_env *env = isam_env_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    struct isam_file *p = isam_file_new();
+    check(env && schema && p && isam_env_open(env, dir), "pair setup");
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    check(isam_idx_create(ops, idx, 8) == success, "seed lone index");
+    check(!isam_file_open(p, env, "data") && errno == ENOENT,
+        "lone index cannot open");
+    check(!isam_file_create(env, "data", schema) && errno == EEXIST,
+        "exclusive creation with existing index");
+    check(access(dat, F_OK) == -1 && errno == ENOENT, "rollback data create");
+    check(unlink(idx) == 0, "existing index survived");
+    check(isam_file_create(env, "data", schema) == success, "create pair");
+    check(unlink(idx) == 0, "remove index to test orphan");
+    check(!isam_file_open(p, env, "data") && errno == ENOENT,
+        "lone data cannot open");
+    check(!isam_file_create(env, "data", schema) && errno == EEXIST,
+        "lone data cannot be replaced");
+    check(isam_idx_create(ops, idx, 8) == success, "replace with wrong index");
+    check(!isam_file_open(p, env, "data") && errno == EIO,
+        "reject mismatched record lengths");
+    check(unlink(idx) == 0 && isam_idx_create(ops, idx, 4) &&
+        isam_file_open(p, env, "data"), "reuse handle after failed opens");
+
+    uint64_t id;
+    for (uint32_t i = 1; i <= 1024; i++)
+        check(isam_record_insert(p, &i, sizeof i, &id) && id == i,
+            "seed paired slots");
+
+    for (uint32_t i = 2; i <= 1024; i += 2)
+        check(isam_record_delete(p, i) == success, "delete even slots");
+
+    check(isam_file_close(p) && isam_file_open(p, env, "data"),
+        "reopen across record stack boundary");
+    for (uint32_t i = 1024; i > 0; i -= 2) {
+        uint32_t value = i + 2000;
+        check(isam_record_insert(p, &value, sizeof value, &id) && id == i,
+            "reuse even slots in reverse order");
+    }
+
+    struct stat st;
+    check(stat(dat, &st) == 0 && st.st_size == 128 + 1024 * 5,
+        "no growth during reuse");
+    uint32_t value;
+    size_t len;
+    for (uint32_t i = 1; i <= 1024; i++) {
+        check(isam_record_get(p, i, &value, sizeof value, &len) &&
+            len == sizeof value && value == (i % 2 ? i : i + 2000),
+            "verify every neighbor and replacement");
+    }
+
+    check(isam_record_insert(p, &value, sizeof value, &id) && id == 1025,
+        "append when stack exhausted");
+    check(isam_file_close(p) == success, "close before damage");
+    int fd;
+    check(isam_io_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd) &&
+        isam_idx_record_push(ops, fd, 1025, 1) && isam_io_close(ops, fd),
+        "point free list at live slot");
+    check(isam_file_open(p, env, "data") == success, "open damaged pair");
+    id = 999;
+    for (size_t i = 0; i < 2; i++)
+        check(!isam_record_insert(p, &value, sizeof value, &id) &&
+            errno == EIO && id == 999, "reject live candidate without pop");
+
+    check(isam_record_get(p, 1, &value, sizeof value, &len) && value == 1,
+        "live slot untouched");
+    check(isam_file_close(p) && isam_env_close(env), "close damaged pair");
+    isam_file_free(p);
+    isam_schema_free(schema);
+    isam_env_free(env);
+    check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
+        "remove pair fixture");
+    puts("ISAM paired files, multi-page reuse and live slot protection: OK");
+}
+
 static void check_file_paths(void)
 {
     char directory[] = "./isam-path-XXXXXX";
@@ -1043,26 +1137,26 @@ static void check_file_paths(void)
     check(env != NULL && p != NULL && schema != NULL, "allocate path objects");
     check(isam_env_open(env, envpath) == success, "open env with trailing slash");
 
-    check(isam_file_create(env, "sub//data.dat", schema) == success,
+    check(isam_file_create(env, "sub//data", schema) == success,
         "create nested data file with repeated separators");
     struct stat st;
     check(stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 128,
         "nested data file exists at expected path");
-    status_t result = isam_file_create(env, "sub/data.dat", schema);
+    status_t result = isam_file_create(env, "sub/data", schema);
     check(result == failure && errno == EEXIST, "duplicate nested data file");
-    check(isam_file_open(p, env, "sub/./data.dat") == success,
+    check(isam_file_open(p, env, "sub/./data") == success,
         "open nested data file");
     check(isam_file_close(p) == success, "close nested data file");
-    check(isam_file_open(p, env, "sub/../sub/data.dat") == success,
+    check(isam_file_open(p, env, "sub/../sub/data") == success,
         "resolve dot-dot component");
     check(isam_file_close(p) == success, "close resolved data file");
-    check(isam_file_open(p, env, "/sub/data.dat") == success,
+    check(isam_file_open(p, env, "/sub/data") == success,
         "leading slash does not override environment");
     check(isam_file_close(p) == success, "close prefixed data file");
 
-    result = isam_file_create(env, "missing/data.dat", schema);
+    result = isam_file_create(env, "missing/data", schema);
     check(result == failure && errno == ENOENT, "missing parent on create");
-    result = isam_file_open(p, env, "missing/data.dat");
+    result = isam_file_open(p, env, "missing/data");
     check(result == failure && errno == ENOENT, "missing parent on open");
 
     isam_file_free(p);
@@ -1070,6 +1164,7 @@ static void check_file_paths(void)
     isam_env_free(env);
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove nested data file");
+    remove_index(subdir);
     check(rmdir(subdir) == 0, "remove subdirectory");
     check(rmdir(directory) == 0, "remove path test directory");
     puts("ISAM nested paths and repeated separators: OK");
@@ -1090,11 +1185,11 @@ static void check_file_lifecycle(void)
     check(env != NULL && p != NULL && schema != NULL && varlen != NULL,
         "allocate data file objects");
     check(isam_env_open(env, directory) == success, "open data env");
-    status_t result = isam_file_open(p, env, "data.dat");
+    status_t result = isam_file_open(p, env, "data");
     check(result == failure && errno == ENOENT, "open missing data file");
-    result = isam_file_create(env, "data.dat", varlen);
+    result = isam_file_create(env, "data", varlen);
     check(result == failure && errno == ENOTSUP, "reject varlen create");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create ISAM data file");
 
     const unsigned char expected[128] = {
@@ -1113,16 +1208,16 @@ static void check_file_lifecycle(void)
     check(memcmp(header, expected, sizeof expected) == 0,
         "persisted header bytes");
     check(isam_io_close(ops, fd) == success, "close raw data file");
-    result = isam_file_create(env, "data.dat", schema);
+    result = isam_file_create(env, "data", schema);
     check(result == failure && errno == EEXIST, "duplicate data create");
-    check(isam_file_open(p, env, "data.dat") == success, "open data file");
+    check(isam_file_open(p, env, "data") == success, "open data file");
     check(isam_file_close(p) == success, "close data file");
     uint32_t id;
     check(isam_schema_add_index(schema, ISAM_INDEX_UNIQUE, &id) == success,
         "add unsupported index");
-    result = isam_file_create(env, "indexed.dat", schema);
+    result = isam_file_create(env, "indexed", schema);
     check(result == failure && errno == ENOTSUP, "reject indexed create");
-    result = isam_file_open(p, env, "indexed.dat");
+    result = isam_file_open(p, env, "indexed");
     check(result == failure && errno == ENOENT, "no indexed file created");
     isam_schema_free(schema);
     schema = isam_schema_new(4, 4);
@@ -1133,15 +1228,15 @@ static void check_file_lifecycle(void)
     injected.write_at = fail_header_write;
     isam_env_set_io_ops(env, &injected);
     check(isam_env_open(env, directory) == success, "open failing env");
-    result = isam_file_create(env, "failed.dat", schema);
+    result = isam_file_create(env, "failed", schema);
     check(result == failure && errno == ENOSPC, "header write failure");
-    result = isam_file_open(p, env, "failed.dat");
+    result = isam_file_open(p, env, "failed");
     check(result == failure && errno == ENOENT, "failed create cleaned up");
     check(isam_env_close(env) == success, "close failing env");
 
     injected.unlink = fail_file_unlink;
     check(isam_env_open(env, directory) == success, "open cleanup failing env");
-    result = isam_file_create(env, "failed.dat", schema);
+    result = isam_file_create(env, "failed", schema);
     check(result == failure && errno == ENOSPC, "preserve create error");
     check(isam_env_close(env) == success, "close cleanup failing env");
     char failed_path[sizeof directory + sizeof "/failed.dat"];
@@ -1154,25 +1249,25 @@ static void check_file_lifecycle(void)
     injected.read_at = fail_header_read;
     isam_env_set_io_ops(env, &injected);
     check(isam_env_open(env, directory) == success, "open read failing env");
-    result = isam_file_open(p, env, "data.dat");
+    result = isam_file_open(p, env, "data");
     check(result == failure && errno == EIO, "header read failure");
     check(isam_env_close(env) == success, "close read failing env");
     injected = *ops;
     injected.close = fail_file_close;
     isam_env_set_io_ops(env, &injected);
     check(isam_env_open(env, directory) == success, "open close failing env");
-    result = isam_file_create(env, "failed.dat", schema);
+    result = isam_file_create(env, "failed", schema);
     check(result == failure && errno == EIO, "create close failure");
-    result = isam_file_open(p, env, "failed.dat");
+    result = isam_file_open(p, env, "failed");
     check(result == failure && errno == ENOENT, "close failure cleaned up");
-    check(isam_file_open(p, env, "data.dat") == success, "open before close failure");
+    check(isam_file_open(p, env, "data") == success, "open before close failure");
     result = isam_file_close(p);
     check(result == failure && errno == EIO, "file close error");
     check(isam_env_close(env) == success, "close env after failed file close");
 
     isam_env_set_io_ops(env, ops);
     check(isam_env_open(env, directory) == success, "reopen data env");
-    check(isam_file_open(p, env, "data.dat") == success,
+    check(isam_file_open(p, env, "data") == success,
         "reopen after failed open");
     check(isam_file_close(p) == success, "close reopened data file");
 
@@ -1182,7 +1277,7 @@ static void check_file_lifecycle(void)
     check(isam_io_write_exact(ops, fd, 128, &byte, 1) == success,
         "create partial slot");
     check(isam_io_close(ops, fd) == success, "close damaged file");
-    result = isam_file_open(p, env, "data.dat");
+    result = isam_file_open(p, env, "data");
     check(result == failure && errno == EIO, "reject partial slot");
     check(isam_env_close(env) == success, "close data env again");
     isam_file_free(p);
@@ -1190,11 +1285,13 @@ static void check_file_lifecycle(void)
     isam_schema_free(schema);
     isam_schema_free(varlen);
     check(isam_io_unlink(ops, path) == success, "remove damaged data file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove data directory");
     puts("ISAM data file lifecycle and metadata I/O: OK");
 }
 
 struct insert_fixture {
+    int size_fd;
     int size_error;
     int read_error;
     off_t fake_size;
@@ -1213,7 +1310,7 @@ static status_t insert_fixture_size(void *context, int fd, off_t *out_size)
     if (p->size_error != 0)
         return fail(p->size_error);
 
-    if (p->fake_size != 0) {
+    if (p->fake_size != 0 && fd == p->size_fd) {
         *out_size = p->fake_size;
         return success;
     }
@@ -1273,6 +1370,84 @@ static void check_slot_bytes(const char *path,
     check(close(fd) == 0, "close raw insert file");
 }
 
+static void check_pair_failures(void)
+{
+    char dir[] = "./isam-fault-XXXXXX";
+    check(mkdtemp(dir) != NULL, "pair fault directory");
+    char dat[sizeof dir + sizeof "/data.dat"];
+    char idx[sizeof dir + sizeof "/data.idx"];
+    check(snprintf(dat, sizeof dat, "%s/data.dat", dir) > 0, "fault data path");
+    check(snprintf(idx, sizeof idx, "%s/data.idx", dir) > 0, "fault index path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    struct isam_file *p = isam_file_new();
+    check(env && schema && p, "allocate pair fault objects");
+    struct insert_fixture fixture = { .budget = 130, .max_write = SIZE_MAX };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.write_at = insert_fixture_write;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, dir) == success, "open pair fault environment");
+    check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
+        "fail during index header after successful data creation");
+    check(access(dat, F_OK) == -1 && errno == ENOENT &&
+        access(idx, F_OK) == -1 && errno == ENOENT, "remove both new files");
+
+    /* Last pop writes the dictionary, released page and dictionary.
+     * Then come four bytes of payload and finally the live byte. */
+    enum { page = ISAM_IDX_PAGE_SIZE, popped = 3 * page };
+    const size_t budgets[] = {0, 1, page, page + 1, 2 * page,
+        popped - 1, popped, popped + 2, popped + 4};
+    const unsigned char data[] = {7, 6, 5, 4};
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        fixture.budget = SIZE_MAX;
+        uint64_t id;
+        check(isam_file_create(env, "data", schema) &&
+            isam_file_open(p, env, "data") &&
+            isam_record_insert(p, data, sizeof data, &id) && id == 1 &&
+            isam_record_insert(p, data, sizeof data, &id) && id == 2 &&
+            isam_record_delete(p, 1), "prepare pair fault case");
+        fixture.budget = budgets[i];
+        id = 99;
+        status_t result = isam_record_insert(p, data, sizeof data, &id);
+        if (result != failure || errno != ENOSPC || id != 99)
+            fprintf(stderr, "reuse failure at budget %zu\n", budgets[i]);
+
+        check(!result && errno == ENOSPC && id == 99,
+            "reuse failure preserves output");
+        unsigned char expected[] = {0, 0, 0, 0, 0, 1, 7, 6, 5, 4};
+        if (budgets[i] > popped)
+            memcpy(expected + 1, data, budgets[i] - popped);
+
+        check_slot_bytes(dat, expected, sizeof expected);
+        check(isam_file_close(p) && unlink(dat) == 0 && unlink(idx) == 0,
+            "discard failed pair");
+    }
+
+    fixture.budget = SIZE_MAX;
+    uint64_t id;
+    check(isam_file_create(env, "data", schema) == success,
+        "create pair for delete fault");
+    check(isam_file_open(p, env, "data") == success,
+        "open pair for delete fault");
+    check(isam_record_insert(p, data, sizeof data, &id) == success,
+        "insert record for delete fault");
+    check(id == 1, "unexpected record ID before delete fault");
+    fixture.budget = 5;
+    check(!isam_record_delete(p, id) && errno == ENOSPC,
+        "report index failure after delete");
+    const unsigned char deleted[5] = {0};
+    check_slot_bytes(dat, deleted, sizeof deleted);
+    check(isam_file_close(p) && isam_env_close(env), "close delete fault");
+    isam_file_free(p);
+    isam_schema_free(schema);
+    isam_env_free(env);
+    check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
+        "remove pair fault files");
+    puts("ISAM paired create, delete and reuse write failures: OK");
+}
+
 static void check_record_insert(void)
 {
     char directory[] = "./isam-insert-XXXXXX";
@@ -1295,9 +1470,9 @@ static void check_record_insert(void)
     ops.write_at = insert_fixture_write;
     isam_env_set_io_ops(env, &ops);
     check(isam_env_open(env, directory) == success, "open insert env");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create insert file");
-    check(isam_file_open(p, env, "data.dat") == success, "open insert file");
+    check(isam_file_open(p, env, "data") == success, "open insert file");
 
     const unsigned char first[] = {0xde, 0xad, 0xbe, 0xef};
     const unsigned char second[] = {0x11, 0x22, 0x33, 0x44};
@@ -1312,7 +1487,7 @@ static void check_record_insert(void)
         && id == 1, "insert first record");
     check_slot_bytes(path, expected, 5);
     check(isam_file_close(p) == success, "close after insert");
-    check(isam_file_open(p, env, "data.dat") == success, "reopen for append");
+    check(isam_file_open(p, env, "data") == success, "reopen for append");
 
     fixture.max_write = 1;
     check(isam_record_insert(p, second, sizeof second, &id) == success
@@ -1327,6 +1502,7 @@ static void check_record_insert(void)
     check(result == failure && errno == EACCES && id == 99,
         "insert size failure");
     fixture.size_error = 0;
+    fixture.size_fd = p->dat_fd;
     fixture.fake_size = 137;
     result = isam_record_insert(p, first, sizeof first, &id);
     check(result == failure && errno == EIO && id == 99,
@@ -1364,7 +1540,7 @@ static void check_record_insert(void)
         "insert after partial slot");
     check(fixture.writes == writes, "append to partial slot dispatched write");
     check(isam_file_close(p) == success, "close partial insert file");
-    result = isam_file_open(p, env, "data.dat");
+    result = isam_file_open(p, env, "data");
     check(result == failure && errno == EIO, "reopen partial insert file");
 
     isam_file_free(p);
@@ -1372,6 +1548,7 @@ static void check_record_insert(void)
     isam_env_free(env);
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove insert file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove insert directory");
     puts("ISAM fixed-length record insert and failure handling: OK");
 }
@@ -1473,9 +1650,9 @@ static void check_record_get(void)
     ops.read_at = get_fixture_read;
     isam_env_set_io_ops(env, &ops);
     check(isam_env_open(env, directory) == success, "open get env");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create get file");
-    check(isam_file_open(p, env, "data.dat") == success, "open get file");
+    check(isam_file_open(p, env, "data") == success, "open get file");
 
     size_t reads = fixture.reads;
     check_get_error(p, 1, 4, ENOENT);
@@ -1502,7 +1679,7 @@ static void check_record_get(void)
         check(dest[i] == 0xaa, "get leaves buffer tail untouched");
 
     check(isam_file_close(p) == success, "close before get reopen");
-    check(isam_file_open(p, env, "data.dat") == success, "reopen get file");
+    check(isam_file_open(p, env, "data") == success, "reopen get file");
     fixture.max_read = 2;
     fixture.interrupts = 2;
     reads = fixture.reads;
@@ -1568,6 +1745,7 @@ static void check_record_get(void)
     isam_env_free(env);
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove get file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove get directory");
     puts("ISAM fixed-length record retrieval and failure handling: OK");
 }
@@ -1610,9 +1788,9 @@ static void check_record_update(void)
     ops.write_at = insert_fixture_write;
     isam_env_set_io_ops(env, &ops);
     check(isam_env_open(env, directory) == success, "open update env");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create update file");
-    check(isam_file_open(p, env, "data.dat") == success, "open update file");
+    check(isam_file_open(p, env, "data") == success, "open update file");
 
     const unsigned char first[] = {1, 2, 3, 4};
     const unsigned char second[] = {5, 6, 7, 8};
@@ -1637,7 +1815,7 @@ static void check_record_update(void)
         "update writes only payload bytes");
     check_slot_bytes(path, expected, sizeof expected);
     check(isam_file_close(p) == success, "close updated file");
-    check(isam_file_open(p, env, "data.dat") == success, "reopen updated file");
+    check(isam_file_open(p, env, "data") == success, "reopen updated file");
     unsigned char dest[4];
     size_t len;
     check(isam_record_get(p, 1, dest, sizeof dest, &len) == success
@@ -1661,6 +1839,7 @@ static void check_record_update(void)
     result = isam_record_update(p, 1, first, sizeof first);
     check(result == failure && errno == EACCES, "update state read failure");
     fixture.read_error = 0;
+    fixture.size_fd = p->dat_fd;
     fixture.fake_size = 137;
     result = isam_record_update(p, 1, first, sizeof first);
     check(result == failure && errno == EIO, "update partial slot geometry");
@@ -1696,6 +1875,7 @@ static void check_record_update(void)
     isam_env_free(env);
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove update file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove update directory");
     puts("ISAM fixed-length record update and failure handling: OK");
 }
@@ -1723,9 +1903,9 @@ static void check_record_delete(void)
     ops.write_at = insert_fixture_write;
     isam_env_set_io_ops(env, &ops);
     check(isam_env_open(env, directory) == success, "open delete env");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create delete file");
-    check(isam_file_open(p, env, "data.dat") == success, "open delete file");
+    check(isam_file_open(p, env, "data") == success, "open delete file");
 
     status_t result = isam_record_delete(p, 1);
     check(result == failure && errno == ENOENT, "delete empty file");
@@ -1735,9 +1915,6 @@ static void check_record_delete(void)
     const unsigned char partial[] = {1, 0, 0, 3, 4, 1, 5, 6, 7, 8};
     const unsigned char scrubbed[] = {1, 0, 0, 0, 0, 1, 5, 6, 7, 8};
     const unsigned char deleted[] = {0, 0, 0, 0, 0, 1, 5, 6, 7, 8};
-    const unsigned char appended[] = {
-        0, 0, 0, 0, 0, 1, 5, 6, 7, 8, 1, 1, 2, 3, 4
-    };
     uint64_t id;
     check(isam_record_insert(p, first, sizeof first, &id) == success
         && id == 1, "insert first delete record");
@@ -1754,6 +1931,7 @@ static void check_record_delete(void)
     result = isam_record_delete(p, 1);
     check(result == failure && errno == EACCES, "delete size failure");
     fixture.size_error = 0;
+    fixture.size_fd = p->dat_fd;
     fixture.fake_size = 137;
     result = isam_record_delete(p, 1);
     check(result == failure && errno == EIO, "delete invalid geometry");
@@ -1791,7 +1969,7 @@ static void check_record_delete(void)
     fixture.max_write = 1;
     writes = fixture.writes;
     check(isam_record_delete(p, 1) == success, "delete with short writes");
-    check(fixture.writes == writes + 5, "delete writes payload then state");
+    check(fixture.writes > writes + 5, "delete also persists free list");
     check_slot_bytes(path, deleted, sizeof deleted);
     check(isam_check(path) == success, "checker accepts deleted slot");
 
@@ -1804,7 +1982,7 @@ static void check_record_delete(void)
     check(result == failure && errno == ENOENT, "delete deleted record");
     check(fixture.writes == writes, "deleted record must not be written");
     check(isam_file_close(p) == success, "close after delete");
-    check(isam_file_open(p, env, "data.dat") == success, "reopen after delete");
+    check(isam_file_open(p, env, "data") == success, "reopen after delete");
     check_get_error(p, 1, 4, ENOENT);
     unsigned char dest[4];
     size_t len;
@@ -1812,21 +1990,22 @@ static void check_record_delete(void)
         && len == sizeof dest && memcmp(dest, second, len) == 0,
         "delete preserves neighboring record");
     check(isam_record_insert(p, first, sizeof first, &id) == success
-        && id == 3, "insert still appends after deletion");
-    check_slot_bytes(path, appended, sizeof appended);
+        && id == 1, "reuse deleted ID");
+    check_slot_bytes(path, original, sizeof original);
 
     check(isam_file_close(p) == success, "close delete file");
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove delete file");
+    remove_index(directory);
 
     /* Exercise multiple zero-buffer chunks and a nonzero tail. */
     unsigned char large[8193];
     memset(large, 0xa5, sizeof large);
     schema = isam_schema_new(sizeof large, sizeof large);
     check(schema != NULL, "allocate large record schema");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create large delete file");
-    check(isam_file_open(p, env, "data.dat") == success, "open large delete file");
+    check(isam_file_open(p, env, "data") == success, "open large delete file");
     fixture.max_write = SIZE_MAX;
     check(isam_record_insert(p, large, sizeof large, &id) == success
         && id == 1, "insert large record");
@@ -1844,6 +2023,9 @@ static void check_record_delete(void)
         "corrupt deleted payload tail");
     result = isam_check(path);
     check(result == failure && errno == EIO, "checker rejects nonzero deleted payload");
+    id = 42;
+    check(!isam_record_insert(p, large, sizeof large, &id) && errno == EIO
+        && id == 42, "reject dirty deleted payload tail");
     check(close(fd) == 0, "close raw large delete file");
     check(isam_file_close(p) == success, "close large delete file");
     isam_file_free(p);
@@ -1851,6 +2033,7 @@ static void check_record_delete(void)
     isam_env_free(env);
     isam_schema_free(schema);
     check(unlink(path) == 0, "remove large delete file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove delete directory");
     puts("ISAM fixed-length record deletion and failure handling: OK");
 }
@@ -1882,10 +2065,10 @@ static void persistence_write(const char *directory)
     check(env != NULL && p != NULL && schema != NULL,
         "allocate persistence writer objects");
     check(isam_env_open(env, directory) == success, "open writer env");
-    check(isam_file_create(env, "data.dat", schema) == success,
+    check(isam_file_create(env, "data", schema) == success,
         "create persistence file");
     isam_schema_free(schema);
-    check(isam_file_open(p, env, "data.dat") == success,
+    check(isam_file_open(p, env, "data") == success,
         "open persistence writer file");
 
     for (size_t i = 0; i < sizeof persistence_records /
@@ -1896,6 +2079,7 @@ static void persistence_write(const char *directory)
             "insert persisted struct");
     }
 
+    check(isam_record_delete(p, 2) == success, "delete before process exit");
     check(isam_file_close(p) == success, "close writer file");
     isam_file_free(p);
     check(isam_env_close(env) == success, "close writer env");
@@ -1911,8 +2095,12 @@ static void persistence_read(const char *directory)
     struct isam_file *p = isam_file_new();
     check(env != NULL && p != NULL, "allocate persistence reader objects");
     check(isam_env_open(env, directory) == success, "open reader env");
-    check(isam_file_open(p, env, "data.dat") == success,
+    check(isam_file_open(p, env, "data") == success,
         "open persistence reader file");
+    uint64_t reused;
+    check(isam_record_insert(p, &persistence_records[1],
+        sizeof persistence_records[1], &reused) && reused == 2,
+        "reuse after writer process exit");
 
     for (size_t i = sizeof persistence_records /
         sizeof persistence_records[0]; i > 0; i--) {
@@ -1975,6 +2163,7 @@ static void check_persistence(const char *program)
     check(stat(path, &st) == 0 && st.st_size == 194,
         "persisted file size");
     check(unlink(path) == 0, "remove persistence file");
+    remove_index(directory);
     check(rmdir(directory) == 0, "remove persistence directory");
     puts("ISAM persistence across independent processes: OK");
 }
@@ -2235,6 +2424,7 @@ static void check_idx_pages(void)
         id == 513, "failed allocator read");
     injected.read_at = ops->read_at;
     injected.get_size = insert_fixture_size;
+    fixture.size_fd = fd;
     fixture.fake_size = INT64_MAX - (page - 1);
     size_t writes = fixture.writes;
     check(!isam_idx_page_alloc(&injected, fd, &id) && errno == EOVERFLOW &&
@@ -2291,6 +2481,8 @@ int main(int argc, char *argv[])
     check_idx_header();
     check_idx_lifecycle();
     check_idx_pages();
+    check_pair_reuse();
+    check_pair_failures();
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();

@@ -4,6 +4,7 @@
 
 #include "isam.h"
 #include "isam_dat.h"
+#include "isam_idx.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include <assert.h>
@@ -17,28 +18,32 @@ struct isam_file *isam_file_new(void)
     if (p == NULL)
         return NULL;
 
-    p->fd = -1;
+    p->dat_fd = -1;
+    p->idx_fd = -1;
     return p;
 }
 
 void isam_file_free(struct isam_file *p)
 {
     assert(p != NULL);
-    assert(p->fd == -1);
+    assert(p->dat_fd == -1);
+    assert(p->idx_fd == -1);
     assert(p->env == NULL);
 
     free(p);
 }
 
-static char *file_path_new(const char *directory, const char *name)
+static char *file_path_new(const char *directory, const char *name,
+    const char *suffix)
 {
     assert(directory != NULL);
+    assert(suffix != NULL);
     assert(*directory != '\0');
     assert(name != NULL);
     assert(*name != '\0');
 
     char *p;
-    if (asprintf(&p, "%s/%s", directory, name) < 0)
+    if (asprintf(&p, "%s/%s%s", directory, name, suffix) < 0)
         return NULL;
 
     return p;
@@ -68,7 +73,7 @@ status_t isam_file_create(
     if (!isam_dat_header_encode(header, sizeof header, record_len))
         return failure;
 
-    char *path = file_path_new(directory, name);
+    char *path = file_path_new(directory, name, ".dat");
     if (path == NULL)
         return failure;
 
@@ -93,6 +98,16 @@ status_t isam_file_create(
         return fail(cause);
     }
 
+    char *idx = file_path_new(directory, name, ".idx");
+    if (idx == NULL || !isam_idx_create(ops, idx, record_len)) {
+        cause = errno;
+        (void)isam_io_unlink(ops, path);
+        free(idx);
+        free(path);
+        return fail(cause);
+    }
+
+    free(idx);
     free(path);
     return success;
 }
@@ -103,51 +118,84 @@ status_t isam_file_open(
     const char *name)
 {
     assert(p != NULL);
-    assert(p->fd == -1);
+    assert(p->dat_fd == -1);
+    assert(p->idx_fd == -1);
     assert(p->env == NULL);
     assert(env != NULL);
     assert(name != NULL);
     assert(*name != '\0');
 
     const char *directory = isam_env_get_path(env);
-    char *path = file_path_new(directory, name);
+    const struct isam_io_ops *ops = isam_env_get_io_ops(env);
+    char *path = file_path_new(directory, name, ".dat");
     if (path == NULL)
         return failure;
 
-    const struct isam_io_ops *ops = isam_env_get_io_ops(env);
-    int fd;
-    if (!isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd)) {
-        int cause = errno;
-        free(path);
+    int dat_fd;
+    status_t result = isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &dat_fd);
+    int cause = errno;
+    free(path);
+    if (!result)
+        return fail(cause);
+
+    size_t record_len;
+    uint64_t nslots;
+    if (!isam_dat_read_metadata(ops, dat_fd, &record_len, &nslots))
+        goto close_data;
+
+    path = file_path_new(directory, name, ".idx");
+    if (path == NULL)
+        goto close_data;
+
+    int idx_fd;
+    struct isam_idx_header header;
+    uint64_t npages;
+    result = isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING,
+        &idx_fd, &header, &npages);
+    cause = errno;
+    free(path);
+    if (!result) {
+        (void)isam_io_close(ops, dat_fd);
         return fail(cause);
     }
 
-    free(path);
-    size_t record_len;
-    uint64_t nslots;
-    if (!isam_dat_read_metadata(ops, fd, &record_len, &nslots)) {
-        int cause = errno;
-        (void)isam_io_close(ops, fd);
-        return fail(cause);
+    if (header.record_len != record_len) {
+        (void)isam_io_close(ops, idx_fd);
+        (void)isam_io_close(ops, dat_fd);
+        return fail(EIO);
     }
 
     p->env = env;
-    p->fd = fd;
+    p->dat_fd = dat_fd;
+    p->idx_fd = idx_fd;
     p->record_len = record_len;
     isam_env_file_opened(env);
     return success;
+
+close_data:
+    cause = errno;
+    (void)isam_io_close(ops, dat_fd);
+    return fail(cause);
 }
 
 status_t isam_file_close(struct isam_file *p)
 {
     assert(p != NULL);
-    assert(p->fd >= 0);
+    assert(p->dat_fd >= 0);
+    assert(p->idx_fd >= 0);
     assert(p->env != NULL);
 
-    status_t result = isam_io_close(isam_env_get_io_ops(p->env), p->fd);
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    status_t result = isam_io_close(ops, p->idx_fd);
+    int cause = errno;
+    status_t data_result = isam_io_close(ops, p->dat_fd);
     isam_env_file_closed(p->env);
     p->env = NULL;
-    p->fd = -1;
+    p->dat_fd = -1;
+    p->idx_fd = -1;
     p->record_len = 0;
-    return result;
+    if (!result)
+        return fail(cause);
+
+    return data_result;
 }

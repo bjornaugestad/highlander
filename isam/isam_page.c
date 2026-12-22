@@ -302,12 +302,13 @@ status_t isam_idx_record_push(const struct isam_io_ops *ops, int fd,
     return write_dictionary(ops, fd, &header);
 }
 
-status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
-    uint64_t nslots, uint64_t *out_id)
+static status_t read_top(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t *out_id, int remove)
 {
     assert(ops != NULL);
     assert(fd >= 0);
     assert(out_id != NULL);
+    assert(remove == 0 || remove == 1);
 
     struct isam_idx_header header;
     uint64_t npages;
@@ -327,6 +328,11 @@ status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
     uint64_t count = isam_decode_uint(buf + COUNT, 4);
     unsigned char *entry = buf + IDS + (count - 1) * 8;
     uint64_t id = isam_decode_uint(entry, 8);
+    if (!remove) {
+        *out_id = id;
+        return success;
+    }
+
     if (count > 1) {
         if (!check_absent(buf, count - 1, id))
             return failure;
@@ -353,4 +359,20 @@ status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
 
     *out_id = id;
     return success;
+}
+
+status_t isam_idx_record_peek(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t *out_id)
+{
+    assert(ops != NULL && fd >= 0 && out_id != NULL);
+
+    return read_top(ops, fd, nslots, out_id, 0);
+}
+
+status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t *out_id)
+{
+    assert(ops != NULL && fd >= 0 && out_id != NULL);
+
+    return read_top(ops, fd, nslots, out_id, 1);
 }
