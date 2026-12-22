@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0033 (ISAM-03).
+Status: standalone prototype through 0034 (ISAM-04).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -30,7 +30,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0030f |
+| Component | Implemented and tested through 0033 |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -191,12 +191,21 @@ The C tests in isam_test.c and isam_stack_test.c use CHECK_ISAM.
 Run make check to include both and bcheck_test.sh. To rerun the
 stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
 A failed stack test prints the fixture path and retains it for review.
-The current baseline
-has thirty-one reported test groups. GCC debug/release passed on 0030f.
-The maintainer reported the 0030e1 fix and Valgrind passing. GCC
-ASan/UBSan passed on 0030f with leak detection disabled. Clang was
-not available to the assistant on 0030f. Do not treat historical
-results as tests of a later checkout.
+The physical cursor suite brought the count to 32 groups in 0033.
+
+Additional checks (0034) run the same suite, including the CLI tests:
+
+    make sanitize
+    make sanitize TOOLCHAIN=clang
+    make valgrind
+
+ASan and UBSan use .build/$(TOOLCHAIN)/sanitize and stop on errors.
+Leak detection follows the runtime default. On hosts where ptrace
+prevents LeakSanitizer from running, use ASAN_OPTIONS=detect_leaks=0
+for that invocation only. Valgrind uses the ordinary debug build,
+follows exec and reports memory errors with exit status 99 so they
+cannot satisfy expected bcheck errors. Run these targets separately
+from other jobs building the same configuration.
 
 Use small numbered git-apply patches, not autonomous commits.
 Assume the caller is in isam/. Give the test command in a shell

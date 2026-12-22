@@ -87,6 +87,13 @@ For adaptations, keep the source rule and link the new contract.
 
 ## ISAM-04  Build and test the standalone library
 
+- [x] 0034: Add make sanitize and make valgrind for the full suite.
+      See MANIFEST.md for build isolation and runtime dependencies.
+- [ ] 0035: Measure fixed-length CRUD and physical scans from a
+      standalone benchmark linked with the ordinary release library.
+      Keep timing out of library code. Use external tools for syscall
+      counts. Record workload, durability settings and build details.
+
 ### First milestone: persistent fixed-length records
 
 Store a record, close the file and environment, terminate the

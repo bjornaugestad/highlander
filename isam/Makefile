@@ -8,6 +8,10 @@ CFLAGS += -std=gnu17 -Wall -Wextra -Wpedantic -Werror \
 ifeq ($(BUILD),release)
 CPPFLAGS += -DNDEBUG
 CFLAGS += -O2
+else ifeq ($(BUILD),sanitize)
+CFLAGS += -Og -g -fno-omit-frame-pointer -fsanitize=address,undefined \
+    -fno-sanitize-recover=all
+LDFLAGS += -fsanitize=address,undefined
 else ifeq ($(BUILD),debug)
 CFLAGS += -Og -g
 else
@@ -20,7 +24,7 @@ sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
     isam_dat.c isam_idx.c isam_page.c isam_bitset.c
 objects = $(sources:%.c=$(out)/%.o)
 
-.PHONY: all bcheck check clean
+.PHONY: all bcheck check sanitize valgrind clean
 all: $(out)/libisam.a $(out)/bcheck
 
 bcheck: $(out)/bcheck
@@ -42,10 +46,18 @@ $(out)/bcheck: bcheck.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
+sanitize:
+	$(MAKE) check BUILD=sanitize
+
+# The CLI tests expect exit codes 0, 1 and 2. Reserve 99 for Memcheck.
+valgrind:
+	$(MAKE) check BUILD=debug runner="valgrind --quiet --trace-children=yes \
+	    --leak-check=full --error-exitcode=99"
+
 check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck
-	$<
-	$(out)/isam_stack_test
-	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck
+	$(runner) $<
+	$(runner) $(out)/isam_stack_test
+	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:
 	rm -rf .build
