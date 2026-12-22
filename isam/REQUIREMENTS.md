@@ -40,7 +40,7 @@ dictionary reference identifies the available data-record list.
 Given: An allocation domain for index nodes with a reclaimable block.
 When: Allocate a new node.
 Expect: Reuse available index storage before extending the file.
-Decision: pending (future index-node implementation).
+Decision: adopt (0030c, IDX-FREE-1).
 Test: Free a node, allocate again, verify no growth or double ownership.
 Note: The cited index-block policy does not establish data-record
 list ordering or mandate the same on-disk representation in ISAM.
@@ -134,6 +134,20 @@ exclusive creation persists the dictionary and that opening checks
 page geometry and list-head bounds, with no change to the format.
 This covers part of the approved HI-ALLOC-003 architecture; pairing
 and recovery remain open.
+
+### HI-IDX-002
+
+Source: CIS72-ALLOC-003 and Highlander IDX-FREE-1.
+Rule: Reuse free index pages before extending the file. Reclaim
+the list blocks themselves. Keep working memory bounded.
+Given: 512 allocated pages released in order, then close and reopen.
+When: Allocate 512 pages and then one more.
+Expect: Reuse IDs 512 through 1 once each, all zero, with no file
+growth. Only the last request appends. Reject invalid references,
+invalid selected markers and repeated release. Preserve the output
+on errors. Test short and failed transfers.
+Decision: adopt the chained block policy with Highlander encoding.
+Test: check_idx_pages().
 
 ## Coverage
 

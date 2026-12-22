@@ -821,3 +821,55 @@ atomicity or power-loss durability.
 exact bytes, both open modes, metadata from a multi-page fixture,
 out-of-range heads, short/partial files, corrupted magic, missing
 files, failed metadata I/O, cleanup and unchanged failure outputs.
+
+## ISAM-03: Reuse of index pages (0030c)
+
+C-ISAM 7.2, pp. 2-23/24 and D-2, describes chained blocks of
+available block numbers, consumed before extending the file.
+See CIS72-FREE-NODE for the ambiguities on D-6. Packing IDs can
+improve locality. Link direction, LIFO order, tags and transitions
+below are Highlander choices. No assumption about cache hits is
+required for correctness.
+
+### IDX-FREE-1
+
+Page 0 and IDX-DICT-1 are unchanged. All fields are unsigned LE.
+A page returned to its caller is entirely zero. Types 1 and 2
+are reserved for the allocator. Other page types belong to callers.
+
+| Offset | Width | List page | Listed free page |
+| ------ | ----- | --------- | ---------------- |
+| 0 | 4 | 1 | 2 |
+| 4 | 4 | count, 0..510 | slot, 0..509 |
+| 8 | 8 | next list page or 0 | owning list page |
+| 16 | 4080 | count nonzero u64 IDs, then zeros | zeros |
+
+The first page freed becomes the head with count zero. If full,
+start a new head in the page being freed and link to the old head.
+Otherwise scrub the released page, mark it with its owner and
+array position, then push its ID. The marker costs an extra read
+on reuse but lets us check the selected ID before overwriting it.
+Only the head may have spare capacity. Never list a list page
+in its own array. When the count is zero, pop the head itself.
+Thus one full block represents 511 reusable pages including itself.
+Append only with a null head. No allocation requires growing the
+file to store a free-list node.
+
+The caller serializes operations and releases only detached pages.
+Check the head, its direct references and the selected marker
+before use. Check a successor before promoting it. Full traversal,
+cycle detection and cross-checks against live trees belong to
+0030f. The allocator cannot establish that a caller owns a page.
+
+Publish a release after writing the released page. Unlink an
+allocation before clearing it. On failure the output ID is unchanged.
+A failed write can leave torn metadata, a partial append or an
+orphan. Stop using that file until checked and repaired or restored.
+No rollback, concurrency or crash safety is implied. No persistent
+cache, public API or data-record allocation changes in this step.
+
+**Evidence:** check_idx_pages() crosses a list boundary, reopens,
+drains 512 pages in reverse order and checks exact bytes and file
+growth. It exercises invalid references, double release, short
+writes, offset overflow, read failures and failed writes before
+and after metadata changes.

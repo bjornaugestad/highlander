@@ -2127,6 +2127,142 @@ static void check_data_file(void)
     puts("ISAM read-only data file consistency check: OK");
 }
 
+static void check_idx_pages(void)
+{
+    char dir[] = "./isam-pages-XXXXXX";
+    check(mkdtemp(dir) != NULL, "create page directory");
+    char path[sizeof dir + sizeof "/test.idx"];
+    int len = snprintf(path, sizeof path, "%s/test.idx", dir);
+    check(len > 0 && (size_t)len < sizeof path, "page fixture path");
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    int fd;
+    struct isam_idx_header header;
+    uint64_t npages;
+    check(isam_idx_create(ops, path, 4) &&
+        isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd,
+            &header, &npages), "create page fixture");
+
+    uint64_t id = 0;
+    for (uint64_t i = 1; i <= 512; i++)
+        check(isam_idx_page_alloc(ops, fd, &id) && id == i,
+            "append consecutive index page");
+
+    enum { page = 4096 };
+    unsigned char buf[page];
+    memset(buf, 0xab, sizeof buf);
+    check(isam_io_write_exact(ops, fd, 2 * page, buf, sizeof buf) == success,
+        "seed old index contents");
+    check(!isam_idx_page_release(ops, fd, 513) && errno == EIO,
+        "reject release beyond EOF");
+    for (uint64_t i = 1; i <= 512; i++)
+        check(isam_idx_page_release(ops, fd, i) == success, "release index page");
+
+    check(!isam_idx_page_release(ops, fd, 2) && errno == EIO,
+        "reject repeated release of listed page");
+    check(!isam_idx_page_release(ops, fd, 1) && errno == EIO,
+        "reject repeated release of older list page");
+    check(isam_io_close(ops, fd) &&
+        isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd,
+            &header, &npages) && npages == 513 &&
+        header.free_page_head == 512, "reopen chained page list");
+
+    const unsigned char head[page] = {1, [8] = 1};
+    const unsigned char marker[page] = {2, [8] = 1};
+    const unsigned char zero[page] = {0};
+    check(isam_io_read_exact(ops, fd, 512 * page, buf, sizeof buf) &&
+        memcmp(buf, head, sizeof buf) == 0, "exact second list page");
+    check(isam_io_read_exact(ops, fd, 2 * page, buf, sizeof buf) &&
+        memcmp(buf, marker, sizeof buf) == 0, "scrub listed page");
+    check(isam_io_read_exact(ops, fd, page, buf, sizeof buf) &&
+        buf[0] == 1 && buf[4] == 254 && buf[5] == 1 &&
+        buf[16] == 2 && buf[4088] == 255 && buf[4089] == 1,
+        "full list count and endpoint IDs");
+
+    const struct {
+        off_t offset;
+        unsigned char value;
+    } bad[] = {
+        {512 * page, 2}, {512 * page + 5, 2}, {512 * page + 16, 1},
+        {512 * page + 9, 2}, {page + 4, 0}, {page + 8, 1}
+    };
+    id = 999;
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        unsigned char saved;
+        off_t pos = bad[i].offset;
+        check(isam_io_read_exact(ops, fd, pos, &saved, 1) &&
+            isam_io_write_exact(ops, fd, pos, &bad[i].value, 1),
+            "damage list fixture");
+        check(!isam_idx_page_alloc(ops, fd, &id) && errno == EIO &&
+            id == 999, "reject corrupt list without returning ID");
+        check(isam_io_write_exact(ops, fd, pos, &saved, 1) == success,
+            "restore list fixture");
+    }
+
+    struct insert_fixture fixture = { .max_write = 37 };
+    struct isam_io_ops injected = *ops;
+    injected.context = &fixture;
+    injected.write_at = insert_fixture_write;
+    check(!isam_idx_page_alloc(&injected, fd, &id) && errno == ENOSPC &&
+        id == 999, "failed dictionary write preserves ID");
+    fixture.budget = SIZE_MAX;
+    check(isam_idx_page_alloc(&injected, fd, &id) && id == 512 &&
+        fixture.writes > 3, "reuse list block with short writes");
+    check(isam_io_read_exact(ops, fd, 512 * page, buf, sizeof buf) &&
+        memcmp(buf, zero, sizeof buf) == 0, "clear former list block");
+
+    unsigned char byte = 0;
+    check(isam_io_write_exact(ops, fd, 511 * page + 8, &byte, 1) == success,
+        "damage owner");
+    check(!isam_idx_page_alloc(ops, fd, &id) && errno == EIO &&
+        id == 512, "reject wrong owner");
+    byte = 1;
+    check(isam_io_write_exact(ops, fd, 511 * page + 8, &byte, 1) == success,
+        "restore owner");
+    for (uint64_t i = 511; i > 0; i--) {
+        check(isam_idx_page_alloc(ops, fd, &id) && id == i,
+            "reuse each page once");
+        check(isam_io_read_exact(ops, fd, (off_t)i * page, buf, sizeof buf) &&
+            memcmp(buf, zero, sizeof buf) == 0, "reused page zeroed");
+    }
+
+    check(isam_idx_read_metadata(ops, fd, &header, &npages) &&
+        npages == 513 && header.free_page_head == 0, "no growth on reuse");
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 513,
+        "grow after list exhausted");
+    injected.read_at = fail_header_read;
+    check(!isam_idx_page_alloc(&injected, fd, &id) && errno == EIO &&
+        id == 513, "failed allocator read");
+    injected.read_at = ops->read_at;
+    injected.get_size = insert_fixture_size;
+    fixture.fake_size = INT64_MAX - (page - 1);
+    size_t writes = fixture.writes;
+    check(!isam_idx_page_alloc(&injected, fd, &id) && errno == EOVERFLOW &&
+        id == 513 && writes == fixture.writes, "append overflow before write");
+    fixture.fake_size = 0;
+    check(isam_idx_page_release(ops, fd, 1) &&
+        isam_idx_page_release(ops, fd, 2), "rebuild list after exhaustion");
+    fixture.budget = page;
+    check(!isam_idx_page_alloc(&injected, fd, &id) && errno == ENOSPC &&
+        id == 513, "failed clear after pop preserves output");
+    check(isam_io_read_exact(ops, fd, page, buf, sizeof buf) &&
+        buf[4] == 0 && buf[16] == 0, "pop precedes clear");
+    check(isam_io_close(ops, fd) && isam_io_unlink(ops, path),
+        "discard fixture after failed clear");
+    check(isam_idx_create(ops, path, 4) &&
+        isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd,
+            &header, &npages) && isam_idx_page_alloc(ops, fd, &id),
+        "fresh fixture for release failure");
+    fixture.budget = page;
+    check(!isam_idx_page_release(&injected, fd, id) && errno == ENOSPC,
+        "release failed after writing new head");
+    check(isam_idx_read_metadata(ops, fd, &header, &npages) &&
+        header.free_page_head == 0, "failed publication leaves orphan");
+    check(isam_io_close(ops, fd) && isam_io_unlink(ops, path) &&
+        rmdir(dir) == 0, "remove page fixture");
+    puts("ISAM index page allocation and chained free lists: OK");
+}
+
 int main(int argc, char *argv[])
 {
     assert(argc > 0);
@@ -2154,6 +2290,7 @@ int main(int argc, char *argv[])
     check_dat_header();
     check_idx_header();
     check_idx_lifecycle();
+    check_idx_pages();
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();

@@ -63,4 +63,15 @@ status_t isam_idx_open(
     struct isam_idx_header *out_header,
     uint64_t *out_npages);
 
+/* Exclusive access required. Return a zeroed page, reusing free
+ * pages first. Leave out_id unchanged on failure. After a failed
+ * write the file may require repair before further use.
+ */
+status_t isam_idx_page_alloc(
+    const struct isam_io_ops *ops, int fd, uint64_t *out_id);
+
+/* Release a detached, owned page. Page zero is the dictionary. */
+status_t isam_idx_page_release(
+    const struct isam_io_ops *ops, int fd, uint64_t id);
+
 #endif
