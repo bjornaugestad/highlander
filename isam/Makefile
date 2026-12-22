@@ -20,8 +20,10 @@ sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
     isam_dat.c
 objects = $(sources:%.c=$(out)/%.o)
 
-.PHONY: all check clean
-all: $(out)/libisam.a
+.PHONY: all bcheck check clean
+all: $(out)/libisam.a $(out)/bcheck
+
+bcheck: $(out)/bcheck
 
 $(out)/%.o: %.c isam.h
 	@mkdir -p $(@D)
@@ -34,8 +36,12 @@ $(out)/isam_test: isam_test.c isam_io.h isam_dat.h isam_env_internal.h \
     isam_check_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-check: $(out)/isam_test
+$(out)/bcheck: bcheck.c $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
+check: $(out)/isam_test $(out)/bcheck
 	$<
+	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck
 
 clean:
 	rm -rf .build

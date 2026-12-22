@@ -509,7 +509,7 @@ over a close error. There are no writes, truncation or repairs.
 The initial implementation performs one exact read of each slot
 state, with bounded constant memory. It does not read payloads
 or verify payload contents, which are opaque and have no checksum.
-The caller must exclude concurrent modifications. A CLI, index
+The caller must exclude concurrent modifications. Index
 checks, richer diagnostics and performance tuning remain separate
 tasks.
 
@@ -530,3 +530,25 @@ primary key identifies an application record. Do not create a B+
 tree solely for direct fixed-slot record-ID lookup. Design
 persistent index definitions, optional primary-key semantics,
 and physical-order cursors in their respective tasks.
+
+## ISAM-04: Standalone bcheck (0027)
+
+Build the utility with make bcheck (also included in make all and
+make check). It is placed in .build/$(TOOLCHAIN)/$(BUILD)/bcheck
+alongside the library. The command accepts one nonempty filename:
+
+    .build/gcc/debug/bcheck example.dat
+
+The utility calls isam_check(path). It prints "path: OK" to stdout
+and exits 0 if the file passes; on a check failure it uses perror
+to report the path and errno to stderr and exits 1 on GNU/Linux.
+Missing, empty or extra arguments print usage to stderr and exit 2.
+No options, automatic suffixes, repair or locking are provided.
+A path is taken literally, including spaces. The caller must
+exclude writers while checking.
+
+Evidence: bcheck_test.sh runs as part of make check. It creates a
+fixture via the existing persistence writer and checks valid read-only and
+corrupt data files, missing paths, usage, exit statuses,
+stdout/stderr and unchanged file contents. The CLI adds no new
+file-format or consistency semantics.

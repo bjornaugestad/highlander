@@ -3,7 +3,7 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next proposed task: standalone bcheck utility, then update/delete.
+Next proposed task: fixed-record update/delete and slot reuse.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
@@ -143,7 +143,8 @@ ordered proposal, not approved new file formats or patch numbers.
 - [x] 0026: Implement read-only data-file checking and corruption tests.
       Validate header, geometry and every slot state through io_ops.
       Test short reads, EINTR, injected errors and unchanged bytes.
-- [ ] Add a standalone bcheck utility using isam_check().
+- [x] 0027: Add a standalone bcheck utility using isam_check().
+      Test exit codes, diagnostics, invalid arguments and unchanged files.
 - [ ] Review a read-only public file-open mode. The checker already
       has an internal read-only backend mode.
 - [ ] Complete fixed-record update/delete and define slot reuse.
