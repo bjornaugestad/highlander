@@ -92,7 +92,9 @@ For adaptations, keep the source rule and link the new contract.
 - [x] 0035: Standalone release benchmark for fixed-length CRUD, bcheck
       and physical scans. See MANIFEST.md for the workload and smoke
       test. No library instrumentation. Use external tools for counts.
-- [ ] Record repeated measurements on the target system before tuning.
+- [x] 0036: Record the 0035 baseline in PERFORMANCE.md (60 timings).
+- [ ] After B+ indexes and transactions work, repeat measurements
+      under comparable conditions before considering optimizations.
 
 ### First milestone: persistent fixed-length records
 
@@ -186,12 +188,11 @@ ordered proposal, not approved new file formats or patch numbers.
       check_cursor_damage(). Callers still serialize access.
       Constant space per cursor. Scans issue no writes to either file.
 
-### Remaining work, order open
+### Next milestone: B+ indexes
 
 - [ ] Extract composite keys from records and compare them, including
       collation and duplicate ordering. Review the manual first.
-- [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
-      separate from reusable slot IDs.
+
 - [ ] Design and test persistent B+ nodes, key comparison, collation
       and temporary/persistent index lifecycle. Support zero indexes,
       optional primary key and physical record-order navigation.
@@ -200,6 +201,11 @@ ordered proposal, not approved new file formats or patch numbers.
       Preserve original keys and required undo information before
       nulling the payload; remove only the matching record ID from
       nonunique indexes. Test rollback and reuse with multiple indexes.
+
+### Remaining work, order open
+
+- [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
+      separate from reusable slot IDs.
 - [ ] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
       before selecting physical layout and free-space policy. Include
       slot tables, valid/allocated lengths and continuation chains.

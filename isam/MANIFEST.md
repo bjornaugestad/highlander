@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0035 (ISAM-04).
+Status: standalone prototype through 0036 (ISAM-04).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -208,6 +208,9 @@ cannot satisfy expected bcheck errors. Run these targets separately
 from other jobs building the same configuration.
 
 ### Performance baseline (0035)
+
+See [PERFORMANCE.md](PERFORMANCE.md) for the 100,000-slot run on 0035.
+Defer tuning until B+ indexes and transactions are implemented.
 
     make -s benchmark
     make -s benchmark BENCH_RECORDS=100000 TOOLCHAIN=clang
