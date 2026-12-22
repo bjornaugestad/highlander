@@ -33,4 +33,10 @@ size_t isam_index_def_get_key_len(const struct isam_index_def *p);
 status_t isam_key_extract(const struct isam_index_def *p,
     const void *src, size_t srclen, void *dest, size_t destsize);
 
+/* Compare complete extracted keys. On success store -1, 0 or 1.
+ * An empty definition or a length mismatch returns EINVAL without
+ * changing out_result. Equal keys may belong to different records. */
+status_t isam_key_compare(const struct isam_index_def *p,
+    const void *a, size_t alen, const void *b, size_t blen, int *out_result);
+
 #endif

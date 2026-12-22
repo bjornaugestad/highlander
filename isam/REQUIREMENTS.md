@@ -354,8 +354,8 @@ Given: A byte category ASC and integer score DESC, with (B,9), (A,2),
 When: Read in key order and then backwards.
 Expect: Forward gives (A,7), (A,2), (B,9). Reverse gives (B,9), (A,2),
 (A,7).
-Decision: adopt per-part direction. See HI-KEY-003. Comparison
-and traversal remain pending.
+Decision: adopt per-part direction and comparison (HI-KEY-003/006).
+Indexed traversal remains pending.
 Test: Verify the first differing part decides. Equal scores must
 compare equal within a category. Reverse traversal must invert the
 complete order.
@@ -828,3 +828,19 @@ Decision: adapt. The caller supplies the representation. Endian
 modifiers are mutually exclusive and apply only to integer parts.
 Test: check_key_comparison() and check_integer_order(). Include
 signed limits, unaligned buffers and equal prefixes of unequal size.
+
+### HI-KEY-006
+
+Source: CIS72-IDX-002/003 and HI-KEY-001/003/004/005.
+Rule: Compare two complete extracted keys in descriptor order.
+Each part uses its own type, byte order and direction. The first
+unequal part decides. Equal parts throughout yield logical equality.
+Given: Bytes, a signed big-endian integer and an unsigned little-
+endian integer extracted from nonconsecutive ranges.
+When: Compare all pairs for each combination of directions.
+Expect: The signs match the independent tuple ranks. Changing
+unindexed bytes does not affect equality. Neither input changes.
+Decision: adopt for private full-key comparisons. An empty definition
+or either wrong length gives EINVAL and leaves the result intact.
+Test: check_composite_order() and check_composite_bounds(). Include
+equal prefixes through part 15 and all triples of the small model.

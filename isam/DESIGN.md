@@ -1153,3 +1153,16 @@ positional initializers. No persisted fields change. This internal
 comparison accepts validated parts only. Validate future on-disk
 descriptors before passing them in. Composite ordering and text
 callbacks are separate milestones.
+
+## ISAM-04: Composite comparison (0041b)
+
+Use the concatenated bytes produced by 0040. Check both lengths
+before examining even the first part. An unequal prefix cannot
+hide a truncated key. Advance by part length, ignoring the original
+record offsets. Stop at the first difference and use the direction
+already applied by the scalar comparator. Do not break logical ties
+with a record ID. Duplicate placement belongs to 0042.
+
+Keep separate input lengths and a status return for the future
+text comparator. Current definitions have fixed widths. Partial
+search semantics and logical text lengths remain separate decisions.

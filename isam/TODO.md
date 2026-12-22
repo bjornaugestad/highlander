@@ -206,8 +206,8 @@ bcheck coverage and corruption tests with each persistent structure.
       check_key_length(), check_key_extraction() and check_key_bounds().
 - [x] 0041a: Compare byte strings and individual signed and unsigned
       parts. See HI-KEY-001/005 and check_key_comparison().
-- [ ] 0041b: Compare composite keys. Test mixed directions, mixed
-      byte orders, equality and ordering laws against a reference.
+- [x] 0041b: Compare complete composite keys. See HI-KEY-006,
+      check_composite_order() and check_composite_bounds().
 - [ ] 0041c: Text callback with separate lengths, context and failure
       reporting. Settle text lengths, collation scope and versioning.
 - [ ] 0042: Define unique collisions, duplicate order, equal-weight

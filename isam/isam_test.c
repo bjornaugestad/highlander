@@ -273,6 +273,151 @@ static void check_key_comparison(void)
     puts("ISAM byte and integer key part comparisons: OK");
 }
 
+static void check_composite_bounds(void)
+{
+    const size_t len = ISAM_MAX_KEY_PARTS;
+    struct isam_schema *p = isam_schema_new(len, len);
+    check(p != NULL, "comparison boundary schema");
+    check(isam_schema_add_primary(p, ISAM_INDEX_UNIQUE) == success,
+        "comparison boundary primary");
+    const struct isam_index_def *index =
+        isam_schema_get_index(p, ISAM_INDEX_PRIMARY);
+    check(index != NULL, "comparison boundary definition");
+    unsigned char a[ISAM_MAX_KEY_PARTS + 1] = {0};
+    unsigned char b[sizeof a] = {0};
+    int result = 99;
+    check(!isam_key_compare(index, a, 0, b, 0, &result) &&
+        errno == EINVAL && result == 99, "empty definition");
+
+    for (size_t i = 0; i < len; i++) {
+        uint32_t type = ISAM_KEY_BYTES;
+        if (i == len - 1)
+            type |= ISAM_KEY_DESCENDING;
+
+        check(isam_schema_add_index_part(p, ISAM_INDEX_PRIMARY, i, 1,
+            type) == success, "comparison boundary part");
+    }
+
+    b[len - 1] = 1;
+    check(isam_key_compare(index, a, len, b, len, &result) &&
+        result == 1, "last part decides descending");
+    check(isam_key_compare(index, a, len, a, len, &result) &&
+        result == 0, "same key object");
+
+    b[0] = 1;
+    check(isam_key_compare(index, a, len, b, len, &result) &&
+        result == -1, "first part wins over last");
+    result = 99;
+    for (size_t n = 0; n <= sizeof a; n++) {
+        if (n == len)
+            continue;
+
+        check(!isam_key_compare(index, a, n, b, len, &result) &&
+            errno == EINVAL && result == 99, "invalid left length");
+        check(!isam_key_compare(index, a, len, b, n, &result) &&
+            errno == EINVAL && result == 99, "invalid right length");
+    }
+
+    isam_schema_free(p);
+}
+
+static void check_composite_order(unsigned directions)
+{
+    assert(directions < 8);
+
+    /* Values in increasing order, independent of the library codec.
+     * The record contains a non-key byte, score, serial and category.
+     * The extracted key puts category first. */
+    static const unsigned char category[][3] = {
+        {'A', 0, 0x7f}, {'A', 0, 0x80}, {'B', 0, 0}
+    };
+    static const unsigned char score[][2] = {
+        {0x80, 0}, {0xff, 0xff}, {0, 0}, {0x7f, 0xff}
+    };
+    static const unsigned char serial[][4] = {
+        {0xff, 0, 0, 0}, {0, 1, 0, 0}, {0xff, 0xff, 0xff, 0xff}
+    };
+    enum { count = 3 * 4 * 3 + 1, key_len = 9 };
+    unsigned char keys[count][key_len];
+    size_t rank[count];
+    int order[count][count];
+    struct isam_schema *p = isam_schema_new(10, 10);
+    check(p != NULL, "composite comparison schema");
+    check(isam_schema_add_primary(p, ISAM_INDEX_DUPLICATES) == success,
+        "composite comparison primary");
+    const uint32_t id = ISAM_INDEX_PRIMARY;
+    const uint32_t desc = ISAM_KEY_DESCENDING;
+    check(isam_schema_add_index_part(p, id, 7, 3,
+        ISAM_KEY_BYTES | (directions & 1 ? desc : 0)) == success,
+        "comparison category");
+    check(isam_schema_add_index_part(p, id, 1, 2,
+        ISAM_KEY_SINT | ISAM_KEY_BIG_ENDIAN | (directions & 2 ? desc : 0))
+        == success, "comparison score");
+    check(isam_schema_add_index_part(p, id, 3, 4,
+        ISAM_KEY_UINT | ISAM_KEY_LITTLE_ENDIAN | (directions & 4 ? desc : 0))
+        == success, "comparison serial");
+    const struct isam_index_def *index = isam_schema_get_index(p, id);
+    check(index != NULL && isam_index_def_get_key_len(index) == key_len,
+        "comparison key length");
+
+    /* The last record repeats the first tuple with another payload. */
+    for (size_t i = 0; i < count; i++) {
+        size_t x = i / 12 % 3;
+        size_t y = i / 3 % 4;
+        size_t z = i % 3;
+        unsigned char record[10] = {0};
+        record[0] = i == count - 1;
+        memcpy(record + 7, category[x], 3);
+        memcpy(record + 1, score[y], 2);
+        memcpy(record + 3, serial[z], 4);
+        check(isam_key_extract(index, record, sizeof record, keys[i],
+            key_len) == success, "extract tuple");
+        rank[i] = (directions & 1 ? 2 - x : x) * 12 +
+            (directions & 2 ? 3 - y : y) * 3 + (directions & 4 ? 2 - z : z);
+    }
+
+    unsigned char saved[sizeof keys];
+    memcpy(saved, keys, sizeof keys);
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < count; j++) {
+            int expected = (rank[i] > rank[j]) - (rank[i] < rank[j]);
+            check(isam_key_compare(index, keys[i], key_len, keys[j],
+                key_len, &order[i][j]) == success, "compare tuple");
+            if (order[i][j] != expected) {
+                fprintf(stderr, "directions=%u i=%zu j=%zu got=%d want=%d\n",
+                    directions, i, j, order[i][j], expected);
+                exit(EXIT_FAILURE);
+            }
+        }
+    }
+
+    check(memcmp(saved, keys, sizeof keys) == 0, "immutable keys");
+    for (size_t i = 0; i < count; i++) {
+        check(order[i][i] == 0, "reflexive comparison");
+        for (size_t j = 0; j < count; j++) {
+            check(order[i][j] == -order[j][i], "opposite signs");
+            for (size_t k = 0; k < count; k++) {
+                if (order[i][j] <= 0 && order[j][k] <= 0)
+                    check(order[i][k] <= 0, "transitive order");
+
+                if (order[i][j] == 0)
+                    check(order[i][k] == order[j][k], "consistent ties");
+            }
+        }
+    }
+
+    isam_schema_free(p);
+}
+
+static void check_composite_keys(void)
+{
+    check_composite_bounds();
+    for (unsigned i = 0; i < 8; i++)
+        check_composite_order(i);
+
+    puts("ISAM composite key comparison and ordering laws: OK");
+}
+
 static void check_key_length(void)
 {
     struct isam_schema *p = isam_schema_new(SIZE_MAX, SIZE_MAX);
@@ -3142,6 +3287,7 @@ int main(int argc, char *argv[])
     check_key_extraction();
     check_key_bounds();
     check_key_comparison();
+    check_composite_keys();
     check_io();
     check_exact_io();
     check_posix_lifecycle();

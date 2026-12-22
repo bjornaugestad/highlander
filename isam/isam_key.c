@@ -158,3 +158,37 @@ int isam_key_part_compare(const struct isam_key_part *p,
 
     return compare_integer(p, left, right);
 }
+
+status_t isam_key_compare(const struct isam_index_def *p,
+    const void *a, size_t alen, const void *b, size_t blen, int *out_result)
+{
+    assert(p != NULL);
+    assert(a != NULL && b != NULL);
+    assert(out_result != NULL);
+
+    size_t len = isam_index_def_get_key_len(p);
+    if (len == 0 || alen != len || blen != len)
+        return fail(EINVAL);
+
+    const unsigned char *left = a;
+    const unsigned char *right = b;
+    size_t nparts = isam_index_def_get_nparts(p);
+    size_t offset = 0;
+    for (size_t i = 0; i < nparts; i++) {
+        const struct isam_key_part *part = isam_index_def_get_part(p, i);
+        assert(offset < len && part->part_len <= len - offset);
+
+        int result = isam_key_part_compare(part, left + offset, right + offset);
+        if (result != 0) {
+            *out_result = result;
+            return success;
+        }
+
+        offset += part->part_len;
+    }
+
+    assert(offset == len);
+
+    *out_result = 0;
+    return success;
+}
