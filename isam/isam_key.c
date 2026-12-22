@@ -16,6 +16,23 @@ int isam_compare_bytes(const void *a, size_t alen, const void *b, size_t blen)
     return (alen > blen) - (alen < blen);
 }
 
+status_t isam_compare_text(const struct isam_collation *p,
+    const void *a, size_t alen, const void *b, size_t blen,
+    bool descending, int *out_result)
+{
+    assert(p != NULL && p->compare != NULL);
+    assert(a != NULL && b != NULL);
+    assert(out_result != NULL);
+
+    int result;
+    if (!p->compare(p->context, a, alen, b, blen, &result))
+        return failure;
+
+    int sign = (result > 0) - (result < 0);
+    *out_result = descending ? -sign : sign;
+    return success;
+}
+
 static int compare_uint8(const void *a, const void *b)
 {
     assert(a != NULL && b != NULL);

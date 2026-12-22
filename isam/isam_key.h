@@ -17,6 +17,20 @@
 /* Return -1, 0 or 1. Byte strings need no terminator. */
 int isam_compare_bytes(const void *a, size_t alen, const void *b, size_t blen);
 
+/* Borrowed context may be NULL. On success write a signed comparison
+ * result. On failure set errno. Input spans need no terminator. */
+struct isam_collation {
+    status_t (*compare)(void *context, const void *a, size_t alen,
+        const void *b, size_t blen, int *out_result);
+    void *context;
+};
+
+/* Apply direction and return -1, 0 or 1 through out_result on success.
+ * Leave out_result unchanged on failure. Both lengths count bytes. */
+status_t isam_compare_text(const struct isam_collation *p,
+    const void *a, size_t alen, const void *b, size_t blen,
+    bool descending, int *out_result);
+
 /* Both buffers contain part_len bytes for this validated part.
  * Apply the part direction. No record offset is added here. */
 int isam_key_part_compare(const struct isam_key_part *p,

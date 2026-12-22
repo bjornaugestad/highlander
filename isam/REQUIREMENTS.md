@@ -844,3 +844,17 @@ Decision: adopt for private full-key comparisons. An empty definition
 or either wrong length gives EINVAL and leaves the result intact.
 Test: check_composite_order() and check_composite_bounds(). Include
 equal prefixes through part 15 and all triples of the small model.
+
+### HI-KEY-007
+
+Source: CIS72-GLS-002/004, HI-KEY-001 and 0041c.
+Rule: Compare two explicit text spans with a caller-supplied rule
+and context. Pass both lengths unchanged, including zero. The rule
+owns equality and reports errors separately from its signed result.
+Given: Two strings with a common prefix, possibly containing zeros.
+When: Compare in both directions, then inject a callback failure.
+Expect: Normalize any successful sign before reversing direction.
+Preserve equal weights. On failure preserve errno and leave the
+caller's result untouched even if the callback wrote its output.
+Decision: adopt for private in-memory text comparison only.
+Test: check_text_comparison().

@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0041b (composite key comparison).
+Status: standalone prototype through 0041c (private text comparison).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -30,7 +30,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0041b |
+| Component | Implemented and tested through 0041c |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -40,6 +40,7 @@ C-ISAM are not promised.
 | Key extraction | Private isam_key.h, raw parts in definition order |
 | Key part comparison | Bytes and signed or unsigned integers in either byte order |
 | Composite comparison | Full extracted keys in mixed directions and byte orders |
+| Text comparison | Private callback, two byte lengths, context and error propagation |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
@@ -177,7 +178,7 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md) before starting 0041c. No new index layout
+in [TODO.md](TODO.md) before starting 0042. No new index layout
 has been implemented. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the

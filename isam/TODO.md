@@ -214,8 +214,11 @@ bcheck coverage and corruption tests with each persistent structure.
       parts. See HI-KEY-001/005 and check_key_comparison().
 - [x] 0041b: Compare complete composite keys. See HI-KEY-006,
       check_composite_order() and check_composite_bounds().
-- [ ] 0041c: Text callback with separate lengths, context and failure
-      reporting. Settle text lengths, collation scope and versioning.
+- [x] 0041c: Private text callback with separate lengths, context and
+      failure reporting. See HI-KEY-007 and check_text_comparison().
+- [ ] Before composite text keys, decide field lengths, binding and
+      collation scope. Test a later part breaking an equal-weight tie.
+      Define identity and version checks before persistence.
 - [ ] 0042: Define unique collisions, duplicate order, equal-weight
       text and lookups that cross leaf boundaries.
 - [ ] 0043: Persist definitions separately from rebuildable nodes.

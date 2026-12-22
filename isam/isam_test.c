@@ -273,6 +273,80 @@ static void check_key_comparison(void)
     puts("ISAM byte and integer key part comparisons: OK");
 }
 
+struct text_probe {
+    const void *a;
+    const void *b;
+    size_t alen;
+    size_t blen;
+    int weight;
+    int error;
+    size_t calls;
+};
+
+static status_t probe_text(void *context, const void *a, size_t alen,
+    const void *b, size_t blen, int *out_result)
+{
+    assert(context != NULL && a != NULL && b != NULL);
+    assert(out_result != NULL);
+
+    struct text_probe *p = context;
+    check(a == p->a && alen == p->alen, "left text span");
+    check(b == p->b && blen == p->blen, "right text span");
+    p->calls++;
+    *out_result = p->weight;
+    if (p->error != 0)
+        return fail(p->error);
+
+    return success;
+}
+
+static void check_text_comparison(void)
+{
+    const unsigned char a[] = { 'A', 0, 'x' };
+    const unsigned char b[] = { 'a', 0, 'x', 'y' };
+    struct text_probe probe = { .a = a, .b = b };
+    const struct isam_collation rule = { .compare = probe_text,
+        .context = &probe };
+    const struct {
+        size_t alen;
+        size_t blen;
+        int weight;
+        int sign;
+    } cases[] = {
+        { 0, 0, 0, 0 },
+        { 0, 1, INT_MIN, -1 },
+        { 1, 0, INT_MAX, 1 },
+        { 1, 1, 0, 0 },
+        { 3, 4, -17, -1 },
+        { 3, 2, 29, 1 }
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        probe.alen = cases[i].alen;
+        probe.blen = cases[i].blen;
+        probe.weight = cases[i].weight;
+        for (size_t j = 0; j < 2; j++) {
+            bool descending = j != 0;
+            int expected = descending ? -cases[i].sign : cases[i].sign;
+            int result = 42;
+            probe.calls = 0;
+            probe.error = 0;
+            check(isam_compare_text(&rule, a, probe.alen, b, probe.blen,
+                descending, &result) && result == expected &&
+                probe.calls == 1, "text ordering and direction");
+
+            probe.error = EILSEQ;
+            result = 42;
+            errno = 0;
+            check(!isam_compare_text(&rule, a, probe.alen, b, probe.blen,
+                descending, &result) && errno == EILSEQ && result == 42 &&
+                probe.calls == 2, "text error preserves output");
+        }
+    }
+
+    puts("ISAM text comparison, direction and callback errors: OK");
+}
+
 static void check_composite_bounds(void)
 {
     const size_t len = ISAM_MAX_KEY_PARTS;
@@ -3288,6 +3362,7 @@ int main(int argc, char *argv[])
     check_key_bounds();
     check_key_comparison();
     check_composite_keys();
+    check_text_comparison();
     check_io();
     check_exact_io();
     check_posix_lifecycle();

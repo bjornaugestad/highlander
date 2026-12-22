@@ -210,7 +210,7 @@ Resolve the rule to a function and context when opening an index.
 A changed ordering rule may require rebuilding the index; do not
 silently use an incompatible comparator on an existing tree.
 
-**Still to decide:** The callback signature, registration API,
+**Still to decide:** The public registration API,
 collation identifiers, versioning and compatibility checks.
 Implement and test these when key comparison is introduced.
 
@@ -1166,3 +1166,17 @@ with a record ID. Duplicate placement belongs to 0042.
 Keep separate input lengths and a status return for the future
 text comparator. Current definitions have fixed widths. Partial
 search semantics and logical text lengths remain separate decisions.
+
+## ISAM-04: Text comparison (0041c)
+
+C-ISAM 7.2 distinguishes byte order from localized order (B-7 to
+B-10). See CIS72-GLS-002/004 for file scope and lookup failures.
+An explicit callback lets us test ordering without changing process
+locale. The caller supplies two byte counts. No terminator, trimming
+or padding is implied. The context is borrowed and may be NULL.
+Require a consistent ordering for the lifetime of the index.
+
+Call in the original operand order, normalize the sign, then apply
+direction. Never fall back to byte order on failure. This private
+primitive does not decide how fixed fields encode logical lengths,
+how a schema binds a rule, or which identifiers survive a reopen.
