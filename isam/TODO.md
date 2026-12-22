@@ -219,8 +219,10 @@ bcheck coverage and corruption tests with each persistent structure.
 - [ ] Before composite text keys, decide field lengths, binding and
       collation scope. Test a later part breaking an equal-weight tie.
       Define identity and version checks before persistence.
-- [ ] 0042: Define unique collisions, duplicate order, equal-weight
-      text and lookups that cross leaf boundaries.
+- [x] 0042r2: Agree duplicate semantics and seek cases.
+      See CIS72-DUP-001, HI-KEY-008 and DESIGN.md.
+- [x] Adopt ID tie order, EEXIST and index-relative seek predicates.
+- [ ] Exercise the 0042 fixture in the 0045 model and 0047 searches.
 - [ ] 0043: Persist definitions separately from rebuildable nodes.
       Cover zero indexes, optional primary and reopening. Review
       creation, drop and temporary versus persistent lifetime.
@@ -275,8 +277,15 @@ contracts before implementation. Keep index logic in libisam.
 
 ### Remaining work, order open
 
-- [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
+- [ ] HI-ERASE-001: Verify zeroed index slack and retired pages in
+      mutation, reuse and bcheck tests. Review WAL and backup retention.
+
+- [x] Adopt persistent per-file unique IDs (C-ISAM isuniqueid),
       separate from reusable slot IDs.
+- [x] 0042r2: Implement HI-UNIQUE-001 in DAT-HEADER-2. Check
+      check_unique_ids(), check_dat_header() and bcheck_test.sh.
+- [ ] ISAM-05: Serialize ID reservations across writers. Test WAL
+      redo, rollback without rewind and restore of older backups.
 - [ ] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
       before selecting physical layout and free-space policy. Include
       slot tables, valid/allocated lengths and continuation chains.

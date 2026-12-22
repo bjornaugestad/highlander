@@ -176,6 +176,15 @@ status_t isam_tx_begin(
 status_t isam_tx_commit(struct isam_txn *p);
 status_t isam_tx_rollback(struct isam_txn *p);
 
+/* Per-file application IDs, independent of reusable slot numbers.
+ * Serialize access across all handles. The first ID is 1.
+ * On failure leave out_id unchanged. Gaps are possible. EOVERFLOW
+ * means exhaustion. The caller stores the ID in the record. */
+status_t isam_unique_id(struct isam_file *p, uint64_t *out_id);
+
+/* Raise the next application ID to at least first (positive). */
+status_t isam_set_unique(struct isam_file *p, uint64_t first);
+
 /* Record IDs may be reused after deletion. */
 /*
  * Insert a fixed-length record into an open file. srclen must match
@@ -300,7 +309,7 @@ status_t isam_cursor_get(
 status_t isam_cursor_close(struct isam_cursor *p);
 
 /*
- * Validate an existing version 1 data file (header, geometry, slot state
+ * Validate an existing version 2 data file (header, geometry, slot state
  * and zero payloads of deleted slots).
  * Read-only; live payload bytes are opaque. The caller must exclude writers.
  */

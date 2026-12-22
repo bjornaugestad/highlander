@@ -9,7 +9,7 @@
 #define ISAM_DAT_SLOT_LIVE 1
 
 /*
- * Encode the version 1 fixed-length header. The record length is
+ * Encode the version 2 fixed-length header. The record length is
  * positive and destsize is at least ISAM_DAT_HEADER_LEN.
  * On failure, dest is unchanged.
  */

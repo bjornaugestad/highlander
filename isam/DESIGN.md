@@ -1180,3 +1180,126 @@ Call in the original operand order, normalize the sign, then apply
 direction. Never fall back to byte order on failure. This private
 primitive does not decide how fixed fields encode logical lengths,
 how a schema binds a rule, or which identifiers survive a reopen.
+
+## ISAM-04: Duplicate keys and seek boundaries (0042r2)
+
+See CIS72-DUP-001 and HI-KEY-008. This is the agreed observable
+contract. No change to the API, file format or current cursor code.
+
+### Equality and placement
+
+1. Compare the complete logical key as in 0041b. A text tie advances
+   to the next part even when the bytes differ. Never break that tie
+   with the raw bytes. Apply DESC per part before moving on.
+2. Only after all parts tie, order entries by ascending record ID.
+   The ID already identifies the slot. This avoids an extra insertion
+   counter and gives a deterministic rebuild from live slots. Reuse
+   can put a new record before older ones. Reverse traversal reverses
+   the entire sequence, including the ID order.
+3. For a unique index, check logical equality before considering ID
+   order. An update may retain its own key. Reject a collision with
+   another ID with EEXIST, including during index creation. Check all
+   affected unique indexes before changing records or index entries.
+   A failed build must not publish a partial index.
+4. Remove exactly the old (key, ID) pair before erasing the old data
+   or recycling its slot. An identical live pair repeated in a tree
+   is a consistency error even where duplicates are permitted.
+
+### Full-key seeks
+
+Use index order for the predicates. Cursor direction controls
+subsequent traversal only. Let L be the first entry whose logical
+key is at least the target and U the first strictly greater entry.
+Either boundary may be one past the end. No synthetic ID is needed.
+
+| Seek | Position |
+| --- | --- |
+| EQ | L if present and equal |
+| GE | L |
+| GT | U |
+| LT | Predecessor of L |
+| LE | Predecessor of U |
+
+A missing position gives ENOENT and clears the cursor. An I/O or
+comparison failure preserves the old position and the original errno.
+With inclusive child maxima, descend to the first maximum >= target
+for L and > target for U, comparing logical keys only. Consider the
+unkeyed final child if no bound qualifies. Confirm at the leaf.
+Allow predecessor and successor steps to cross a page or subtree
+boundary. A separator alone cannot establish equality. Leave the
+encoding of separators and navigation between leaves to 0044–0047.
+
+### Acceptance cases for HI-KEY-008
+
+1. In ascending index order, use three leaves with entries
+   [(10,8), (20,2)], [(20,5), (20,9)], [(20,12), (30,4)].
+   The first two child maxima both have logical key 20. Repeat with
+   the middle and last leaves in different subtrees. Expected record
+   IDs follow. A dash means no match.
+
+   | Target | EQ | GE | GT | LT | LE |
+   | --- | --- | --- | --- | --- | --- |
+   | 5  | - | 8 | 8 | - | - |
+   | 10 | 8 | 8 | 2 | - | 8 |
+   | 15 | - | 2 | 2 | 8 | 8 |
+   | 20 | 2 | 2 | 4 | 8 | 12 |
+   | 25 | - | 4 | 4 | 12 | 12 |
+   | 30 | 4 | 4 | - | 12 | 4 |
+   | 35 | - | - | - | 4 | 4 |
+
+2. Repeat every seek with both cursor directions. After EQ(20),
+   next returns ID 5 forward and ID 8 backward. Repeat on an empty
+   tree and a tree containing only the four 20s. For the latter,
+   GT(20) and LT(20) miss. LE(20) returns 12.
+3. Delete ID 5, then 2. EQ(20) now returns 9. Reinsert key 20
+   into slot 2. Its run is now 2, 9, 12. Check after reopen and
+   rebuild. Separately delete the entire run and seek 20 again.
+4. With a test rule equating A and a, index (text ASC, number DESC).
+   Insert (A,2), (a,2), (a,3) under distinct IDs. The third sorts
+   first. Only the first two tie. Under UNIQUE reject the second,
+   allow a spelling-only update of the first and reject changing
+   the third number to 2. Verify the original record and all indexes.
+5. Force a comparator failure while probing a later unique index.
+   Verify the original error and unchanged state. Repeat during a
+   seek from a positioned cursor and verify its old record ID.
+
+## ISAM-04: Application identity and index erasure (0042r2)
+
+Physical record IDs remain one-based, reusable addresses. Cursor
+traversal still visits slots. A foreign reference should store an
+application key protected by a unique index. Allocate it separately
+from insertion. Never infer the next number from the live records,
+the slot count or the largest surviving key. Gaps are acceptable.
+Restoring an older backup requires accounting for IDs issued after
+that backup before serving the same external identity namespace.
+
+For HI-ERASE-001, capture all old keys before destroying data.
+Remove the exact entries, repair ancestor bounds and scrub vacated
+ranges, then erase the record before allowing reuse. Order dependent
+deletes while the parent keys are still available. Zero unused page
+bytes before publication. Releasing a page may retain free-list
+metadata only. This is a requirement for future index writes.
+
+### DAT-HEADER-2 (0042r2)
+
+Supersedes DAT-HEADER-1 for development files. Only data version 2
+is accepted. Recreate disposable fixtures. No upgrade in place.
+Keep the 128-byte header, lengths, slot layout and .idx v1. Unlike
+the dictionary in C-ISAM D-2, keep the counter with the data so
+an index rebuild cannot reset it. Encode integers little endian.
+
+| Offset | Width | Change from v1 |
+| --- | --- | --- |
+| 8 | 4 | Data version 2 |
+| 40 | 8 | Last reserved application number, initially zero |
+| 48 | 8 | Same value, reject mismatch with EIO |
+| 56 | 72 | Still reserved, zero |
+
+Read and validate the header on each request. Callers serialize
+all access across handles and processes as for CRUD. Write both
+copies together through exact I/O and sync before returning an ID.
+Matching copies detect neither a stale whole header nor identical
+corruption. This check detects inconsistent copies, not power loss
+or media failure. On I/O failure stop and verify storage. An ID
+may be consumed even on failure. Never derive repairs from live keys.
+Future WAL must redo advances without undoing them on rollback.

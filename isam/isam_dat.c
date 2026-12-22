@@ -1,4 +1,6 @@
 #include "isam_dat.h"
+#include "isam_env_internal.h"
+#include "isam_file_internal.h"
 #include "isam_codec.h"
 #include "isam_io.h"
 #include <assert.h>
@@ -6,7 +8,7 @@
 #include <string.h>
 #include <sys/types.h>
 
-/* DAT-HEADER-1 in DESIGN.md. These are byte offsets, not struct offsets. */
+/* DAT-HEADER-2 in DESIGN.md. These are byte offsets, not struct offsets. */
 enum {
     MAGIC_LEN = 8,
     VERSION_OFFSET = 8,
@@ -15,14 +17,18 @@ enum {
     RESERVED1_OFFSET = 20,
     MIN_LEN_OFFSET = 24,
     MAX_LEN_OFFSET = 32,
-    RESERVED2_OFFSET = 40,
-    FORMAT_VERSION = 1,
+    LAST_ID_OFFSET = 40,
+    COPY_OFFSET = 48,
+    RESERVED2_OFFSET = 56,
+    FORMAT_VERSION = 2,
     RECORD_FORMAT_FIXED = 1
 };
 
 static const unsigned char magic[] = "HISAMDAT";
 
 _Static_assert(sizeof magic - 1 == MAGIC_LEN, "Invalid data magic length");
+_Static_assert(COPY_OFFSET == LAST_ID_OFFSET + 8 &&
+    RESERVED2_OFFSET == COPY_OFFSET + 8, "Invalid counter layout");
 _Static_assert(RESERVED2_OFFSET < ISAM_DAT_HEADER_LEN, "Invalid header layout");
 
 status_t isam_dat_header_encode(
@@ -76,6 +82,9 @@ status_t isam_dat_header_decode(
 
     if (isam_decode_uint(buf + RECORD_FORMAT_OFFSET, 4) != RECORD_FORMAT_FIXED)
         return fail(ENOTSUP);
+
+    if (memcmp(buf + LAST_ID_OFFSET, buf + COPY_OFFSET, 8) != 0)
+        return fail(EIO);
 
     if (!isam_all_zero(buf + RESERVED1_OFFSET, MIN_LEN_OFFSET - RESERVED1_OFFSET)
         || !isam_all_zero(buf + RESERVED2_OFFSET,
@@ -192,4 +201,78 @@ status_t isam_dat_check_deleted(const struct isam_io_ops *ops, int fd,
     }
 
     return success;
+}
+
+/* Read through the shared backend on every call. Another serialized
+ * handle may have advanced the same counter since our last call. */
+static status_t read_last_id(const struct isam_file *p, uint64_t *out_id)
+{
+    assert(p != NULL && p->env != NULL && p->dat_fd >= 0);
+    assert(out_id != NULL);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    unsigned char header[ISAM_DAT_HEADER_LEN];
+    if (!isam_io_read_exact(ops, p->dat_fd, 0, header, sizeof header))
+        return failure;
+
+    size_t len;
+    if (!isam_dat_header_decode(header, sizeof header, &len))
+        return failure;
+
+    if (len != p->record_len)
+        return fail(EIO);
+
+    *out_id = isam_decode_uint(header + LAST_ID_OFFSET, 8);
+    return success;
+}
+
+static status_t write_last_id(struct isam_file *p, uint64_t id)
+{
+    assert(p != NULL && p->env != NULL && p->dat_fd >= 0);
+    assert(id > 0);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    unsigned char buf[16];
+    isam_encode_uint(buf, 8, id);
+    memcpy(buf + 8, buf, 8);
+    if (!isam_io_write_exact(ops, p->dat_fd, LAST_ID_OFFSET, buf, sizeof buf))
+        return failure;
+
+    return isam_io_sync(ops, p->dat_fd);
+}
+
+status_t isam_unique_id(struct isam_file *p, uint64_t *out_id)
+{
+    assert(p != NULL && p->env != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(out_id != NULL);
+
+    uint64_t last;
+    if (!read_last_id(p, &last))
+        return failure;
+
+    if (last == UINT64_MAX)
+        return fail(EOVERFLOW);
+
+    if (!write_last_id(p, last + 1))
+        return failure;
+
+    *out_id = last + 1;
+    return success;
+}
+
+status_t isam_set_unique(struct isam_file *p, uint64_t first)
+{
+    assert(p != NULL && p->env != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(first > 0);
+
+    uint64_t last;
+    if (!read_last_id(p, &last))
+        return failure;
+
+    if (first - 1 <= last)
+        return success;
+
+    return write_last_id(p, first - 1);
 }

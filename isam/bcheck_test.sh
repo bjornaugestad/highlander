@@ -46,6 +46,12 @@ check_pair()
     chmod 600 "$dat" "$idx"
 }
 
+# A torn application counter must fail without modifying either file.
+printf '\001' | dd of="$dat" bs=1 seek=48 conv=notrunc 2>/dev/null
+check_pair 1 "$@"
+printf '\000' | dd of="$dat" bs=1 seek=48 conv=notrunc 2>/dev/null
+check_pair 0 "$@"
+
 # The writer deleted ID 2. Its payload is zero and page 1 lists it.
 check_pair 0 "$@"
 grep -Fx -- "$base: OK" "$directory/stdout" >/dev/null

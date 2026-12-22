@@ -1134,7 +1134,7 @@ static void check_dat_header(void)
 {
     const unsigned char expected[128] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     unsigned char header[sizeof expected + 1];
     memset(header, 0xff, sizeof header);
@@ -1183,12 +1183,12 @@ static void check_dat_header(void)
         int error;
     } bad[] = {
         {0, 'X', EINVAL},
-        {8, 2, ENOTSUP},
+        {8, 1, ENOTSUP}, {8, 3, ENOTSUP},
         {12, 127, EIO},
         {16, 2, ENOTSUP},
         {20, 1, EIO},
         {32, 5, EIO},
-        {40, 1, EIO},
+        {40, 1, EIO}, {48, 1, EIO}, {56, 1, EIO},
         {127, 1, EIO}
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -1821,7 +1821,7 @@ static void check_file_lifecycle(void)
 
     const unsigned char expected[128] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     int fd = -1;
     check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
@@ -1997,13 +1997,99 @@ static void check_slot_bytes(const char *path,
         "read raw insert bytes");
     const unsigned char header[128] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     check(memcmp(bytes, header, sizeof header) == 0,
         "insert preserves header");
     check(memcmp(bytes + sizeof header, expected, len) == 0,
         "insert slot bytes");
     check(close(fd) == 0, "close raw insert file");
+}
+
+static status_t unique_sync_error(void *context, int fd)
+{
+    assert(context != NULL && fd >= 0);
+
+    (void)context;
+    (void)fd;
+    return fail(EIO);
+}
+
+static void check_unique_ids(void)
+{
+    char dir[] = "./isam-id-XXXXXX";
+    check(mkdtemp(dir) != NULL, "create ID directory");
+    struct isam_env *env = isam_env_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    struct isam_file *p = isam_file_new();
+    struct isam_file *other = isam_file_new();
+    check(env && schema && p && other, "allocate ID objects");
+    struct insert_fixture fixture = { .budget = SIZE_MAX,
+        .max_write = SIZE_MAX };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.write_at = insert_fixture_write;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, dir) && isam_file_create(env, "data", schema)
+        && isam_file_create(env, "other", schema), "create ID files");
+    check(isam_file_open(p, env, "data") &&
+        isam_file_open(other, env, "data"), "open ID handles");
+
+    uint64_t id = 0;
+    uint64_t slot = 0;
+    check(isam_unique_id(p, &id) && id == 1, "first application ID");
+    check(isam_record_insert(p, "test", 4, &slot) && slot == 1 &&
+        isam_record_delete(p, slot), "release first slot");
+    check(isam_unique_id(other, &id) && id == 2 &&
+        isam_record_insert(other, "next", 4, &slot) && slot == 1,
+        "new application ID despite physical reuse");
+    check(isam_unique_id(p, &id) && id == 3, "alternate ID handles");
+    check(isam_file_close(other) && isam_file_open(other, env, "other")
+        && isam_unique_id(other, &id) && id == 1, "independent file IDs");
+
+    fixture.max_write = 1;
+    check(isam_set_unique(p, 10000) && isam_set_unique(p, 2),
+        "raise ID floor without rewind");
+    unsigned char counter[16];
+    const unsigned char expected[16] = { 15, 39, [8] = 15, 39 };
+    check(isam_io_read_exact(&ops, p->dat_fd, 40, counter, sizeof counter)
+        && memcmp(counter, expected, sizeof counter) == 0,
+        "both copies store 9999 little endian");
+    check(isam_file_close(p) && isam_file_open(p, env, "data") &&
+        isam_unique_id(p, &id) && id == 10000, "persist ID floor");
+    check(isam_set_unique(p, UINT64_MAX) && isam_unique_id(p, &id) &&
+        id == UINT64_MAX, "last application ID");
+    id = 42;
+    check(isam_set_unique(p, 1) && !isam_unique_id(p, &id) &&
+        errno == EOVERFLOW && id == 42, "exhaustion cannot wrap");
+
+    ops.read_at = fail_header_read;
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
+        "ID read failure");
+    ops.read_at = isam_io_posix_ops()->read_at;
+    ops.sync = unique_sync_error;
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
+        "ID sync failure does not publish");
+    ops.sync = isam_io_posix_ops()->sync;
+    fixture.budget = 8;
+    check(!isam_unique_id(other, &id) && errno == ENOSPC && id == 42,
+        "ID write failed between copies");
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
+        "never allocate from inconsistent copies");
+    check(isam_file_close(other) && !isam_file_open(other, env, "other")
+        && errno == EIO, "reject corrupt ID on reopen");
+    check(isam_file_close(p) && isam_env_close(env), "close ID files");
+    isam_file_free(other);
+    isam_file_free(p);
+    isam_schema_free(schema);
+    isam_env_free(env);
+
+    int fd = open(dir, O_RDONLY | O_DIRECTORY);
+    check(fd >= 0 && unlinkat(fd, "data.dat", 0) == 0 &&
+        unlinkat(fd, "data.idx", 0) == 0 && unlinkat(fd, "other.dat", 0) == 0
+        && unlinkat(fd, "other.idx", 0) == 0 && close(fd) == 0 &&
+        rmdir(dir) == 0, "remove ID files");
+    puts("ISAM application IDs, slot reuse, exhaustion and I/O errors: OK");
 }
 
 static void check_pair_failures(void)
@@ -3146,7 +3232,7 @@ static void check_data_file(void)
     check(fd >= 0, "create checker file");
     const unsigned char valid[138] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 1, [12] = 128, [16] = 1, [24] = 4, [32] = 4,
+        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4,
         [128] = 1, 0xde, 0xad, 0xbe, 0xef,
         1, 0x11, 0x22, 0x33, 0x44
     };
@@ -3162,7 +3248,7 @@ static void check_data_file(void)
         unsigned char value;
         int error;
     } bad[] = {
-        {0, 'X', EINVAL}, {8, 2, ENOTSUP}, {16, 2, ENOTSUP},
+        {0, 'X', EINVAL}, {8, 1, ENOTSUP}, {16, 2, ENOTSUP},
         {12, 127, EIO}, {20, 1, EIO}, {127, 1, EIO},
         {24, 0, EIO}, {32, 5, EIO},
         {128, 0, EIO}, {128, 2, EIO}, {133, 0, EIO}, {133, 255, EIO}
@@ -3374,6 +3460,7 @@ int main(int argc, char *argv[])
     check_page_cycle();
     check_pair_reuse();
     check_pair_failures();
+    check_unique_ids();
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();

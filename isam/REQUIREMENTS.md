@@ -70,7 +70,7 @@ each call advances it. Rollback does not reverse this counter.
 Given: A file with a unique-ID generator and a reusable record slot.
 When: Reuse the slot and request a unique ID.
 Expect: The unique-ID counter is independent of physical slot reuse.
-Decision: pending (separate future feature; not part of task 0030).
+Decision: adopt separately from physical slot allocation (0042r2).
 Test: Delete and reuse a slot, then confirm the unique counter
 advances even across rollback and reopen.
 
@@ -372,7 +372,7 @@ When: Insert both under each uniqueness policy.
 Expect: Unique rejects the second. Duplicate-enabled permits both.
 Equal first parts alone do not imply a collision.
 Decision: Existing limit is 16 parts. Aggregate byte limit and
-duplicate tie order remain open.
+duplicate tie order were open at review. See HI-KEY-008 for ties.
 Test: Vary only the final selected byte. Check collisions on insert and
 update, including unchanged data after rejection.
 
@@ -775,14 +775,14 @@ for transitivity and swap operands to verify opposite signs.
 ### HI-KEY-002
 
 Source: Highlander DESIGN.md, CIS72-IDX-003/004 and 019.
-Rule: Proposed logical equality uses all declared parts before any
+Rule: Logical equality uses all declared parts before any
 physical duplicate ordering. The manual sections reviewed do not
 settle ties between distinct byte strings of equal collation weight.
 Given: A test comparator equating A and a, followed by a numeric part.
 When: Compare (A,2), (a,2) and (a,3), each at a different record ID.
-Expect: The first two compare equal. The third differs. If adopted,
+Expect: The first two compare equal. The third differs. Under HI-KEY-008,
 a unique index rejects the second and a duplicate index retains both.
-Decision: pending. Review equality, tie order and key search.
+Decision: adopted in HI-KEY-008 (0042r2).
 Test: Reverse the numeric part. Check equal pairs, a duplicate run
 across a leaf boundary, lookup, deletion of one ID and reopen.
 
@@ -858,3 +858,80 @@ Preserve equal weights. On failure preserve errno and leave the
 caller's result untouched even if the callback wrote its output.
 Decision: adopt for private in-memory text comparison only.
 Test: check_text_comparison().
+
+### CIS72-DUP-001
+
+Source: C-ISAM 7.2 (October 2001), 1-21, 8-46 (isread), 8-61
+(isstart), C-3 Figure C-3 and C-5 Figure C-4. See CIS72-IDX-004.
+Rule: ISGTEQ selects the first entry at or above the search value.
+ISGREAT selects the first strictly greater entry. ISEQUAL requires
+a match. The example on 1-21 starts with the first matching record.
+The cited passages do not specify a tie breaker among equal keys.
+Given: Two records with the same alternate key, duplicates allowed.
+When: Write the second, then read the first in that index order.
+Expect: Figure C-3 describes successful status 02 for a write or
+rewrite creating an allowed alternate-key duplicate and for a read
+whose next record has an equal current key. Figure C-4 lists EDUPL
+(100) for a prohibited duplicate, including during isaddindex.
+Decision: adopt the success/error distinction. No new
+status channel proposed. The two cases must be tested separately.
+Test: Repeat with a unique index and with existing duplicates when
+building one. Verify the last equal entry has no equal successor.
+
+### HI-KEY-008
+
+Source: CIS72-DUP-001, CIS72-IDX-004, HI-KEY-002/006/007.
+Rule: Logical equality uses every selected part and no ID.
+A unique index rejects an equal key belonging to another live ID.
+A duplicate index orders ties by increasing record ID.
+Given: The 0042 fixture in DESIGN.md and a unique secondary index.
+When: Seek all five ways, change indexed values, delete and reuse.
+Expect: See the fixture for exact positions. A rejected change leaves
+the record, every index and free space unchanged. A comparison error
+propagates without being interpreted as equality or absence.
+Decision: adopted for full keys (0042r2).
+Test: Run the 0042 cases against an independent ordered model first,
+then against split leaves, reversed scans and reopened files.
+
+### HI-ERASE-001
+
+Source: Highlander privacy requirement (0042r2), HI-ALLOC-001.
+Rule: Overwrite obsolete index bytes as well as deleted data.
+Given: A distinctive key present in a leaf and an internal separator.
+When: Delete or replace it, compact, split, merge or release a page.
+Expect: No stale bytes in unused page space or released page payloads.
+Remove obsolete separators. Preserve every required live copy, including
+equal keys for other records, and all necessary allocator metadata.
+Decision: adopt for index implementation. This concerns logical file
+bytes. Media sanitization, backups and WAL retention are separate.
+Test: Inspect raw pages after reopen, including a shorter replacement,
+the last duplicate, page reuse and an injected failed scrub. A failed
+write must not report success. Include a dirty slack case in bcheck.
+
+### CIS72-ALLOC-006
+
+Source: 6-5, 8-60 (issetunique), 8-64 (isuniqueid), D-2.
+Rule: Each file starts at 1. The caller stores the issued value in
+the record. A lower starting value cannot rewind the sequence.
+Both operations are recoverable and excluded from transaction undo.
+The reference stores four bytes at dictionary offset 45.
+Given: A new file, then a request to start at 10000.
+When: Request a number, lower the starting value and request another.
+Expect: 10000 then 10001. A rolled-back insert cannot release an ID.
+Decision: use uint64_t. Keep the physical record ID and its reuse
+policy unchanged. See CIS72-ALLOC-005.
+Test: Check separate files, two serialized handles, slot reuse,
+reopen, exhaustion and failed I/O. Test rollback and redo with WAL.
+
+### HI-UNIQUE-001
+
+Source: CIS72-ALLOC-005/006, DAT-HEADER-2.
+Rule: isam_unique_id issues 1 through UINT64_MAX per file.
+isam_set_unique raises the next value to at least the supplied
+positive floor. It never issues a value or moves backwards.
+Given: Two open handles used serially and a second independent file.
+When: Alternate handles, reuse slot 1, reopen and exhaust the range.
+Expect: No repeats on the first file. The second starts at 1.
+On exhaustion return EOVERFLOW. On failure preserve output.
+Decision: adopt with caller serialization. No automatic key insertion.
+Test: check_unique_ids(), check_dat_header() and bcheck_test.sh.

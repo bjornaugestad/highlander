@@ -1,7 +1,9 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0041c (private text comparison).
+Status: standalone prototype through 0042r2 (per-file application IDs).
+0042r2 records duplicate and seek rules, index erasure and logical IDs.
+HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -30,7 +32,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0041c |
+| Component | Implemented and tested through 0042r2 |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -42,7 +44,7 @@ C-ISAM are not promised.
 | Composite comparison | Full extracted keys in mixed directions and byte orders |
 | Text comparison | Private callback, two byte lengths, context and error propagation |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
-| Data header | 128-byte HISAMDAT version 1, encoded and validated |
+| Data header | 128-byte HISAMDAT v2, v1 rejected with ENOTSUP |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
 | Free record IDs | LIFO stack in .idx shared by delete and insert |
@@ -61,7 +63,7 @@ stubs. isam_check(path) checks one physical data file. Run bcheck
 with the base name to verify both files, including free lists.
 Exclude writers during either check. No automatic repair.
 
-The current format has no persistent allocation counter. A slot is
+Slot allocation has no persistent counter. A slot is
 one state byte followed by the exact payload (zeroed if deleted).
 Record IDs start at 1. Deleted slots are reused via the disk-backed
 list in .idx. A failed mutation can desynchronize the pair.
@@ -69,6 +71,11 @@ The append boundary is the file size. A failed insert may leave a
 partial slot; later open or append rejects inconsistent geometry.
 No concurrent access, atomic transaction, crash recovery, backup
 or power-loss durability guarantee exists in this prototype.
+
+Application IDs are independent of physical slots. Recreate scratch
+files for DAT-HEADER-2. Serialize isam_unique_id and isam_set_unique
+across handles. Counter changes sync the data file. No per-record
+field is added automatically. See HI-UNIQUE-001.
 
 ## Working with a file pair
 
@@ -178,7 +185,7 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md) before starting 0042. No new index layout
+in [TODO.md](TODO.md) before starting 0043. No new index layout
 has been implemented. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
