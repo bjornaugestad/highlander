@@ -1103,3 +1103,16 @@ format decisions.
 The next isolated change is per-part ASC/DESC in the schema. It
 does not require selecting a collation provider, integer byte order
 or persisted node layout.
+
+## ISAM-03: Per-part order (0039)
+
+Use the modifier convention in 2-8 and F-2. A type alone is
+ascending. Combining a type with ISAM_KEY_DESCENDING requests
+descending order. Existing calls retain their meaning. Split the
+modifier from the base type once when defining the part so later
+extraction can use the base type directly. A cursor may traverse
+the whole key in either direction without changing the definition.
+
+The public part descriptor gains a bool. Rebuild clients and update
+positional initializers if required. This is an in-memory choice.
+It specifies no serialized flag bits, comparison or tree layout.

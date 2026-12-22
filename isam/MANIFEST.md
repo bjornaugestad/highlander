@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0035, documentation through 0038.
+Status: standalone prototype through 0039 (per-part key direction).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -35,7 +35,7 @@ C-ISAM are not promised.
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
 | Environment | Allocate, open directory, close and free |
-| Schema | Length range, optional primary + 63 secondary slots, 16 key parts per index |
+| Schema | Length range, optional primary + 63 secondary slots, 16 individually ordered parts per index |
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
@@ -171,7 +171,7 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md) before starting 0039. No comparator or new
+in [TODO.md](TODO.md) before starting 0040. No comparator or new
 index layout has been implemented. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the

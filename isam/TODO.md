@@ -200,8 +200,8 @@ bcheck coverage and corruption tests with each persistent structure.
 
 - [x] 0038: Review key types and localized order. See CIS72-TYPE-001
       through 005, CIS72-GLS-001 through 005 and HI-KEY-001/002.
-- [ ] 0039: Per-part ASC/DESC in the in-memory schema. Preserve the
-      distinction between part direction and cursor direction.
+- [x] 0039: Per-part ASC/DESC in schema definitions (HI-KEY-003).
+      See check_schema_key_directions() and check_schema_index_parts().
 - [ ] 0040: Extract composite keys in descriptor order from the fixed
       prefix, checking offsets, total size and output bounds.
 - [ ] 0041: Compare bytes and typed integers. Settle input encoding,

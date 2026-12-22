@@ -354,8 +354,8 @@ Given: A byte category ASC and integer score DESC, with (B,9), (A,2),
 When: Read in key order and then backwards.
 Expect: Forward gives (A,7), (A,2), (B,9). Reverse gives (B,9), (A,2),
 (A,7).
-Decision: Per-part direction pending review. API representation
-pending.
+Decision: adopt per-part direction. See HI-KEY-003. Comparison
+and traversal remain pending.
 Test: Verify the first differing part decides. Equal scores must
 compare equal within a category. Reverse traversal must invert the
 complete order.
@@ -785,3 +785,17 @@ a unique index rejects the second and a duplicate index retains both.
 Decision: pending. Review equality, tie order and key search.
 Test: Reverse the numeric part. Check equal pairs, a duplicate run
 across a leaf boundary, lookup, deletion of one ID and reopen.
+
+### HI-KEY-003
+
+Source: CIS72-IDX-003 and the 0039 schema milestone.
+Rule: A bare key type selects ascending order. Combining the type
+with ISAM_KEY_DESCENDING selects descending order for that part.
+Given: A schema with two indexes over the same fields.
+When: Define opposite directions for the same part and mix both
+directions with all three supported base types.
+Expect: Each borrowed definition reports its original base type
+and a separate descending flag. Other parts remain unchanged.
+Decision: adopt for in-memory definitions only.
+Test: check_schema_key_directions() and check_schema_index_parts().
+Verify independence, all 16 slots and preservation after ENOSPC.

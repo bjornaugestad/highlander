@@ -164,6 +164,44 @@ static void check_schema_indexes(void)
     puts("ISAM schema indexes and capacity: OK");
 }
 
+static void check_schema_key_directions(void)
+{
+    struct isam_schema *p = isam_schema_new(16, 16);
+    check(p != NULL, "allocate direction schema");
+    check(isam_schema_add_primary(p, ISAM_INDEX_UNIQUE) == success,
+        "direction primary");
+
+    uint32_t id;
+    check(isam_schema_add_index(p, ISAM_INDEX_DUPLICATES, &id) == success,
+        "direction secondary");
+    const uint32_t types[] = {ISAM_KEY_BYTES, ISAM_KEY_UINT, ISAM_KEY_SINT};
+    const size_t count = sizeof types / sizeof types[0];
+
+    for (size_t i = 0; i < count; i++) {
+        uint32_t desc = types[i] | ISAM_KEY_DESCENDING;
+        check(isam_schema_add_index_part(p, ISAM_INDEX_PRIMARY, i * 4, 4,
+            i == 1 ? desc : types[i]) == success, "primary ASC DESC ASC");
+        check(isam_schema_add_index_part(p, id, i * 4, 4,
+            i == 1 ? types[i] : desc) == success, "secondary DESC ASC DESC");
+    }
+
+    const struct isam_index_def *primary =
+        isam_schema_get_index(p, ISAM_INDEX_PRIMARY);
+    const struct isam_index_def *secondary = isam_schema_get_index(p, id);
+    check(primary != NULL && secondary != NULL, "direction indexes");
+    for (size_t i = 0; i < count; i++) {
+        const struct isam_key_part *a = isam_index_def_get_part(primary, i);
+        const struct isam_key_part *b = isam_index_def_get_part(secondary, i);
+        check(a->key_type == types[i] && b->key_type == types[i],
+            "preserve base type");
+        check(a->descending == (i == 1), "primary direction");
+        check(b->descending == (i != 1), "secondary direction");
+    }
+
+    isam_schema_free(p);
+    puts("ISAM independent key part directions: OK");
+}
+
 static void check_schema_index_parts(void)
 {
     struct isam_schema *p = isam_schema_new(64, 128);
@@ -184,29 +222,33 @@ static void check_schema_index_parts(void)
     check(isam_index_def_get_nparts(other) == 0, "empty second index");
 
     const struct isam_key_part parts[] = {
-        {0, 4, ISAM_KEY_UINT},
-        {4, 5, ISAM_KEY_BYTES},
-        {9, 8, ISAM_KEY_SINT},
-        {17, 2, ISAM_KEY_UINT},
-        {19, 1, ISAM_KEY_SINT},
-        {20, 1, ISAM_KEY_BYTES},
-        {21, 1, ISAM_KEY_BYTES},
-        {22, 1, ISAM_KEY_BYTES},
-        {23, 1, ISAM_KEY_BYTES},
-        {24, 1, ISAM_KEY_BYTES},
-        {25, 1, ISAM_KEY_BYTES},
-        {26, 1, ISAM_KEY_BYTES},
-        {27, 1, ISAM_KEY_BYTES},
-        {28, 1, ISAM_KEY_BYTES},
-        {29, 1, ISAM_KEY_BYTES},
-        {63, 1, ISAM_KEY_BYTES}
+        {0, 4, ISAM_KEY_UINT, false},
+        {4, 5, ISAM_KEY_BYTES, false},
+        {9, 8, ISAM_KEY_SINT, false},
+        {17, 2, ISAM_KEY_UINT, false},
+        {19, 1, ISAM_KEY_SINT, false},
+        {20, 1, ISAM_KEY_BYTES, false},
+        {21, 1, ISAM_KEY_BYTES, false},
+        {22, 1, ISAM_KEY_BYTES, false},
+        {23, 1, ISAM_KEY_BYTES, false},
+        {24, 1, ISAM_KEY_BYTES, false},
+        {25, 1, ISAM_KEY_BYTES, false},
+        {26, 1, ISAM_KEY_BYTES, false},
+        {27, 1, ISAM_KEY_BYTES, false},
+        {28, 1, ISAM_KEY_BYTES, false},
+        {29, 1, ISAM_KEY_BYTES, false},
+        {63, 1, ISAM_KEY_BYTES, true}
     };
     check(sizeof parts / sizeof parts[0] == ISAM_MAX_KEY_PARTS,
         "key part fixture size");
     const struct isam_key_part *first = NULL;
     for (size_t i = 0; i < ISAM_MAX_KEY_PARTS; i++) {
+        uint32_t type = parts[i].key_type;
+        if (parts[i].descending)
+            type |= ISAM_KEY_DESCENDING;
+
         check(isam_schema_add_index_part(p, id, parts[i].record_offset,
-            parts[i].part_len, parts[i].key_type) == success,
+            parts[i].part_len, type) == success,
             "append key part");
         check(isam_index_def_get_nparts(index) == i + 1, "key part count");
         const struct isam_key_part *part =
@@ -232,6 +274,7 @@ static void check_schema_index_parts(void)
             "key part offset");
         check(part->part_len == parts[i].part_len, "key part length");
         check(part->key_type == parts[i].key_type, "key part type");
+        check(part->descending == parts[i].descending, "key part order");
     }
 
     check(isam_index_def_get_nparts(other) == 0, "independent key parts");
@@ -2871,6 +2914,7 @@ int main(int argc, char *argv[])
     check_schema();
     check_schema_indexes();
     check_schema_index_parts();
+    check_schema_key_directions();
     check_io();
     check_exact_io();
     check_posix_lifecycle();

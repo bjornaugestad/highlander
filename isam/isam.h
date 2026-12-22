@@ -4,6 +4,7 @@
 /* Draft public API. Contracts and numeric limits remain under review. */
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <assert.h>
 #include <errno.h>
@@ -43,6 +44,7 @@ enum isam_seek {
 #define ISAM_KEY_BYTES          UINT32_C(1)
 #define ISAM_KEY_UINT           UINT32_C(2)
 #define ISAM_KEY_SINT           UINT32_C(3)
+#define ISAM_KEY_DESCENDING     UINT32_C(0x80)
 
 #define ISAM_INDEX_UNIQUE       UINT32_C(1)
 #define ISAM_INDEX_DUPLICATES   UINT32_C(2)
@@ -57,6 +59,7 @@ struct isam_key_part {
     uint64_t record_offset;
     size_t part_len;
     uint32_t key_type;
+    bool descending;
 };
 
 /*
@@ -100,6 +103,9 @@ uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
 
 /*
  * Append a key part to an existing index in comparison order.
+ * Pass a base type for ascending order or combine it with
+ * ISAM_KEY_DESCENDING using bitwise OR. The returned descriptor
+ * exposes the base type and descending flag separately.
  * part_len must be nonzero and the entire part must fit in the
  * shortest permitted record. Integer parts must be 1, 2, 4 or 8
  * bytes long.
