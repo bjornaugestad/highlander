@@ -66,12 +66,15 @@ status_t isam_check_io(const struct isam_io_ops *ops, const char *path)
     if (!isam_io_open(ops, path, ISAM_IO_OPEN_READONLY, &fd))
         return failure;
 
-    size_t len;
+    struct isam_schema *schema;
     uint64_t nslots;
     struct isam_check_error error;
-    status_t result = isam_dat_read_metadata(ops, fd, &len, &nslots);
-    if (result)
+    status_t result = isam_dat_read_metadata(ops, fd, &schema, &nslots);
+    if (result) {
+        size_t len = isam_schema_get_min_len(schema);
+        isam_schema_free(schema);
         result = check_slots(ops, fd, len, nslots, NULL, &error);
+    }
 
     if (result == failure) {
         int cause = errno;
@@ -96,11 +99,14 @@ static status_t check_components(const struct isam_io_ops *ops,
     assert(ops != NULL && dat_fd >= 0 && idx_fd >= 0);
     assert(error != NULL);
 
-    size_t len;
+    struct isam_schema *schema;
     uint64_t nslots;
     *error = (struct isam_check_error){".dat", "metadata or geometry", 0, 0};
-    if (!isam_dat_read_metadata(ops, dat_fd, &len, &nslots))
+    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
         return failure;
+
+    size_t len = isam_schema_get_min_len(schema);
+    isam_schema_free(schema);
 
     struct isam_idx_header header;
     uint64_t npages;

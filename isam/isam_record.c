@@ -91,6 +91,9 @@ status_t isam_record_insert(
     assert(srclen == p->record_len);
     assert(out_record_id != NULL);
 
+    if (p->indexed)
+        return fail(ENOTSUP);
+
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     off_t size;
     if (!isam_io_get_size(ops, p->dat_fd, &size))
@@ -192,6 +195,9 @@ status_t isam_record_update(
     assert(src != NULL);
     assert(srclen == p->record_len);
 
+    if (p->indexed)
+        return fail(ENOTSUP);
+
     off_t offset;
     uint64_t nslots;
     if (!record_offset(p, record_id, &offset, &nslots))
@@ -212,6 +218,9 @@ status_t isam_record_delete(
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
     assert(p->record_len > 0);
+
+    if (p->indexed)
+        return fail(ENOTSUP);
 
     off_t offset;
     uint64_t nslots;

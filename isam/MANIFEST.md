@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0043b (32 KiB data prefix).
+Status: standalone prototype through 0043c (persistent index definitions).
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
@@ -32,7 +32,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0043b |
+| Component | Implemented and tested through 0043c |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -56,10 +56,12 @@ C-ISAM are not promised.
 | Check | Read-only paired bcheck with record and page bitsets |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
-Definitions can be encoded in memory. No file stores them yet. No B+ tree is
-implemented. Creation rejects indexed, zero-length and variable-
-length schemas. Transactions and cursor searches remain ENOSYS
-stubs. isam_check(path) checks one physical data file. Run bcheck
+Create persists complete definitions in .dat. Open reconstructs the
+schema. Both checkers validate DEF-1. Until B+ trees are implemented,
+indexed files reject record mutations with ENOTSUP. Zero-length and
+variable-length records remain unsupported. Transactions and cursor
+searches remain ENOSYS stubs. isam_check(path) checks one physical
+data file. Run bcheck
 with the base name to verify both files, including free lists.
 Exclude writers during either check. No automatic repair.
 
@@ -185,8 +187,8 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md). See DEF-1 in DESIGN.md. File integration
-is pending. Extraction remains incremental.
+in [TODO.md](TODO.md). See DEF-1 in DESIGN.md and HI-DEF-002 in
+REQUIREMENTS.md. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design

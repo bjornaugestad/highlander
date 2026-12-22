@@ -8,6 +8,8 @@ struct isam_file {
     int dat_fd;
     int idx_fd;
     size_t record_len;
+    struct isam_schema *schema;
+    bool indexed;
     size_t open_cursors;
 };
 

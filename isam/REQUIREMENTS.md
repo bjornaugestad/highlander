@@ -388,8 +388,8 @@ When: Build a secondary, traverse it and drop it. Attempt to drop the
 primary.
 Expect: Only the live records appear. Data and other indexes survive.
 Primary removal fails.
-Decision: Pending. The in-memory schema API does not settle file
-creation or locking.
+Decision: HI-DEF-002 permits secondary definitions at creation.
+Add and drop on populated files and locking remain pending.
 Test: Test empty and populated files, denied access, duplicate
 definitions and conflicting live keys when adding a unique index.
 Review 8-10 separately for non-rollback and recovery.
@@ -966,3 +966,16 @@ Reject a truncated v3 prefix, nonzero unused metadata or partial
 slot with EIO. Check both ends of the definition and reserved
 regions. Test failed prefix extension, cleanup, short reads and
 injected errors. Both checkers must leave damaged files intact.
+
+## HI-DEF-002 (0043c) Persist the complete fixed schema
+
+Accept zero or more complete DEF-1 definitions. Reject incomplete
+definitions with EINVAL before creation. After freeing the input
+schema, verify independent disk bytes and reopen. Validate both
+primary and secondary-only cases. Check failed writes and cleanup,
+corrupt definitions, the reserved tail and retry after failed open.
+Both checkers must reject malformed definitions with EIO.
+
+For indexed files, insert, update and delete return ENOTSUP without
+writes or a published ID. Reuse the handle on an unindexed file and
+verify normal writes resume. Application IDs remain independent.

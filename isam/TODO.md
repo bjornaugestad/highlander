@@ -226,7 +226,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0043a: DEF-1 slot codec and tests (HI-DEF-001).
 - [x] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
       together. Replace the development format without a legacy reader.
-- [ ] 0043c: Persist complete schemas at creation. Validate on open
+- [x] 0043c: Persist complete schemas at creation. Validate on open
       and in bcheck. Block unsupported mutations on indexed files.
 - [ ] 0043d: Expose the file-owned schema. Test independent reopen,
       holes, optional primary, all slots, errors and damaged files.

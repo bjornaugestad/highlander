@@ -1842,18 +1842,18 @@ static void check_file_lifecycle(void)
     check(isam_file_close(p) == success, "close data file");
     uint32_t id;
     check(isam_schema_add_index(schema, ISAM_INDEX_UNIQUE, &id) == success,
-        "add unsupported index");
+        "add incomplete index");
     result = isam_file_create(env, "indexed", schema);
-    check(result == failure && errno == ENOTSUP, "reject indexed create");
+    check(result == failure && errno == EINVAL, "reject incomplete secondary create");
     result = isam_file_open(p, env, "indexed");
     check(result == failure && errno == ENOENT, "no indexed file created");
     isam_schema_free(schema);
     schema = isam_schema_new(4, 4);
     check(schema != NULL, "allocate primary schema");
     check(isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) == success,
-        "add unsupported primary");
+        "add incomplete primary");
     result = isam_file_create(env, "indexed", schema);
-    check(result == failure && errno == ENOTSUP, "reject primary create");
+    check(result == failure && errno == EINVAL, "reject incomplete primary create");
     result = isam_file_open(p, env, "indexed");
     check(result == failure && errno == ENOENT, "no primary file created");
     isam_schema_free(schema);
@@ -3599,6 +3599,154 @@ static void check_definition_slots(void)
     puts("ISAM DEF-1 fixtures, corruption and 64 full slots: OK");
 }
 
+static void check_stored_definitions(void)
+{
+    char dir[] = "./isam-def-XXXXXX";
+    char base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "schema directory");
+    check(snprintf(base, sizeof base, "%s/data", dir) > 0 &&
+        snprintf(dat, sizeof dat, "%s.dat", base) > 0 &&
+        snprintf(idx, sizeof idx, "%s.idx", base) > 0, "schema paths");
+    struct isam_env *env = isam_env_new();
+    struct isam_file *file = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(8, 8);
+    check(env && file && schema, "schema objects");
+    struct insert_fixture fixture = { .max_write = 71 };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.write_at = insert_fixture_write;
+    ops.context = &fixture;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, dir) == success, "open schema directory");
+
+    uint32_t id;
+    check(isam_schema_add_index(schema, ISAM_INDEX_DUPLICATES, &id) &&
+        id == 2 && isam_schema_add_index_part(schema, id, 4, 4,
+            ISAM_KEY_UINT | ISAM_KEY_BIG_ENDIAN | ISAM_KEY_DESCENDING) &&
+        isam_schema_add_index_part(schema, id, 0, 4, ISAM_KEY_BYTES),
+        "build secondary");
+    const size_t budgets[] = {128, 129, 543, 544, 545};
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        fixture.budget = budgets[i];
+        check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
+            "schema create fault");
+        check(access(dat, F_OK) == -1 && errno == ENOENT &&
+            access(idx, F_OK) == -1 && errno == ENOENT, "schema cleanup");
+    }
+
+    fixture.budget = SIZE_MAX;
+    check(isam_file_create(env, "data", schema) == success,
+        "secondary-only creation");
+    isam_schema_free(schema);
+    int fd = open(dat, O_RDWR);
+    check(fd >= 0, "inspect schema");
+    static const unsigned char expected[416] = {
+        [0] = 2, [4] = 2, [8] = 2,
+        [32] = 4, [40] = 4, [48] = 2, [52] = 0x10, [53] = 1,
+        [64] = 4, [72] = 1
+    };
+    unsigned char raw[416];
+    check(pread(fd, raw, 416, 128) == 416 && isam_all_zero(raw, 416) &&
+        pread(fd, raw, 416, 544) == 416 && !memcmp(raw, expected, 416),
+        "secondary bytes and missing primary");
+
+    struct isam_check_error error;
+    check(isam_check(dat) && isam_check_pair(&ops, base, &error) &&
+        isam_file_open(file, env, "data"), "check and open secondary");
+    uint64_t rid = 77;
+    const unsigned char record[8] = {1};
+    size_t writes = fixture.writes;
+    check(!isam_record_insert(file, record, sizeof record, &rid) &&
+        errno == ENOTSUP && rid == 77, "indexed insert");
+    check(!isam_record_update(file, 1, record, sizeof record) &&
+        errno == ENOTSUP, "indexed update");
+    check(!isam_record_delete(file, 1) && errno == ENOTSUP &&
+        fixture.writes == writes, "indexed delete or unexpected writes");
+    check(isam_unique_id(file, &rid) && rid == 1 && isam_file_close(file),
+        "independent application counter");
+    check(pread(fd, raw, 416, 544) == 416 && !memcmp(raw, expected, 416),
+        "counter changed secondary");
+
+    const off_t offsets[] = {544, 544 + 32, 544 + 76, 26752, 32767};
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+        unsigned char saved, invalid = 9;
+        off_t pos = offsets[i];
+        check(pread(fd, &saved, 1, pos) == 1 &&
+            pwrite(fd, &invalid, 1, pos) == 1, "damage stored schema");
+        check(!isam_file_open(file, env, "data") && errno == EIO &&
+            !isam_check(dat) && errno == EIO &&
+            !isam_check_pair(&ops, base, &error) && errno == EIO,
+            "invalid persisted schema");
+        check(pwrite(fd, &saved, 1, pos) == 1, "restore stored schema");
+    }
+
+    check(close(fd) == 0 && isam_file_open(file, env, "data") &&
+        isam_file_close(file), "retry after invalid schema");
+    check(unlink(dat) == 0 && unlink(idx) == 0, "remove secondary");
+
+    schema = isam_schema_new(8, 8);
+    check(schema && isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) &&
+        isam_schema_add_index_part(schema, 1, 0, 8, ISAM_KEY_BYTES) &&
+        isam_file_create(env, "data", schema), "primary-only creation");
+    isam_schema_free(schema);
+    check(isam_file_open(file, env, "data") &&
+        !isam_record_insert(file, record, sizeof record, &rid) &&
+        errno == ENOTSUP && isam_file_close(file), "primary protection");
+    check(unlink(dat) == 0 && unlink(idx) == 0, "remove primary");
+
+    schema = isam_schema_new(8, 8);
+    check(schema && isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) &&
+        isam_schema_add_index_part(schema, 1, 0, 8, ISAM_KEY_SINT),
+        "full schema primary");
+    for (uint32_t i = 2; i <= 64; i++) {
+        check(isam_schema_add_index(schema, ISAM_INDEX_DUPLICATES, &id) &&
+            id == i && isam_schema_add_index_part(schema, id, (i - 1) % 8, 1,
+                ISAM_KEY_BYTES) && isam_schema_add_index_part(schema,
+                id, (i - 1) / 8, 1, ISAM_KEY_UINT),
+            "full schema secondary");
+    }
+
+    check(isam_file_create(env, "data", schema) == success, "all slots");
+    isam_schema_free(schema);
+    struct get_fixture read_fault = {
+        .max_read = 97, .read_error = EACCES, .interrupts = 2
+    };
+    struct isam_io_ops reader = *isam_io_posix_ops();
+    reader.context = &read_fault;
+    reader.read_at = get_fixture_read;
+    const size_t limits[] = {544, 26336, 26751, 26752, 32767};
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; i++) {
+        read_fault.budget = limits[i];
+        check(!isam_check_pair(&reader, base, &error) && errno == EACCES,
+            "read error after decoding definitions");
+    }
+
+    read_fault.budget = SIZE_MAX;
+    check(isam_check_pair(&reader, base, &error) && !read_fault.interrupts &&
+        isam_file_open(file, env, "data"), "all slots and short reads");
+    for (uint32_t i = 1; i <= 64; i++) {
+        const struct isam_index_def *def = isam_schema_get_index(file->schema, i);
+        check(def && isam_index_def_get_nparts(def) == (i == 1 ? 1U : 2U),
+            "missing stored definition");
+    }
+
+    check(isam_file_close(file) && unlink(dat) == 0 && unlink(idx) == 0,
+        "remove full schema");
+
+
+    schema = isam_schema_new(8, 8);
+    check(schema && isam_file_create(env, "data", schema) &&
+        isam_file_open(file, env, "data") &&
+        isam_record_insert(file, record, sizeof record, &rid) && rid == 1 &&
+        isam_file_close(file), "reuse handle without definitions");
+    isam_schema_free(schema);
+    check(isam_env_close(env) == success, "close schema environment");
+    isam_file_free(file);
+    isam_env_free(env);
+    check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
+        "remove schema fixture");
+    puts("ISAM persistent definitions and indexed mutation guards: OK");
+}
+
 int main(int argc, char *argv[])
 {
     assert(argc > 0);
@@ -3621,6 +3769,7 @@ int main(int argc, char *argv[])
     check_definition_bytes();
     check_bad_definition();
     check_definition_slots();
+    check_stored_definitions();
     check_schema_indexes();
     check_schema_index_parts();
     check_schema_key_directions();

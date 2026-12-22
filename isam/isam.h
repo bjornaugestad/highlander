@@ -145,6 +145,8 @@ status_t isam_env_close(struct isam_env *p);
  * Supply a base name without an extension. Create adds .dat and .idx
  * under the environment path, exclusively. Subdirectories must
  * already exist. Path resolution is not a security boundary.
+ * Persist all complete fixed-length index definitions. An index with
+ * no parts fails with EINVAL. Variable lengths remain unsupported.
  */
 status_t isam_file_create(
     struct isam_env *p,
@@ -185,7 +187,9 @@ status_t isam_unique_id(struct isam_file *p, uint64_t *out_id);
 /* Raise the next application ID to at least first (positive). */
 status_t isam_set_unique(struct isam_file *p, uint64_t first);
 
-/* Record IDs may be reused after deletion. */
+/* Record IDs may be reused after deletion. Until index maintenance
+ * is implemented, insert, update and delete return ENOTSUP on files
+ * with any index definition. Physical reads remain available. */
 /*
  * Insert a fixed-length record into an open file. srclen must match
  * the file record length. On failure, out_record_id is unchanged.

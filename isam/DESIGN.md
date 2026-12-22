@@ -1403,3 +1403,27 @@ byte of the prefix. POSIX reads the intervening gap as zeros.
 No physical sparsity guarantee is required. Open and both checkers
 validate the complete prefix. Updating IDs still touches only the
 header. The index dictionary format is unchanged.
+
+## ISAM-04: Persistent schema at creation (0043c)
+
+Implement the 0043a creation decision. See C-ISAM 7.2, 2-8 to
+2-12 and D-4, CIS72-IDX-005/006 and DEF-1. A newly created file
+has no existing records to index. Accept primary and secondary
+definitions together. Keep physical access separate from the
+optional primary. An occupied slot with zero parts is incomplete.
+
+DAT-HEADER-3 now uses the reserved DEF-1 slots. Write only present
+definitions to the new file. The final zero still extends the
+prefix to 32768. All 6016 trailing bytes remain reserved. No
+change to IDX-DICT-1. No tree exists or needs a root yet.
+
+Open and both read-only checkers decode every slot by its ID.
+The open handle owns the reconstructed schema until close.
+Checkers discard their temporary schema. Structural validation
+cannot detect a change into another valid schema, including
+erasure of a whole definition to zeros.
+
+Until index maintenance exists, reject record mutations before
+any I/O if any definition is present. Physical reads and the
+independent application counter do not change index entries.
+Changing definitions on an open file is unsupported.

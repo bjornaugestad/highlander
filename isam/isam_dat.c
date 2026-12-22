@@ -144,15 +144,67 @@ status_t isam_dat_slot_count(
     return success;
 }
 
+enum {
+    DEFINITIONS_END = ISAM_DAT_HEADER_LEN + ISAM_MAX_INDEXES * ISAM_DEF_SIZE
+};
+
+_Static_assert(DEFINITIONS_END == 26752 &&
+    DEFINITIONS_END < ISAM_DAT_PREFIX_LEN, "DAT-HEADER-3 definitions");
+
+static off_t definition_offset(uint32_t id)
+{
+    assert(id >= ISAM_INDEX_PRIMARY && id <= ISAM_MAX_INDEXES);
+
+    return ISAM_DAT_HEADER_LEN + (id - 1) * ISAM_DEF_SIZE;
+}
+
+status_t isam_dat_write_definitions(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema)
+{
+    assert(ops != NULL && fd >= 0 && schema != NULL);
+
+    unsigned char buf[ISAM_DEF_SIZE];
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        if (isam_schema_get_index(schema, id) == NULL)
+            continue;
+
+        if (!isam_def_encode(schema, id, buf))
+            return failure;
+
+        if (!isam_io_write_exact(ops, fd, definition_offset(id), buf, sizeof buf))
+            return failure;
+    }
+
+    return success;
+}
+
+static status_t read_definitions(const struct isam_io_ops *ops, int fd,
+    struct isam_schema *schema)
+{
+    assert(ops != NULL && fd >= 0 && schema != NULL);
+
+    unsigned char buf[ISAM_DEF_SIZE];
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        if (!isam_io_read_exact(ops, fd, definition_offset(id), buf, sizeof buf))
+            return failure;
+
+        if (!isam_def_decode(schema, id, buf))
+            return failure;
+    }
+
+    return isam_dat_check_zero(ops, fd, DEFINITIONS_END,
+        ISAM_DAT_PREFIX_LEN - DEFINITIONS_END);
+}
+
 status_t isam_dat_read_metadata(
     const struct isam_io_ops *ops,
     int fd,
-    size_t *out_record_len,
+    struct isam_schema **out_schema,
     uint64_t *out_nslots)
 {
     assert(ops != NULL);
     assert(fd >= 0);
-    assert(out_record_len != NULL);
+    assert(out_schema != NULL);
     assert(out_nslots != NULL);
 
     unsigned char header[ISAM_DAT_HEADER_LEN];
@@ -171,11 +223,17 @@ status_t isam_dat_read_metadata(
     if (!isam_dat_slot_count(size, record_len, &nslots))
         return failure;
 
-    if (!isam_dat_check_zero(ops, fd, ISAM_DAT_HEADER_LEN,
-        ISAM_DAT_PREFIX_LEN - ISAM_DAT_HEADER_LEN))
+    struct isam_schema *schema = isam_schema_new(record_len, record_len);
+    if (schema == NULL)
         return failure;
 
-    *out_record_len = record_len;
+    if (!read_definitions(ops, fd, schema)) {
+        int cause = errno;
+        isam_schema_free(schema);
+        return fail(cause);
+    }
+
+    *out_schema = schema;
     *out_nslots = nslots;
     return success;
 }

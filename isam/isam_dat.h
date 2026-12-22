@@ -43,13 +43,17 @@ struct isam_io_ops;
 status_t isam_dat_check_zero(const struct isam_io_ops *ops, int fd,
     off_t offset, size_t remaining);
 
+/* Write occupied slots in a newly created data file. */
+status_t isam_dat_write_definitions(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema);
+
 /* Read and validate the prefix and geometry of an open data file.
- * Both outputs remain unchanged on failure.
+ * The caller owns the returned schema. Failure leaves outputs unchanged.
  */
 status_t isam_dat_read_metadata(
     const struct isam_io_ops *ops,
     int fd,
-    size_t *out_record_len,
+    struct isam_schema **out_schema,
     uint64_t *out_nslots);
 
 #endif

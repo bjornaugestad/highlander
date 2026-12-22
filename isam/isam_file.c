@@ -29,6 +29,7 @@ void isam_file_free(struct isam_file *p)
     assert(p->dat_fd == -1);
     assert(p->idx_fd == -1);
     assert(p->env == NULL);
+    assert(p->schema == NULL && !p->indexed);
 
     free(p);
 }
@@ -65,8 +66,9 @@ status_t isam_file_create(
         return fail(ENOTSUP);
 
     for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
-        if (isam_schema_get_index(schema, id) != NULL)
-            return fail(ENOTSUP);
+        const struct isam_index_def *def = isam_schema_get_index(schema, id);
+        if (def != NULL && isam_index_def_get_nparts(def) == 0)
+            return fail(EINVAL);
     }
 
     unsigned char header[ISAM_DAT_HEADER_LEN];
@@ -86,6 +88,9 @@ status_t isam_file_create(
     }
 
     status_t result = isam_io_write_exact(ops, fd, 0, header, sizeof header);
+    if (result)
+        result = isam_dat_write_definitions(ops, fd, schema);
+
     if (result) {
         /* The gap in this new file reads as zero. */
         const unsigned char zero = 0;
@@ -128,6 +133,7 @@ status_t isam_file_open(
     assert(p->dat_fd == -1);
     assert(p->idx_fd == -1);
     assert(p->env == NULL);
+    assert(p->schema == NULL && !p->indexed);
     assert(env != NULL);
     assert(name != NULL);
     assert(*name != '\0');
@@ -145,9 +151,9 @@ status_t isam_file_open(
     if (!result)
         return fail(cause);
 
-    size_t record_len;
+    struct isam_schema *schema = NULL;
     uint64_t nslots;
-    if (!isam_dat_read_metadata(ops, dat_fd, &record_len, &nslots))
+    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
         goto close_data;
 
     path = file_path_new(directory, name, ".idx");
@@ -161,17 +167,24 @@ status_t isam_file_open(
         &idx_fd, &header, &npages);
     cause = errno;
     free(path);
-    if (!result) {
-        (void)isam_io_close(ops, dat_fd);
-        return fail(cause);
-    }
+    if (!result)
+        goto discard_schema;
 
+    size_t record_len = isam_schema_get_min_len(schema);
     if (header.record_len != record_len) {
         (void)isam_io_close(ops, idx_fd);
-        (void)isam_io_close(ops, dat_fd);
-        return fail(EIO);
+        cause = EIO;
+        goto discard_schema;
     }
 
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        if (isam_schema_get_index(schema, id) != NULL) {
+            p->indexed = true;
+            break;
+        }
+    }
+
+    p->schema = schema;
     p->env = env;
     p->dat_fd = dat_fd;
     p->idx_fd = idx_fd;
@@ -181,6 +194,10 @@ status_t isam_file_open(
 
 close_data:
     cause = errno;
+discard_schema:
+    if (schema != NULL)
+        isam_schema_free(schema);
+
     (void)isam_io_close(ops, dat_fd);
     return fail(cause);
 }
@@ -191,6 +208,7 @@ status_t isam_file_close(struct isam_file *p)
     assert(p->dat_fd >= 0);
     assert(p->idx_fd >= 0);
     assert(p->env != NULL);
+    assert(p->schema != NULL);
 
     if (p->open_cursors != 0)
         return fail(EBUSY);
@@ -199,6 +217,10 @@ status_t isam_file_close(struct isam_file *p)
     status_t result = isam_io_close(ops, p->idx_fd);
     int cause = errno;
     status_t data_result = isam_io_close(ops, p->dat_fd);
+    int data_cause = errno;
+    isam_schema_free(p->schema);
+    p->schema = NULL;
+    p->indexed = false;
     isam_env_file_closed(p->env);
     p->env = NULL;
     p->dat_fd = -1;
@@ -207,5 +229,8 @@ status_t isam_file_close(struct isam_file *p)
     if (!result)
         return fail(cause);
 
-    return data_result;
+    if (!data_result)
+        return fail(data_cause);
+
+    return success;
 }
