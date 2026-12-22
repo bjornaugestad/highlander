@@ -1130,3 +1130,26 @@ copying. The caller handles whole-record validation. No partial
 result is published on error. No temporary buffer, I/O, callback or
 comparison is required. The extracted bytes are an input to future
 typed comparison, not a sortable encoding or persistent format.
+
+## ISAM-04: Scalar key comparison (0041a)
+
+C-ISAM 7.2 uses high byte first for signed integer fields (3-11).
+A fixed encoding makes files portable. Highlander applications can
+also supply native C records or their own serialized buffers. Keep
+that choice per integer part and resolve native order when defining
+the part. This avoids depending on the reader's host order later.
+Persistent definitions must eventually retain the resolved choice.
+The application still owns record layout, padding and serialization.
+
+Byte keys use unsigned lexicographic order. Equal prefixes sort by
+length. Numeric parts have exactly the declared width and use
+two's complement for signed inputs. Load unaligned bytes with
+memcpy and reverse foreign-order bytes in local storage. Compare
+values without subtraction overflow. Swap operands for descending
+order. No numeric conversion happens during extraction or CRUD.
+
+The public descriptor gains byte_order. Rebuild callers and update
+positional initializers. No persisted fields change. This internal
+comparison accepts validated parts only. Validate future on-disk
+descriptors before passing them in. Composite ordering and text
+callbacks are separate milestones.

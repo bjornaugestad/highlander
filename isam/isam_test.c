@@ -165,6 +165,114 @@ static void check_schema_indexes(void)
     puts("ISAM schema indexes and capacity: OK");
 }
 
+static void check_integer_order(size_t width, uint32_t type,
+    uint32_t order, bool descending)
+{
+    assert(width == 1 || width == 2 || width == 4 || width == 8);
+    assert(type == ISAM_KEY_UINT || type == ISAM_KEY_SINT);
+    assert(order == 0 || order == ISAM_KEY_BIG_ENDIAN ||
+        order == ISAM_KEY_LITTLE_ENDIAN);
+
+    struct isam_schema *p = isam_schema_new(width, width);
+    check(p != NULL, "integer comparison schema");
+    check(isam_schema_add_primary(p, ISAM_INDEX_UNIQUE) == success,
+        "integer comparison primary");
+    uint32_t flags = type | order;
+    if (descending)
+        flags |= ISAM_KEY_DESCENDING;
+
+    check(isam_schema_add_index_part(p, ISAM_INDEX_PRIMARY, 0, width,
+        flags) == success, "integer comparison part");
+    const struct isam_index_def *index =
+        isam_schema_get_index(p, ISAM_INDEX_PRIMARY);
+    check(index != NULL, "integer comparison index");
+    const struct isam_key_part *part = isam_index_def_get_part(index, 0);
+    const uint16_t one = 1;
+    unsigned char first;
+    memcpy(&first, &one, 1);
+    if (order == 0)
+        order = first == 1 ? ISAM_KEY_LITTLE_ENDIAN : ISAM_KEY_BIG_ENDIAN;
+
+    check(part->key_type == type && part->byte_order == order &&
+        part->descending == descending, "resolved integer definition");
+
+    /* Increasing unsigned bit patterns. Rotate at the sign bit for
+     * signed order. Start at offset one to exercise unaligned loads. */
+    const uint64_t sign = UINT64_C(1) << (width * 8 - 1);
+    const uint64_t mask = sign | (sign - 1);
+    const uint64_t bits[] = {
+        0, 1, width == 1 ? 2 : 255, width == 1 ? 3 : 256,
+        sign - 1, sign, sign + 1, mask - 1, mask
+    };
+    enum { count = sizeof bits / sizeof bits[0] };
+    _Alignas(uint64_t) unsigned char values[count][16] = {0};
+    for (size_t i = 0; i < count; i++) {
+        size_t pos = type == ISAM_KEY_UINT ? i : (i + 5) % count;
+        for (size_t j = 0; j < width; j++) {
+            size_t offset = order == ISAM_KEY_BIG_ENDIAN ? width - j : j + 1;
+            values[i][offset] = (unsigned char)(bits[pos] >> (8 * j));
+        }
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < count; j++) {
+            int expected = (i > j) - (i < j);
+            int result = isam_key_part_compare(part,
+                values[i] + 1, values[j] + 1);
+            check(result == (descending ? -expected : expected),
+                "integer order matrix");
+        }
+    }
+
+    isam_schema_free(p);
+}
+
+static void check_key_comparison(void)
+{
+    const unsigned char a[] = {0x41, 0, 0x7f};
+    const unsigned char b[] = {0x41, 0, 0x80};
+    const unsigned char c[] = {0x41, 0, 0xff};
+    check(isam_compare_bytes(a, 0, b, 0) == 0, "empty byte keys");
+    check(isam_compare_bytes(a, 2, b, 2) == 0, "equal byte prefixes");
+    check(isam_compare_bytes(a, 2, b, 3) == -1, "shorter prefix first");
+    check(isam_compare_bytes(a, 3, b, 2) == 1, "longer prefix last");
+    check(isam_compare_bytes(a, 3, c, 3) == -1, "unsigned byte order");
+    struct isam_key_part part = {
+        .part_len = sizeof a,
+        .key_type = ISAM_KEY_BYTES
+    };
+    check(isam_key_part_compare(&part, a, b) == -1 &&
+        isam_key_part_compare(&part, b, c) == -1 &&
+        isam_key_part_compare(&part, a, c) == -1, "byte transitivity");
+    part.descending = true;
+    check(isam_key_part_compare(&part, a, c) == 1 &&
+        isam_key_part_compare(&part, c, a) == -1 &&
+        isam_key_part_compare(&part, b, b) == 0, "descending bytes");
+
+    const unsigned char x[] = {0, 1};
+    const unsigned char y[] = {1, 0};
+    struct isam_key_part integer = {
+        .part_len = sizeof x,
+        .key_type = ISAM_KEY_UINT,
+        .byte_order = ISAM_KEY_BIG_ENDIAN
+    };
+    check(isam_key_part_compare(&integer, x, y) == -1, "big endian 1 < 256");
+    integer.byte_order = ISAM_KEY_LITTLE_ENDIAN;
+    check(isam_key_part_compare(&integer, x, y) == 1, "little endian 256 > 1");
+
+    const uint32_t orders[] = {0, ISAM_KEY_BIG_ENDIAN, ISAM_KEY_LITTLE_ENDIAN};
+    for (size_t i = 0; i < sizeof orders / sizeof orders[0]; i++) {
+        for (size_t width = 1; width <= 8; width *= 2) {
+            check_integer_order(width, ISAM_KEY_UINT, orders[i], false);
+            check_integer_order(width, ISAM_KEY_UINT, orders[i], true);
+            check_integer_order(width, ISAM_KEY_SINT, orders[i], false);
+            check_integer_order(width, ISAM_KEY_SINT, orders[i], true);
+        }
+    }
+
+    puts("ISAM byte and integer key part comparisons: OK");
+}
+
 static void check_key_length(void)
 {
     struct isam_schema *p = isam_schema_new(SIZE_MAX, SIZE_MAX);
@@ -309,6 +417,8 @@ static void check_schema_key_directions(void)
             "preserve base type");
         check(a->descending == (i == 1), "primary direction");
         check(b->descending == (i != 1), "secondary direction");
+        if (types[i] == ISAM_KEY_BYTES)
+            check(a->byte_order == 0 && b->byte_order == 0, "raw byte order");
     }
 
     isam_schema_free(p);
@@ -335,22 +445,22 @@ static void check_schema_index_parts(void)
     check(isam_index_def_get_nparts(other) == 0, "empty second index");
 
     const struct isam_key_part parts[] = {
-        {0, 4, ISAM_KEY_UINT, false},
-        {4, 5, ISAM_KEY_BYTES, false},
-        {9, 8, ISAM_KEY_SINT, false},
-        {17, 2, ISAM_KEY_UINT, false},
-        {19, 1, ISAM_KEY_SINT, false},
-        {20, 1, ISAM_KEY_BYTES, false},
-        {21, 1, ISAM_KEY_BYTES, false},
-        {22, 1, ISAM_KEY_BYTES, false},
-        {23, 1, ISAM_KEY_BYTES, false},
-        {24, 1, ISAM_KEY_BYTES, false},
-        {25, 1, ISAM_KEY_BYTES, false},
-        {26, 1, ISAM_KEY_BYTES, false},
-        {27, 1, ISAM_KEY_BYTES, false},
-        {28, 1, ISAM_KEY_BYTES, false},
-        {29, 1, ISAM_KEY_BYTES, false},
-        {63, 1, ISAM_KEY_BYTES, true}
+        {0, 4, ISAM_KEY_UINT, false, 0},
+        {4, 5, ISAM_KEY_BYTES, false, 0},
+        {9, 8, ISAM_KEY_SINT, false, 0},
+        {17, 2, ISAM_KEY_UINT, false, 0},
+        {19, 1, ISAM_KEY_SINT, false, 0},
+        {20, 1, ISAM_KEY_BYTES, false, 0},
+        {21, 1, ISAM_KEY_BYTES, false, 0},
+        {22, 1, ISAM_KEY_BYTES, false, 0},
+        {23, 1, ISAM_KEY_BYTES, false, 0},
+        {24, 1, ISAM_KEY_BYTES, false, 0},
+        {25, 1, ISAM_KEY_BYTES, false, 0},
+        {26, 1, ISAM_KEY_BYTES, false, 0},
+        {27, 1, ISAM_KEY_BYTES, false, 0},
+        {28, 1, ISAM_KEY_BYTES, false, 0},
+        {29, 1, ISAM_KEY_BYTES, false, 0},
+        {63, 1, ISAM_KEY_BYTES, true, 0}
     };
     check(sizeof parts / sizeof parts[0] == ISAM_MAX_KEY_PARTS,
         "key part fixture size");
@@ -3031,6 +3141,7 @@ int main(int argc, char *argv[])
     check_key_length();
     check_key_extraction();
     check_key_bounds();
+    check_key_comparison();
     check_io();
     check_exact_io();
     check_posix_lifecycle();

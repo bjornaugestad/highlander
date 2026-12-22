@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0040 (raw composite key extraction).
+Status: standalone prototype through 0041a (individual key comparison).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -30,7 +30,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0040 |
+| Component | Implemented and tested through 0041a |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -38,6 +38,7 @@ C-ISAM are not promised.
 | Schema | Length range, optional primary + 63 secondary slots, 16 individually ordered parts per index |
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
 | Key extraction | Private isam_key.h, raw parts in definition order |
+| Key part comparison | Bytes and signed or unsigned integers in either byte order |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
@@ -51,7 +52,7 @@ C-ISAM are not promised.
 | Check | Read-only paired bcheck with record and page bitsets |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
-Index definitions are in memory only. No comparator or B+ tree is
+Index definitions are in memory only. No composite comparator or B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
 length schemas. Transactions and cursor searches remain ENOSYS
 stubs. isam_check(path) checks one physical data file. Run bcheck
@@ -172,8 +173,8 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md) before starting 0041. No comparator or new
-index layout has been implemented. Extraction remains incremental.
+in [TODO.md](TODO.md) before starting 0041b. No new index layout
+has been implemented. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design

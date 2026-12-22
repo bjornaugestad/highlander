@@ -124,11 +124,18 @@ status_t isam_schema_add_index_part(
     assert(record_offset <= p->min_len);
     assert(part_len <= p->min_len - record_offset);
 
-    const uint32_t type = key_type & ~ISAM_KEY_DESCENDING;
+    const uint32_t mask = ISAM_KEY_BIG_ENDIAN | ISAM_KEY_LITTLE_ENDIAN;
+    const uint32_t type = key_type & ~(mask | ISAM_KEY_DESCENDING);
+    uint32_t order = key_type & mask;
+    assert(order != mask);
+    assert(type != ISAM_KEY_BYTES || order == 0);
     assert(type == ISAM_KEY_BYTES || type == ISAM_KEY_UINT ||
         type == ISAM_KEY_SINT);
     assert(type == ISAM_KEY_BYTES || part_len == 1 || part_len == 2 ||
         part_len == 4 || part_len == 8);
+
+    if (type != ISAM_KEY_BYTES && order == 0)
+        order = ISAM_NATIVE_ORDER;
 
     struct isam_index_def *index = p->indexes[index_id];
     assert(index->nparts <= ISAM_MAX_KEY_PARTS);
@@ -143,7 +150,8 @@ status_t isam_schema_add_index_part(
         .record_offset = record_offset,
         .part_len = part_len,
         .key_type = type,
-        .descending = (key_type & ISAM_KEY_DESCENDING) != 0
+        .descending = (key_type & ISAM_KEY_DESCENDING) != 0,
+        .byte_order = order
     };
     index->nparts++;
     index->key_len += part_len;

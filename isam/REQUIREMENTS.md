@@ -760,14 +760,14 @@ Include an ordinary byte index requiring no locale provider.
 ### HI-KEY-001
 
 Source: Highlander isam.h, isam_schema.c and DESIGN.md.
-Rule: Proposed order for equal-length byte parts is unsigned
+Rule: Order for equal-length byte parts is unsigned
 lexicographic order over all bytes. Integer keys use the declared
-signedness and width, with the payload convention still to decide.
+signedness, width and byte order. See HI-KEY-005.
 Given: Hex 41 00 7f, 41 00 80 and 41 00 ff.
 When: Compare in both directions.
 Expect: Ascending order as listed, even past zero. Descending
 reverses the result. Equal values stay equal in both directions.
-Decision: pending. Proposed for 0039 to 0041. No public signature chosen.
+Decision: adopt for individual parts (0041a). Composite tests follow.
 Test: Cover widths 1, 2, 4 and 8. Include extrema, zero, unaligned
 input and differences that overflow subtraction. Compare triples
 for transitivity and swap operands to verify opposite signs.
@@ -813,3 +813,18 @@ missing or capacity is insufficient, leave the entire buffer intact.
 Decision: adopt for private in-memory use. Reject a size_t sum
 overflow when adding a part without changing the definition.
 Test: check_key_length(), check_key_extraction(), check_key_bounds().
+
+### HI-KEY-005
+
+Source: CIS72-TYPE-003 and Highlander 0041a.
+Rule: Interpret numeric parts in native order unless explicitly
+declared big or little endian. Resolve the default in the schema.
+The record and extracted key retain the original bytes.
+Given: Two-byte parts with hex values 00 01 and 01 00.
+When: Compare as unsigned big endian, then little endian.
+Expect: The first value sorts lower, then higher. Descending order
+inverts each nonzero result without affecting equality.
+Decision: adapt. The caller supplies the representation. Endian
+modifiers are mutually exclusive and apply only to integer parts.
+Test: check_key_comparison() and check_integer_order(). Include
+signed limits, unaligned buffers and equal prefixes of unequal size.

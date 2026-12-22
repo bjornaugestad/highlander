@@ -19,7 +19,7 @@ $(error Unsupported BUILD: $(BUILD))
 endif
 
 out = .build/$(TOOLCHAIN)/$(BUILD)
-sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
+sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
     isam_record.c isam_cursor.c isam_check.c isam_io.c isam_io_posix.c \
     isam_dat.c isam_idx.c isam_page.c isam_bitset.c
 objects = $(sources:%.c=$(out)/%.o)

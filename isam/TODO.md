@@ -204,9 +204,12 @@ bcheck coverage and corruption tests with each persistent structure.
       See check_schema_key_directions() and check_schema_index_parts().
 - [x] 0040: Extract raw parts in descriptor order. See HI-KEY-004,
       check_key_length(), check_key_extraction() and check_key_bounds().
-- [ ] 0041: Compare bytes and typed integers. Settle input encoding,
-      text callback contract, collation scope, identity and version.
-      Test equality, ordering laws, mixed directions and unaligned data.
+- [x] 0041a: Compare byte strings and individual signed and unsigned
+      parts. See HI-KEY-001/005 and check_key_comparison().
+- [ ] 0041b: Compare composite keys. Test mixed directions, mixed
+      byte orders, equality and ordering laws against a reference.
+- [ ] 0041c: Text callback with separate lengths, context and failure
+      reporting. Settle text lengths, collation scope and versioning.
 - [ ] 0042: Define unique collisions, duplicate order, equal-weight
       text and lookups that cross leaf boundaries.
 - [ ] 0043: Persist definitions separately from rebuildable nodes.

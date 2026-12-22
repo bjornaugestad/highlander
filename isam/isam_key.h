@@ -3,6 +3,25 @@
 
 #include "isam.h"
 
+#if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || \
+    !defined(__ORDER_BIG_ENDIAN__)
+#error "Compiler must identify the host byte order"
+#elif __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define ISAM_NATIVE_ORDER ISAM_KEY_LITTLE_ENDIAN
+#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define ISAM_NATIVE_ORDER ISAM_KEY_BIG_ENDIAN
+#else
+#error "Unsupported integer byte order"
+#endif
+
+/* Return -1, 0 or 1. Byte strings need no terminator. */
+int isam_compare_bytes(const void *a, size_t alen, const void *b, size_t blen);
+
+/* Both buffers contain part_len bytes for this validated part.
+ * Apply the part direction. No record offset is added here. */
+int isam_key_part_compare(const struct isam_key_part *p,
+    const void *a, const void *b);
+
 /* Sum of all part lengths, zero for an empty definition. */
 size_t isam_index_def_get_key_len(const struct isam_index_def *p);
 

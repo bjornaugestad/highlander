@@ -44,6 +44,8 @@ enum isam_seek {
 #define ISAM_KEY_BYTES          UINT32_C(1)
 #define ISAM_KEY_UINT           UINT32_C(2)
 #define ISAM_KEY_SINT           UINT32_C(3)
+#define ISAM_KEY_BIG_ENDIAN     UINT32_C(0x10)
+#define ISAM_KEY_LITTLE_ENDIAN  UINT32_C(0x20)
 #define ISAM_KEY_DESCENDING     UINT32_C(0x80)
 
 #define ISAM_INDEX_UNIQUE       UINT32_C(1)
@@ -60,6 +62,7 @@ struct isam_key_part {
     size_t part_len;
     uint32_t key_type;
     bool descending;
+    uint32_t byte_order;  /* Resolved integer order, zero for byte keys. */
 };
 
 /*
@@ -108,7 +111,9 @@ uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
  * exposes the base type and descending flag separately.
  * part_len must be nonzero and the entire part must fit in the
  * shortest permitted record. Integer parts must be 1, 2, 4 or 8
- * bytes long.
+ * bytes long. Integer fields default to native byte order. Specify
+ * ISAM_KEY_BIG_ENDIAN or ISAM_KEY_LITTLE_ENDIAN for serialized
+ * fields. Use at most one byte order, and only on integers.
  * Return ENOSPC when full or EOVERFLOW if the total key length
  * cannot fit in size_t. On failure the index remains unchanged.
  */
