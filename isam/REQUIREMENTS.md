@@ -1,0 +1,123 @@
+# ISAM requirements
+
+Functional reference: C-ISAM Programmer's Manual, version 7.2,
+October 2001, part number 000-7897B. Source rules are paraphrased.
+Decisions are incremental; pending entries require review before
+implementation. Accepted manual-derived rules may be adopted,
+adapted, deferred or omitted. Highlander requirements identify
+their own origin rather than attributing them to C-ISAM.
+
+## Fixed-slot reuse — extraction for task 0030
+
+### CIS72-ALLOC-001
+
+Source: 1-21 to 1-22 (record-number access).
+Rule: Record numbers identify positions in the data file, beginning
+at 1, rather than guaranteeing permanent application identity.
+Given: A fixed-length file containing distinct records.
+When: Access them by their record numbers.
+Expect: Each number selects the corresponding data slot.
+Decision: adopt (already established in DESIGN.md).
+Test: Existing record-get coverage; extend for slot reuse.
+
+### CIS72-ALLOC-002
+
+Source: 1-37 (data-file structure).
+Rule: Deleted slots can be reused for subsequent records.
+Given: A fixed-length file with a deleted slot.
+When: Insert a new record.
+Expect: The allocator can reuse previously deleted storage, retaining
+the existing record-number-to-slot mapping.
+Decision: adopt (disk-backed reuse approved; list ordering open).
+Test: insert after delete; verify payload, ID and file geometry.
+
+### CIS72-ALLOC-003
+
+Source: 2-22 to 2-24 (index allocation), D-2 dictionary.
+Rule: Available index blocks are tracked in a chained free list;
+they are consumed before extending the index file. A separate
+dictionary reference identifies the available data-record list.
+Given: An allocation domain for index nodes with a reclaimable block.
+When: Allocate a new node.
+Expect: Reuse available index storage before extending the file.
+Decision: pending (future index-node implementation).
+Test: Free a node, allocate again, verify no growth or double ownership.
+Note: The cited index-block policy does not establish data-record
+list ordering or mandate the same on-disk representation in ISAM.
+
+### CIS72-ALLOC-004
+
+Source: Appendix A, A-5 to A-7 (bcheck examples).
+Rule: Check data-record and index-node free lists for consistency.
+The original utility can offer to recreate a damaged data free list.
+Given: A file with inconsistent allocation metadata.
+When: Run the consistency checker in read-only mode.
+Expect: Report the inconsistency without changing the file.
+Decision: adapt (checker remains read-only; repair is separate).
+Test: Corrupt allocation metadata, check the diagnostic and unchanged
+bytes. If free-space metadata is only an in-memory hint, validate
+its behavior through allocator tests instead.
+
+### CIS72-ALLOC-005
+
+Source: 8-64 (isuniqueid), 6-5.
+Rule: The unique-number counter is distinct from record numbers;
+each call advances it. Rollback does not reverse this counter.
+Given: A file with a unique-ID generator and a reusable record slot.
+When: Reuse the slot and request a unique ID.
+Expect: The unique-ID counter is independent of physical slot reuse.
+Decision: pending (separate future feature; not part of task 0030).
+Test: Delete and reuse a slot, then confirm the unique counter
+advances even across rollback and reopen.
+
+### HI-ALLOC-001
+
+Source: DESIGN.md, DAT-SLOT-1 and 0029/0029b decisions.
+Rule: State 0 identifies a deleted slot whose payload is zero; state
+1 identifies a live record. All other states are invalid.
+Given: A valid data file with deleted and live slots.
+When: Allocate a slot for insert.
+Expect: Never overwrite an existing live record; preserve the
+zero-payload invariant for deleted slots after successful operations.
+Decision: adopt (existing contract; reuse implementation pending).
+Test: Mixed state, exact bytes, nonzero deleted payload, invalid
+slot state, reopen, injected I/O errors and retry.
+
+### HI-ALLOC-002
+
+Source: 0029 and 0029b decisions; MANIFEST.md.
+Rule: Physical record IDs may be reused. Application identity and
+record ID are distinct. Any future allocation metadata must agree
+with record state; checker and recovery must account for both.
+Given: A previously deleted slot is reused.
+When: Retrieve by the reused ID.
+Expect: Return the new record. Existing unrelated records remain
+intact. A stale physical ID is not an application identity.
+Decision: adopt (physical slot identity; not an application key).
+Test: Delete, reuse, retrieve, reopen and verify unchanged neighbors.
+
+### HI-ALLOC-003
+
+Source: Maintainer decision following 0029c review; DESIGN.md.
+Rule: Store the persistent data-record free list in the .idx
+metadata file, independently of user-defined indexes. Keep record
+state and allocation metadata consistent; retain the existing
+fixed-length .dat layout.
+Given: An indexed or zero-index file with deleted records.
+When: Close, reopen and insert.
+Expect: Reuse remains available across reopen with bounded working
+memory. Allocation may not select a live slot or return the same
+slot twice without an intervening delete.
+Decision: adopt (storage architecture approved; exact format,
+ordering, naming, lifecycle and recovery protocol still open).
+Test: Reopen and reuse, bounded-memory allocation, mixed delete/insert
+traffic, all-free/all-live files, invalid or duplicate references,
+short and failed I/O and checker consistency.
+
+## Coverage
+
+This is the initial allocation-related extraction only. Other
+functions, variable-length allocation, comparison, indexing, locking,
+transactions and operational facilities remain to be extracted
+under ISAM-01 and ISAM-02. This document does not approve an exact
+allocator representation or a new disk format.

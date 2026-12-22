@@ -4,6 +4,8 @@ Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
 Next task: extract, review and implement deleted-slot reuse (0030).
+Initial source extraction recorded; disk-backed .idx free list approved
+(0029c). Review exact .idx format and failure contracts before coding.
 Follow the manual-first development workflow in AGENTS.md.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -16,7 +18,7 @@ Printed pages D-1 through D-12 are PDF pages 325 through 336,
 counting the cover as page 1. Work from the tables and figures.
 Check column alignment and footnotes against the rendered pages.
 
-- [ ] Create `CISAM-7.2-FORMAT.md`. Record the manual edition and URL.
+- [x] Create `CISAM-7.2-FORMAT.md`. Record the manual edition and URL.
       Give each layout a stable ID. For every field capture offset,
       width, encoding, meaning, conditions and source page. Preserve
       symbolic sizes and repeating groups. Flag gaps and conflicts.
@@ -40,7 +42,7 @@ Check column alignment and footnotes against the rendered pages.
 
 ## ISAM-02  Extract testable requirements
 
-- [ ] Create `REQUIREMENTS.md` in structured Markdown. Use a stable
+- [x] Create `REQUIREMENTS.md` in structured Markdown. Use a stable
       ID as each heading and the same field names throughout.
       Keep a coverage list by manual section, including omissions.
 - [ ] Chapters 1 to 3. Extract record access, key definitions, types,

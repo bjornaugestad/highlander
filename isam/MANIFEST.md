@@ -2,7 +2,7 @@
 
 Working name: isam. Module: highlander/isam.
 Status: standalone prototype, through code patch 0029 (2026-12-22).
-Documentation decisions through 0029b.
+Documentation decisions through 0029c (disk-backed free list approved).
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -53,7 +53,8 @@ data file only; the standalone bcheck uses that API. No index checker yet.
 
 The current format has no persistent allocation counter. A slot is
 one state byte followed by the exact payload (zeroed if deleted).
-IDs start at 1. Deleted slots are not reused yet.
+IDs start at 1. Deleted slots are not reused yet; a disk-backed
+list in .idx is approved.
 The append boundary is the file size. A failed insert may leave a
 partial slot; later open or append rejects inconsistent geometry.
 No concurrent access, atomic transaction, crash recovery, backup
@@ -137,7 +138,7 @@ Keep three types of information distinct:
   acceptance tests. Keep Highlander-specific requirements distinct.
 - DESIGN.md: Highlander's chosen contracts, formats and deviations.
 
-The first two extraction deliverables remain incomplete. Cite the
+The first two extraction deliverables are in progress (0029c). Cite the
 October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design

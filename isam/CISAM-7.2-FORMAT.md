@@ -14,8 +14,9 @@ the manual does not state it.
 
 Appendix D lists dictionary, key-description, remainder-storage, B+ tree,
 free-list, and audit-trail nodes as index-file node kinds (D-1). This
-entry documents only the dictionary and key-description nodes (D-2 to
-D-4), corresponding to TODO task ISAM-01 D-1 to D-4.
+document now covers dictionary and key-description nodes (D-2 to
+D-4), fixed-length data records (D-7), and the documented parts
+of free-list nodes (D-6). Extraction remains incremental.
 
 Chapter 2 says the `.idx` file contains one dictionary block, key-
 description nodes, index nodes, and list nodes; it describes the
@@ -122,9 +123,60 @@ parts, or the remaining bit representation. Compression-flag meanings,
 data-type parameter values, record-position origin, and continuation
 chain termination are also unspecified on D-4.
 
+## CIS72-DAT-FIXED — fixed-length data records
+
+Sources: 1-37, D-7 (figure D-1, PDF page 331).
+
+For a fixed payload length r, the data file is a sequence of
+r+1-byte slots without a separate data-file header. Record length
+is kept in the index-file dictionary. Offsets within each slot:
+
+| Offset | Bytes | Meaning |
+| ------ | ----- | ------- |
+| 0 | r | Application data |
+| r | 1 | Live marker 0x0a; deleted marker 0x00 |
+
+The variable-length extension described by D-7 has additional
+fields and is outside this extraction pass. The manual does not
+say that deleting a record scrubs the complete old payload.
+
+## CIS72-FREE-NODE — free-list structure
+
+Sources: 2-22 to 2-24, D-6 (PDF page 330), checked against the
+rendered page. Chapter 2 explicitly describes chained index-file
+blocks that hold the numbers of available index blocks. An empty
+index node can be reclaimed; allocation consumes available index
+blocks before extending the file.
+
+D-6 documents the following *literal layout facts*, with n
+denoting the used-node length:
+
+| Offset | Bytes | Meaning |
+| ------ | ----- | ------- |
+| 0 | 2 | Used length n |
+| 2 | 4 | Compression-related leading-byte count (unclear) |
+| 6 | n-8 | Compression-related trailing-blank count (unclear) |
+| n-2 | 1 | List kind: 0xff data, 0xfe index |
+| n-1 | 1 | List-node marker 0x7f |
+
+The printed table really does contain the compression descriptions.
+They do not straightforwardly explain a free-list block's contents.
+Do not reinterpret offset 2 as a chain pointer or offset 6 as an
+array of free IDs without independent evidence. Exact chain links,
+entry encoding, capacity, termination convention and list ordering
+remain unknown. The prose establishes the behavior but does not
+resolve these layout ambiguities.
+
+## Allocation cross-reference
+
+The existing dictionary entries DICT-014 to DICT-017 document
+separate heads for available data records and index nodes and
+next allocation identifiers. See also 1-37 and 2-22 to 2-24
+for reuse behavior, and Appendix A (A-5 to A-7) for checks and
+recreation of a data-record free list.
+
 ## Not covered in this task
 
-D-1 lists the other index node kinds, but their layouts are beyond this
-task. Data-file, audit-trail, and transaction-file layouts are also not
-covered here. The original manual remains the authority for checking
-rendered figures and any layout detail not represented by extracted text.
+Remainder-storage nodes and variable-length records (D-5, D-7),
+B+ nodes (D-6), audit and transaction formats (D-7 to D-12).
+Exact free-list entry and chain encoding remain unknown.

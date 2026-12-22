@@ -28,9 +28,9 @@ supported by the manual and leave the remaining details unknown.
 
 State bytes in our fixed-length data file are the authoritative
 record-liveness information. Preserve the zero-payload invariant
-for deleted slots. A rebuildable free-list or allocation hint is a
-candidate; an in-memory first-free hint, scan strategy and persistent
-free list are alternatives, not yet chosen algorithms. Consider
+for deleted slots. During 0029c review the maintainer selected a
+disk-backed free list in .idx; see the decision below. Individual
+allocation mechanics and persistent layout remain open. Consider
 append-heavy and high-churn workloads, restart, stale IDs and the
 eventual shared-writer locking contract.
 
@@ -707,3 +707,30 @@ Acceptance tests must cover:
 Preserving before images for undo and replication means that old
 payload bytes may remain in logs or backups after record deletion.
 Define their retention and eventual erasure separately.
+
+## ISAM-03: Disk-backed data-slot free list (0029c review)
+
+**Decision:** Adopt the C-ISAM approach of storing the data-record
+free list in the .idx metadata file, including files without user
+indexes. Use bounded working memory. The .dat slot layout and
+zero-payload rule remain unchanged. Physical slot IDs may be reused;
+applications must use their own keys for permanent identity.
+
+**Reason:** The dictionary in C-ISAM distinguishes free data
+records from free index blocks (D-2). A disk-backed list avoids
+requiring a full in-memory map or scanning the entire data file for
+each ordinary insert. State bytes remain the record-liveness
+authority; a derived free list must agree with them.
+
+**Open:** Define the .idx header, component naming and lifecycle,
+node size, list entry and link encoding, ordering, allocation of
+list nodes, consistency checks, and I/O failure semantics before
+implementation. D-6 does not resolve the original list-node encoding.
+The existing .dat files must not be silently replaced or interpreted
+as belonging to an unrelated index file. Cross-file atomicity
+requires eventual transaction/recovery support. Until it exists,
+document and test failure behavior and do not claim crash safety.
+
+**Status:** Architecture accepted by maintainer. No format changes
+or implementation in this documentation patch.
+Requirements: CIS72-ALLOC-002, HI-ALLOC-002, HI-ALLOC-003.
