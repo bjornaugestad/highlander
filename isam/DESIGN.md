@@ -4,6 +4,64 @@ This file records Highlander-specific decisions. C-ISAM behavior belongs
 in `REQUIREMENTS.md`; original C-ISAM disk layouts belong in
 `CISAM-7.2-FORMAT.md`.
 
+## ISAM-03: Manual-first design and scope (0029b)
+
+**Decision:** Use the C-ISAM 7.2 Programmer's Manual as the
+functional and algorithmic starting point. Follow the six-step
+workflow in AGENTS.md. Justify departures rather than similarities.
+The historical API, ABI and file format are not compatibility goals.
+
+**Reason:** Prefer proven simple algorithms when they meet the
+requirements. Modern field widths, resource lifetimes, callbacks
+and concurrency contracts may justify a different implementation.
+Do not introduce optimization or features without a demonstrated
+requirement. Keep source facts separate from hypotheses and accepted
+Highlander decisions.
+
+### Free-space allocation
+
+Review C-ISAM's data-slot reuse (1-37), index-block allocation
+(2-23 to 2-24), dictionary (D-2) and free-list node (D-6) before
+deciding the Highlander allocator in 0030. The free-list table in
+D-6 appears to contain compression-related fields; resolve what is
+supported by the manual and leave the remaining details unknown.
+
+State bytes in our fixed-length data file are the authoritative
+record-liveness information. Preserve the zero-payload invariant
+for deleted slots. A rebuildable free-list or allocation hint is a
+candidate; an in-memory first-free hint, scan strategy and persistent
+free list are alternatives, not yet chosen algorithms. Consider
+append-heavy and high-churn workloads, restart, stale IDs and the
+eventual shared-writer locking contract.
+
+### Variable-length records and media
+
+Variable-length records are a core requirement. Beep needs them
+for text posts and comments. Large image and video files are planned
+to live outside ISAM; database records may hold references and other
+metadata. Content-addressing, deduplication, perceptual hashing and
+the consistency of external media with transactions and backup are
+application-level concerns. ISAM does not need a dedicated media
+or large-object engine.
+
+Before designing the variable-length format, extract the C-ISAM
+fixed prefix and remainder reference (1-5 to 1-6, D-7), dictionary
+free-space groups (D-2 to D-3) and remainder-storage nodes (D-5).
+Study valid length versus allocated capacity, slot tables,
+continuation pointers and grouped free lists. Derive tests for growth,
+shrinkage, reuse, reopen, corruption and rollback.
+
+C-ISAM stores remainder bytes in the index file, so deleting that
+file can lose application data (1-6, 6-11). Our goal is rebuildable
+indexes. A separate .var file is a candidate that would keep
+authoritative payload bytes separate from derived index entries.
+Preserve the functional distinction even if the final physical
+layout differs. No .var layout, field widths, page size, allocation
+policy or pointer format is approved by this decision.
+
+**Status:** Requirements and methodology accepted. No new
+implementation or format change in 0029b.
+
 ## ISAM-03: Fixed-width integer types
 
 **Decision:** Use explicit fixed-width integers for persistent metadata

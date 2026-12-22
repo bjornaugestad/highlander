@@ -3,7 +3,8 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next proposed task: agree on deleted-slot reuse policy.
+Next task: extract, review and implement deleted-slot reuse (0030).
+Follow the manual-first development workflow in AGENTS.md.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
@@ -153,8 +154,16 @@ ordered proposal, not approved new file formats or patch numbers.
 - [x] 0029: Delete fixed-length records by zeroing payload then setting
       state 0. Test partial scrubbing and failed state write, retry,
       reopen, missing and deleted IDs, and checker validation.
-- [ ] Define and implement slot reuse.
-      Agree on allocation strategy and stale record ID semantics first.
+- [ ] 0030: Define and implement slot reuse. Extract 1-37, 2-23 to
+      2-24, D-2 and D-6 before settling the allocator. Add and review
+      the relevant requirements, compare strategies, agree on stale
+      record ID semantics, then test and implement.
+- [ ] 0031: Continue the specification extraction and coverage review
+      (ISAM-01 and ISAM-02). Record accepted requirements, deferred
+      facilities and explicit omissions. Work incrementally.
+- [ ] Add physical-record iteration, independent of indexes.
+- [ ] Extract composite keys from records and compare them, including
+      collation and duplicate ordering. Review the manual first.
 - [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
       separate from reusable slot IDs.
 - [ ] Design and test persistent B+ nodes, key comparison, collation
@@ -165,8 +174,12 @@ ordered proposal, not approved new file formats or patch numbers.
       Preserve original keys and required undo information before
       nulling the payload; remove only the matching record ID from
       nonunique indexes. Test rollback and reuse with multiple indexes.
-- [ ] Implement variable-length records; settle physical layout and
-      free-space policy before changing the persistent format.
+- [ ] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
+      before selecting physical layout and free-space policy. Include
+      slot tables, valid/allocated lengths and continuation chains.
+- [ ] Implement variable-length records only after approval of the
+      design and test cases. Keep authoritative payloads independent
+      of rebuilding the derived indexes.
 - [ ] Establish basic reader/writer synchronization and recovery; see
       ISAM-05. Sequence atomic index maintenance with transactions.
 
@@ -212,8 +225,11 @@ ordered proposal, not approved new file formats or patch numbers.
       existing service API. Plan migration and rollback separately.
 - [ ] Test `meta_process` startup failure, checkpoint failure and
       SIGTERM. Drain workers before closing the database.
-- [ ] Track full-text indexing and media handling above ISAM, including
-      content deduplication and perceptual hashes for moderation.
+- [ ] Track full-text indexing and external media files in the
+      application layer. Store references in ISAM and define
+      commit, rollback, backup and recovery consistency at Beep level.
+      Content addressing, deduplication and perceptual hashing stay
+      outside ISAM.
 
 [manual]: https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf
 [formats]: https://publib.boulder.ibm.com/epubs/pdf/7897b.pdf#page=325

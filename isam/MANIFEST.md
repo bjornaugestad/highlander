@@ -1,7 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through patch 0029 (2026-12-22).
+Status: standalone prototype, through code patch 0029 (2026-12-22).
+Documentation decisions through 0029b.
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -72,8 +73,9 @@ the exact bytes of two C structs by ID. Review the next task in TODO.md
 before implementing indexes or transactions.
 
 The manual extraction work (ISAM-01 and ISAM-02) remains open.
-Continue it alongside subsequent feature design, before settling
-new persistent structures or compatibility-sensitive semantics.
+Complete the relevant extraction, review and acceptance-test
+specification before implementing each new feature. Follow the
+manual-first workflow in AGENTS.md.
 
 ## Requirements and direction
 
@@ -99,8 +101,11 @@ new persistent structures or compatibility-sensitive semantics.
 - Read-only consistency checker in the spirit of bcheck; separate
   repair, import/export and administration utilities.
 - Full-text search and media deduplication/perceptual matching
-  above the record API. Include their consistency needs in backup
-  and transaction design.
+  are application-level concerns, outside the ISAM library.
+  Beep plans to store text posts and comments as variable-length
+  records, and images and videos as external files with database
+  references. Coordinate their consistency, backup and recovery
+  at the application level. No dedicated large-object engine.
 
 ## Architectural boundaries
 
@@ -132,11 +137,12 @@ Keep three types of information distinct:
   acceptance tests. Keep Highlander-specific requirements distinct.
 - DESIGN.md: Highlander's chosen contracts, formats and deviations.
 
-The first two extraction deliverables were not present in the reviewed
-0023 baseline; the extraction work remains incomplete. Do not
-claim a C-ISAM rule has been verified merely because it appears in
-a TODO item. Obtain the 7.2 edition before extracting additional
-facts. Appendix D is the priority for disk structures.
+The first two extraction deliverables remain incomplete. Cite the
+October 2001 edition, part number 000-7897B, and printed page
+numbers. The repository manual is isam-7.2.pdf. Appendix D is the
+priority for disk structures. Do not treat hypotheses about design
+rationale as source facts or infer verified behavior from TODO.md.
+Use the accepted requirements as the scope boundary.
 
 ## Development and handoff
 

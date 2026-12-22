@@ -10,9 +10,40 @@ ISAM is temporarily a standalone C/POSIX library. Do not introduce
 Highlander or Meta build dependencies. Keep the local status definitions
 until integration is addressed explicitly.
 
+## Manual-first development
+
+For each new feature or storage algorithm, follow these steps in order:
+
+1. Extract the relevant C-ISAM 7.2 behavior and storage algorithm.
+   Cite the manual and record any unspecified details.
+2. Understand the likely rationale. Label hypotheses as such; do not
+   attribute undocumented motives to the original developers.
+3. Identify historical constraints that still apply and requirements
+   specific to Highlander.
+4. Choose the smallest suitable design. Document and justify departures
+   from C-ISAM before implementation; obtain maintainer approval.
+5. Specify observable acceptance tests and write failing tests before
+   implementation.
+6. Implement the agreed behavior, run the tests and inspect the results.
+
+Use C-ISAM as the starting point, not as a binary compatibility target.
+Established algorithms are preferred over novel designs without a
+demonstrated need. Do not invent missing details in the manual.
+
+Every new feature must satisfy an accepted requirement in
+REQUIREMENTS.md. Extract and approve the relevant requirements
+incrementally before coding; do not wait for the entire manual to
+be transcribed. New requirements need maintainer approval. Features
+outside the accepted scope belong in the backlog, not in the patch.
+
+Keep file-format facts, reasoning, decisions and test evidence
+separate. An accepted design is not an implemented feature. Do not
+introduce speculative abstractions, optimization or compatibility
+layers merely because the manual describes an optional facility.
+
 ## Extract the specification
 
-- Use the C-ISAM 7.2 Programmer's Manual. Look for `7.2.pdf` in this
+- Use the C-ISAM 7.2 Programmer's Manual. Look for `isam-7.2.pdf` or `7.2.pdf` in this
   directory, then elsewhere in the repository. The manifest links
   to the same edition. Verify the edition before extracting facts.
 - Cite the printed page and the relevant call, figure or table.
