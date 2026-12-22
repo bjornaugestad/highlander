@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through code patch 0030c (2026-12-22).
-Documentation decisions through 0030c (index page reuse).
+Status: standalone prototype, through code patch 0030d (2026-12-22).
+Documentation decisions through 0030d (record stack).
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -28,7 +28,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0030c |
+| Component | Implemented and tested through 0030d |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -39,6 +39,7 @@ C-ISAM are not promised.
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
+| Free record IDs | Private stack in .idx, independent of CRUD |
 | Data file | Exclusive creation, open/close, geometry validation |
 | Insert | Append fixed-length record, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
@@ -161,12 +162,15 @@ From isam/, the normal test matrix is:
     make check TOOLCHAIN=clang
     make check TOOLCHAIN=clang BUILD=release
 
-The tests are in isam_test.c under CHECK_ISAM and bcheck_test.sh.
+The C tests in isam_test.c and isam_stack_test.c use CHECK_ISAM.
+Run make check to include both and bcheck_test.sh. To rerun the
+stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
+A failed stack test prints the fixture path and retains it for review.
 The current baseline
-has twenty-one reported test groups. GCC debug/release passed on 0030c.
+has twenty-six reported test groups. GCC debug/release passed on 0030d.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0030c with leak detection disabled. Clang was
-not available to the assistant on 0030c. Do not treat historical
+ASan/UBSan passed on 0030d with leak detection disabled. Clang was
+not available to the assistant on 0030d. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.

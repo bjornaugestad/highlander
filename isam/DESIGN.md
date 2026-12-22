@@ -873,3 +873,45 @@ drains 512 pages in reverse order and checks exact bytes and file
 growth. It exercises invalid references, double release, short
 writes, offset overflow, read failures and failed writes before
 and after metadata changes.
+
+## ISAM-03: Free data-record stack (0030d)
+
+C-ISAM 7.2 describes deleted-slot reuse (1-37) and a distinct
+dictionary reference (D-2). D-6 distinguishes the two list kinds
+but leaves the links and entry encoding unclear. See CIS72-FREE-NODE.
+We reuse the chained list layout to keep metadata access local and
+memory bounded. LIFO and the following representation are our own.
+
+### IDX-RECORD-1
+
+| Offset | Bytes | Unsigned little-endian value |
+| ------ | ----- | ---------------------------- |
+| 0 | 4 | Type 3 (free record IDs) |
+| 4 | 4 | Count 1..510, full except possibly at the head |
+| 8 | 8 | Next index page or zero |
+| 16 | 4080 | Count record IDs in 1..nslots, then zeros |
+
+The caller serializes access, supplies the data file slot count and
+pushes each newly deleted ID once. Record numbers and index page
+numbers are independent. Check the current page and its link, the
+incoming ID against that page, and the selected ID for duplicates
+on that page. Check a successor before promoting it. Full duplicate
+and cycle checks belong to 0030f. The caller must check slot state
+before reuse (0030e). No data file or public API changes here.
+
+Push into the head if possible. Otherwise allocate via IDX-FREE-1,
+refresh the dictionary to preserve free_page_head, write the new
+page, then publish it. Pop removes and clears the last entry.
+On removing the last ID, publish the next head before releasing the
+detached page. A successful empty pop returns ID 0 without writing.
+Only publish an output ID after the entire operation succeeds.
+I/O failure after mutation can lose an ID or page or leave a torn
+write. Stop and check or restore the file. No retry or crash
+recovery guarantee exists.
+
+**Evidence:** isam_stack_test.c checks independently constructed
+bytes, multi-page recycling across reopen, 10,000 deterministic
+mixed operations against an in-memory stack, damaged pages and
+I/O faults. Each fault run restores a clean image and fails one
+callback in sequence including partial transfers. It checks errno,
+unchanged output, and unchanged bytes before the first write.

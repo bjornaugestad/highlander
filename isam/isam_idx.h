@@ -74,4 +74,14 @@ status_t isam_idx_page_alloc(
 status_t isam_idx_page_release(
     const struct isam_io_ops *ops, int fd, uint64_t id);
 
+/* Exclusive access required. Push a newly deleted record once.
+ * nslots is the current number of physical slots in the data file.
+ * Pop returns zero on an empty stack. On failure leave out_id
+ * unchanged. Failed mutations may require repair before reuse.
+ */
+status_t isam_idx_record_push(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t id);
+status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
+    uint64_t nslots, uint64_t *out_id);
+
 #endif

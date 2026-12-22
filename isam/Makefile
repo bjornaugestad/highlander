@@ -39,8 +39,12 @@ $(out)/isam_test: isam_test.c isam_io.h isam_dat.h isam_idx.h \
 $(out)/bcheck: bcheck.c $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-check: $(out)/isam_test $(out)/bcheck
+$(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
+check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck
 	$<
+	$(out)/isam_stack_test
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck
 
 clean:

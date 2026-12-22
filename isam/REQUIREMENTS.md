@@ -149,6 +149,17 @@ on errors. Test short and failed transfers.
 Decision: adopt the chained block policy with Highlander encoding.
 Test: check_idx_pages().
 
+### HI-IDX-003
+
+Source: CIS72-ALLOC-002 and HI-ALLOC-003, IDX-RECORD-1.
+Rule: Persist reusable record numbers in a separate stack in .idx.
+Given: A serialized stream of newly deleted record IDs and pops.
+Expect: LIFO across reopen, zero on empty, no change to the output
+on error. Reclaim and reuse emptied pages before growing the file.
+Reject malformed local metadata before mutation.
+Test: isam_stack_test.c, including independent bytes, multi-page
+reopen, deterministic model comparisons and injected I/O failures.
+
 ## Coverage
 
 This is the initial allocation-related extraction only. Other
