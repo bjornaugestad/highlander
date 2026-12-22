@@ -67,6 +67,57 @@ status_t isam_record_insert(
     return success;
 }
 
+/* Locate an existing slot without interpreting its state. */
+static status_t record_offset(const struct isam_file *p,
+    uint64_t record_id, off_t *out_offset)
+{
+    assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
+    assert(out_offset != NULL);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    off_t size;
+    if (!isam_io_get_size(ops, p->fd, &size))
+        return failure;
+
+    uint64_t nslots;
+    if (!isam_dat_slot_count(size, p->record_len, &nslots))
+        return failure;
+
+    if (record_id == 0 || record_id > nslots)
+        return fail(ENOENT);
+
+    off_t offset;
+    if (__builtin_mul_overflow(record_id - 1, p->record_len + 1, &offset) ||
+        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
+        return fail(EOVERFLOW);
+
+    assert(offset >= ISAM_DAT_HEADER_LEN && offset < size);
+
+    *out_offset = offset;
+    return success;
+}
+
+static status_t check_live_slot(const struct isam_file *p, off_t offset)
+{
+    assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(offset >= ISAM_DAT_HEADER_LEN);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    unsigned char state;
+    if (!isam_io_read_exact(ops, p->fd, offset, &state, sizeof state))
+        return failure;
+
+    if (state != ISAM_DAT_SLOT_LIVE)
+        return fail(EIO);
+
+    return success;
+}
+
 status_t isam_record_get(
     struct isam_file *p,
     uint64_t record_id,
@@ -81,35 +132,17 @@ status_t isam_record_get(
     assert(dest != NULL);
     assert(out_record_len != NULL);
 
-    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
-    off_t size;
-    if (!isam_io_get_size(ops, p->fd, &size))
+    off_t offset;
+    if (!record_offset(p, record_id, &offset))
         return failure;
-
-    uint64_t nslots;
-    if (!isam_dat_slot_count(size, p->record_len, &nslots))
-        return failure;
-
-    if (record_id == 0 || record_id > nslots)
-        return fail(ENOENT);
 
     if (destsize < p->record_len)
         return fail(ENOBUFS);
 
-    off_t offset;
-    if (__builtin_mul_overflow(record_id - 1, p->record_len + 1, &offset) ||
-        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
-        return fail(EOVERFLOW);
-
-    assert(offset >= ISAM_DAT_HEADER_LEN && offset < size);
-
-    unsigned char state;
-    if (!isam_io_read_exact(ops, p->fd, offset, &state, sizeof state))
+    if (!check_live_slot(p, offset))
         return failure;
 
-    if (state != ISAM_DAT_SLOT_LIVE)
-        return fail(EIO);
-
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     if (!isam_io_read_exact(ops, p->fd, offset + 1, dest, p->record_len))
         return failure;
 
@@ -124,13 +157,21 @@ status_t isam_record_update(
     size_t srclen)
 {
     assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
     assert(src != NULL);
+    assert(srclen == p->record_len);
 
-    (void)p;
-    (void)record_id;
-    (void)src;
-    (void)srclen;
-    return fail(ENOSYS);
+    off_t offset;
+    if (!record_offset(p, record_id, &offset))
+        return failure;
+
+    if (!check_live_slot(p, offset))
+        return failure;
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    return isam_io_write_exact(ops, p->fd, offset + 1, src, srclen);
 }
 
 status_t isam_record_delete(

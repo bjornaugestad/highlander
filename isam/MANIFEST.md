@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through patch 0027 (2026-12-22).
+Status: standalone prototype, through patch 0028 (2026-12-22).
 First persistence milestone and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -27,7 +27,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0027 |
+| Component | Implemented and tested through 0028 |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -39,12 +39,13 @@ C-ISAM are not promised.
 | Data file | Exclusive creation, open/close, geometry validation |
 | Insert | Append fixed-length record, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
+| Update | Replace a live fixed-length payload in place |
 | Check | Read-only header, geometry and slot-state validation, bcheck |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
 Index definitions are in memory only. No comparator or B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
-length schemas. Record update, delete, transaction and
+length schemas. Record delete, transaction and
 cursor operations remain ENOSYS stubs. isam_check() checks the v1
 data file only; the standalone bcheck uses that API. No index checker yet.
 
@@ -151,10 +152,10 @@ From isam/, the normal test matrix is:
 
 The tests are in isam_test.c under CHECK_ISAM and bcheck_test.sh.
 The current baseline
-has sixteen reported test groups. GCC debug/release passed on 0027.
+has seventeen reported test groups. GCC debug/release passed on 0028.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0027 with leak detection disabled. Clang was
-not available to the assistant on 0027. Do not treat historical
+ASan/UBSan passed on 0028 with leak detection disabled. Clang was
+not available to the assistant on 0028. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.

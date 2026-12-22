@@ -552,3 +552,23 @@ fixture via the existing persistence writer and checks valid read-only and
 corrupt data files, missing paths, usage, exit statuses,
 stdout/stderr and unchanged file contents. The CLI adds no new
 file-format or consistency semantics.
+
+## ISAM-04: Fixed-length record update (0028)
+
+Replace the payload of an existing live record using the record's
+existing ID and offset. The source length must equal the configured
+record length. Retrieval and update share the slot location and
+state validation functions. An absent ID returns ENOENT; invalid
+geometry or state returns EIO. Propagate backend errors unchanged.
+
+Write the exact payload via io_ops, without rewriting the state or
+header. The ID, file size and neighboring slots are unchanged on
+success. No allocation or format change is needed. The caller must
+serialize access. A partial write followed by an error can leave
+mixed old/new payload bytes, which the structural checker cannot
+detect. There is no rollback or power-loss guarantee yet.
+
+Evidence: check_record_update() in isam_test.c verifies exact bytes,
+short writes, reopen/readback, unchanged neighbor and geometry,
+absent IDs, invalid state, size/read/write errors, partial payload
+writes and retry. The test also runs isam_check() after the update.

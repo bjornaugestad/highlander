@@ -932,6 +932,7 @@ static void check_file_lifecycle(void)
 
 struct insert_fixture {
     int size_error;
+    int read_error;
     off_t fake_size;
     size_t budget;
     size_t max_write;
@@ -1307,6 +1308,134 @@ static void check_record_get(void)
     puts("ISAM fixed-length record retrieval and failure handling: OK");
 }
 
+static status_t update_fixture_read(void *context, int fd, off_t offset,
+    void *dest, size_t destsize, size_t *out_nread)
+{
+    assert(context != NULL);
+    assert(fd >= 0 && offset >= 0);
+    assert(dest != NULL && destsize > 0 && out_nread != NULL);
+
+    struct insert_fixture *p = context;
+    if (p->read_error != 0)
+        return fail(p->read_error);
+
+    return isam_io_read_at(isam_io_posix_ops(), fd, offset, dest,
+        destsize, out_nread);
+}
+
+static void check_record_update(void)
+{
+    char directory[] = "./isam-update-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create update test directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int n = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(n > 0 && (size_t)n < sizeof path, "update test path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env != NULL && p != NULL && schema != NULL, "allocate update objects");
+    struct insert_fixture fixture = {
+        .budget = SIZE_MAX,
+        .max_write = SIZE_MAX
+    };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.get_size = insert_fixture_size;
+    ops.read_at = update_fixture_read;
+    ops.write_at = insert_fixture_write;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, directory) == success, "open update env");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create update file");
+    check(isam_file_open(p, env, "data.dat") == success, "open update file");
+
+    const unsigned char first[] = {1, 2, 3, 4};
+    const unsigned char second[] = {5, 6, 7, 8};
+    const unsigned char replacement[] = {9, 10, 11, 12};
+    const unsigned char expected[] = {1, 9, 10, 11, 12, 1, 5, 6, 7, 8};
+    const unsigned char partial[] = {1, 1, 2, 11, 12, 1, 5, 6, 7, 8};
+
+    status_t result = isam_record_update(p, 1, replacement, sizeof replacement);
+    check(result == failure && errno == ENOENT, "update empty file");
+
+    uint64_t id;
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 1, "insert first update record");
+    check(isam_record_insert(p, second, sizeof second, &id) == success
+        && id == 2, "insert second update record");
+
+    fixture.max_write = 1;
+    size_t writes = fixture.writes;
+    check(isam_record_update(p, 1, replacement, sizeof replacement) == success,
+        "update record with short writes");
+    check(fixture.writes == writes + sizeof replacement,
+        "update writes only payload bytes");
+    check_slot_bytes(path, expected, sizeof expected);
+    check(isam_file_close(p) == success, "close updated file");
+    check(isam_file_open(p, env, "data.dat") == success, "reopen updated file");
+    unsigned char dest[4];
+    size_t len;
+    check(isam_record_get(p, 1, dest, sizeof dest, &len) == success
+        && len == sizeof dest && memcmp(dest, replacement, len) == 0,
+        "read updated record after reopen");
+    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
+        && len == sizeof dest && memcmp(dest, second, len) == 0,
+        "read unchanged neighbor");
+
+    writes = fixture.writes;
+    const uint64_t absent[] = {0, 3, UINT64_MAX};
+    for (size_t i = 0; i < sizeof absent / sizeof absent[0]; i++) {
+        result = isam_record_update(p, absent[i], first, sizeof first);
+        check(result == failure && errno == ENOENT, "update absent ID");
+    }
+    fixture.size_error = EACCES;
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == EACCES, "update size failure");
+    fixture.size_error = 0;
+    fixture.read_error = EACCES;
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == EACCES, "update state read failure");
+    fixture.read_error = 0;
+    fixture.fake_size = 137;
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == EIO, "update partial slot geometry");
+    fixture.fake_size = 0;
+    int fd = open(path, O_RDWR);
+    check(fd >= 0, "open raw update file");
+    const unsigned char invalid = 255;
+    check(pwrite(fd, &invalid, 1, 128) == 1, "corrupt update state");
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == EIO, "update invalid state");
+    const unsigned char live = 1;
+    check(pwrite(fd, &live, 1, 128) == 1, "restore update state");
+    check(close(fd) == 0, "close raw update file");
+    check(fixture.writes == writes, "invalid update must not write");
+    check_slot_bytes(path, expected, sizeof expected);
+
+    fixture.budget = 0;
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == ENOSPC, "update write failure");
+    check_slot_bytes(path, expected, sizeof expected);
+    fixture.budget = 2;
+    result = isam_record_update(p, 1, first, sizeof first);
+    check(result == failure && errno == ENOSPC, "update partial write failure");
+    check_slot_bytes(path, partial, sizeof partial);
+    fixture.budget = SIZE_MAX;
+    check(isam_record_update(p, 1, replacement, sizeof replacement) == success,
+        "retry partial update");
+    check_slot_bytes(path, expected, sizeof expected);
+    check(isam_file_close(p) == success, "close update file");
+    check(isam_check(path) == success, "check updated file");
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close update env");
+    isam_env_free(env);
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove update file");
+    check(rmdir(directory) == 0, "remove update directory");
+    puts("ISAM fixed-length record update and failure handling: OK");
+}
+
 struct persistence_record {
     uint32_t user_id;
     uint32_t flags;
@@ -1601,6 +1730,7 @@ int main(int argc, char *argv[])
     check_file_lifecycle();
     check_record_insert();
     check_record_get();
+    check_record_update();
     check_persistence(argv[0]);
     check_data_file();
     return EXIT_SUCCESS;

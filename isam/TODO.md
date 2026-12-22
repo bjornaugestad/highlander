@@ -3,7 +3,7 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next proposed task: fixed-record update/delete and slot reuse.
+Next proposed task: fixed-record delete; review state and reuse policy.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
@@ -147,7 +147,10 @@ ordered proposal, not approved new file formats or patch numbers.
       Test exit codes, diagnostics, invalid arguments and unchanged files.
 - [ ] Review a read-only public file-open mode. The checker already
       has an internal read-only backend mode.
-- [ ] Complete fixed-record update/delete and define slot reuse.
+- [x] 0028: Replace fixed-length record payload in place.
+      Test unchanged geometry and adjacent records, reopen, short writes,
+      invalid IDs and state, I/O failures and partial payload writes.
+- [ ] Complete fixed-record delete and define slot reuse.
       Agree on state-byte semantics and format compatibility first.
 - [ ] Evaluate persistent per-file unique IDs (C-ISAM isuniqueid),
       separate from reusable slot IDs.

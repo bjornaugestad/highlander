@@ -194,6 +194,13 @@ status_t isam_tx_record_get(
     size_t destsize,
     size_t *out_record_len);
 
+/*
+ * Replace the payload of an existing fixed-length record in an open file.
+ * srclen must match the configured record length. Return ENOENT for an
+ * absent ID and EIO for invalid geometry or slot state. The record ID,
+ * file size and slot state are unchanged. An I/O failure may leave the
+ * payload partially modified. No concurrency or rollback is supported.
+ */
 status_t isam_record_update(
     struct isam_file *p,
     uint64_t record_id,
