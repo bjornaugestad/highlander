@@ -161,6 +161,10 @@ ordered proposal, not approved new file formats or patch numbers.
       and temporary/persistent index lifecycle. Support zero indexes,
       optional primary key and physical record-order navigation.
       Persist index definitions independently of rebuildable nodes.
+- [ ] Implement indexed deletion as specified in DESIGN.md (0029a).
+      Preserve original keys and required undo information before
+      nulling the payload; remove only the matching record ID from
+      nonunique indexes. Test rollback and reuse with multiple indexes.
 - [ ] Implement variable-length records; settle physical layout and
       free-space policy before changing the persistent format.
 - [ ] Establish basic reader/writer synchronization and recovery; see
@@ -191,6 +195,10 @@ ordered proposal, not approved new file formats or patch numbers.
 - [ ] Inject failures at log, sync, publish and checkpoint boundaries.
       Reopen and recover twice. Verify atomicity across files and
       survival of acknowledged commits. Exercise rollback and reuse.
+- [ ] Test application-managed cascading deletes across files in one
+      transaction, preserving keys until all dependent deletes are
+      identified. Inject failures and verify rollback/recovery of the
+      entire cascade, including every affected index (DESIGN.md 0029a).
 - [ ] Run concurrent readers and writers, then multiple processes.
       Include writer death. Check visibility and lost updates.
 - [ ] Restore a backup into a clean directory and compare records

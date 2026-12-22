@@ -605,3 +605,47 @@ partial scrub, failure at the state write, retry, short writes,
 neighbor preservation, reopen, append and multichunk scrubbing.
 Checker tests cover zero and nonzero deleted payloads, read errors
 and the CLI's exit status for mixed live/deleted files.
+
+### Delete ordering with indexes and transactions (0029a)
+
+Accepted requirements for future indexed and transactional deletion.
+The current unindexed implementation does not provide these guarantees.
+
+ISAM must preserve the original record bytes until all necessary
+keys have been extracted and the required undo information has
+been secured. Before modifying persistent data or indexes, satisfy
+the write-ahead logging requirements of the transaction protocol.
+
+Within the same transaction:
+
+1. Read the original record and extract all of its index keys using
+   the applicable index definitions and collation.
+2. Secure the required before images and prepare the logged changes.
+3. Remove the record's entries from every affected index. For a
+   nonunique key, remove only the entry for this record ID.
+4. Zero the record payload, then mark the slot deleted.
+5. Commit only after all changes have succeeded. On failure, roll
+   back or recover both the record and every affected index.
+
+Cascading deletion is an application responsibility (e.g. beepdbd).
+ISAM does not interpret foreign keys or application relationships.
+The application must identify dependent records while the relevant
+keys remain available, delete dependents before their parent, and
+include the entire cascade in one transaction spanning all affected
+ISAM files. No intermediate state may be visible to other callers.
+Cycles or shared dependents require an application-defined policy.
+
+Acceptance tests must cover:
+
+- Multiple indexes, including duplicate keys and composite keys.
+- A parent and multiple levels of dependent records in separate
+  files, with unrelated records and duplicate keys left intact.
+- Failure between each index deletion, payload write, slot-state
+  change and commit; after recovery, verify all records and indexes.
+- Rollback restores original payloads and index entries. Successful
+  commit removes all affected entries and leaves zeroed payloads.
+- Reusing a deleted slot must not revive old index entries.
+
+Preserving before images for undo and replication means that old
+payload bytes may remain in logs or backups after record deletion.
+Define their retention and eventual erasure separately.
