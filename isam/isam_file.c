@@ -64,8 +64,8 @@ status_t isam_file_create(
     if (record_len == 0 || record_len != isam_schema_get_max_len(schema))
         return fail(ENOTSUP);
 
-    for (uint32_t index_id = 0; index_id < ISAM_MAX_INDEXES; index_id++) {
-        if (isam_schema_get_index(schema, index_id) != NULL)
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        if (isam_schema_get_index(schema, id) != NULL)
             return fail(ENOTSUP);
     }
 

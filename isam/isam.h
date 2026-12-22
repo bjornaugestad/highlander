@@ -46,6 +46,10 @@ enum isam_seek {
 
 #define ISAM_INDEX_UNIQUE       UINT32_C(1)
 #define ISAM_INDEX_DUPLICATES   UINT32_C(2)
+
+/* Cursor selector 0 has no schema definition. */
+#define ISAM_INDEX_PHYSICAL     UINT32_C(0)
+#define ISAM_INDEX_PRIMARY      UINT32_C(1)
 #define ISAM_MAX_INDEXES        UINT32_C(64)
 #define ISAM_MAX_KEY_PARTS      UINT32_C(16)
 
@@ -69,7 +73,13 @@ size_t isam_schema_get_min_len(const struct isam_schema *p);
 size_t isam_schema_get_max_len(const struct isam_schema *p);
 
 /*
- * Allocate an index in the first free slot. Its ID is the slot number.
+ * Add the optional primary at ID 1. Return EEXIST if already defined.
+ * Both primary and secondary indexes accept UNIQUE or DUPLICATES.
+ */
+status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags);
+
+/*
+ * Allocate the first free secondary ID from 2 through ISAM_MAX_INDEXES.
  * Return ENOSPC when full. On failure, leave out_index_id unchanged.
  */
 status_t isam_schema_add_index(
@@ -78,7 +88,7 @@ status_t isam_schema_add_index(
     uint32_t *out_index_id);
 
 /*
- * index_id must be less than ISAM_MAX_INDEXES.
+ * index_id must be in 1..ISAM_MAX_INDEXES.
  * Return the borrowed index, or NULL for an unused slot (not an error).
  * Index definitions remain valid until the schema is freed.
  */

@@ -256,3 +256,20 @@ Test: Separate index selection, search outcome and current position.
 This is a partial inventory. Continue ISAM-01 and ISAM-02 by
 feature. Variable-length storage, locking, transactions, recovery,
 backup and administrative calls still need dedicated reviews.
+
+## CIS72-ID-001: Index numbering (0032, ISAM-03)
+
+Source: C-ISAM 7.2, Primary Keys (1-13), isstart (2-11) and
+isindexinfo (2-12 to 2-13, Figure 2-8).
+Rule: A zero-part descriptor selects record order. Index number 0
+queries file information. Primary index number 1 has a distinct role
+from uniqueness. Other index numbers may change after index changes.
+Decision: Reserve selector 0 for physical traversal in Highlander.
+Reserve ID 1 even without a primary. Keep definitions stable within
+a schema. See DESIGN.md for the API differences.
+Given: A schema without a primary.
+When: Add 63 secondary definitions, then a primary, then retry both.
+Expect: IDs 2..64, then 1. ENOSPC leaves the secondary output intact.
+EEXIST preserves the primary and its parts. Adding the primary first
+also leaves 2 as the first secondary ID.
+Test: check_schema_indexes() and check_file_lifecycle().

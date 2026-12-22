@@ -987,9 +987,7 @@ records in slot order. No additional on-disk structure is needed.
 A likely benefit is that the same traversal can later supply records
 to an index builder. This is a proposal, not an API commitment.
 
-The first schema index receives ID 0. A zero-part key descriptor
-in C-ISAM is not a numeric index ID. Consider an explicit physical
-cursor constructor or a selector outside the valid index range.
+At 0031 the first schema index received ID 0. See 0032 below.
 Review the current double-pointer cursor constructor against the
 new/free and open/close conventions before implementing it.
 
@@ -999,3 +997,18 @@ and reusing its slot can make a saved ID refer to a different
 record. Define the behavior before exposing this case. A second
 cursor, an ordinary get and an insert must each have explicit
 positioning semantics. No isolation or snapshot behavior is implied.
+
+## ISAM-03: Schema index IDs (0032)
+
+A fixed primary number likely simplified access to the default key.
+Highlander needs unambiguous selection even with only secondary keys.
+Use ISAM_INDEX_PHYSICAL (0) for future physical cursors because
+cursor_open takes an ID, not a key descriptor. No schema lookup
+accepts zero. No cursor behavior or disk layout changes here.
+
+isam_schema_add_primary() installs ISAM_INDEX_PRIMARY (1) explicitly.
+Both roles accept either uniqueness policy. isam_schema_add_index()
+allocates secondary IDs 2..64 even if the primary slot is empty.
+An unused pointer at 0 permits direct lookup. Borrowed definitions
+keep their IDs for the schema lifetime. Persistent numbering and
+index removal remain open.

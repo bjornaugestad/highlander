@@ -88,54 +88,74 @@ static void check_schema_indexes(void)
     struct isam_schema *p = isam_schema_new(32, 32);
     struct isam_schema *other = isam_schema_new(32, 32);
     check(p != NULL && other != NULL, "allocate index schemas");
-    const struct isam_index_def *indexes[ISAM_MAX_INDEXES];
+    const struct isam_index_def *indexes[ISAM_MAX_INDEXES + 1];
 
-    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
-        check(isam_schema_get_index(p, (uint32_t)i) == NULL,
+    for (uint32_t i = 1; i <= ISAM_MAX_INDEXES; i++) {
+        check(isam_schema_get_index(p, i) == NULL,
             "empty index slot");
-        check(isam_schema_get_index(other, (uint32_t)i) == NULL,
+        check(isam_schema_get_index(other, i) == NULL,
             "empty independent index slot");
     }
 
-    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    for (uint32_t i = 2; i <= ISAM_MAX_INDEXES; i++) {
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
             ISAM_INDEX_DUPLICATES;
-        uint32_t id = ISAM_MAX_INDEXES;
+        uint32_t id = 0;
         check(isam_schema_add_index(p, flags, &id) == success,
             "add index");
         check(id == i, "index ID");
         indexes[i] = isam_schema_get_index(p, id);
         check(indexes[i] != NULL, "index pointer");
-        for (size_t j = 0; j < i; j++)
+        for (size_t j = 2; j < i; j++)
             check(indexes[i] != indexes[j], "distinct index pointers");
 
-        check(isam_schema_get_index(p, (uint32_t)i) == indexes[i],
+        check(isam_schema_get_index(p, i) == indexes[i],
             "index lookup");
         check(isam_index_def_get_flags(indexes[i]) == flags, "index flags");
     }
 
-    uint32_t id = ISAM_MAX_INDEXES;
+    uint32_t id = UINT32_MAX;
     status_t result = isam_schema_add_index(p, ISAM_INDEX_UNIQUE, &id);
     check(result == failure && errno == ENOSPC, "index capacity");
-    check(id == ISAM_MAX_INDEXES, "index ID changed on failure");
+    check(id == UINT32_MAX, "index ID changed on failure");
 
-    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    check(ISAM_INDEX_PHYSICAL == 0 && ISAM_INDEX_PRIMARY == 1 &&
+        ISAM_MAX_INDEXES == 64, "index ID boundaries");
+    check(isam_schema_get_index(p, ISAM_INDEX_PRIMARY) == NULL,
+        "secondary indexes leave primary slot free");
+    check(isam_schema_add_primary(p, ISAM_INDEX_DUPLICATES) == success,
+        "primary after all secondaries");
+    const struct isam_index_def *primary = isam_schema_get_index(p, 1);
+    check(primary != NULL, "primary lookup");
+    check(isam_schema_add_index_part(p, ISAM_INDEX_PRIMARY, 0, 4,
+        ISAM_KEY_UINT) == success, "primary key part");
+    result = isam_schema_add_primary(p, ISAM_INDEX_UNIQUE);
+    check(result == failure && errno == EEXIST, "duplicate primary");
+    check(isam_schema_get_index(p, 1) == primary &&
+        isam_index_def_get_flags(primary) == ISAM_INDEX_DUPLICATES &&
+        isam_index_def_get_nparts(primary) == 1, "preserve primary");
+    check(isam_schema_add_index_part(p, ISAM_MAX_INDEXES, 0, 1,
+        ISAM_KEY_BYTES) == success, "last secondary key part");
+
+    for (uint32_t i = 2; i <= ISAM_MAX_INDEXES; i++) {
         uint32_t flags = i % 2 == 0 ? ISAM_INDEX_UNIQUE :
             ISAM_INDEX_DUPLICATES;
-        check(isam_schema_get_index(p, (uint32_t)i) == indexes[i],
+        check(isam_schema_get_index(p, i) == indexes[i],
             "stable index");
         check(isam_index_def_get_flags(indexes[i]) == flags,
             "stable index flags");
-        check(isam_schema_get_index(other, (uint32_t)i) == NULL,
+        check(isam_schema_get_index(other, i) == NULL,
             "independent schema");
     }
 
+    check(isam_schema_add_primary(other, ISAM_INDEX_UNIQUE) == success,
+        "primary before secondaries");
     check(isam_schema_add_index(other, ISAM_INDEX_DUPLICATES,
         &id) == success, "add independent index");
     const struct isam_index_def *index = isam_schema_get_index(other, id);
-    check(id == 0 && index != NULL && index != indexes[0],
+    check(id == 2 && index != NULL && index != indexes[2],
         "independent index ID and pointer");
-    check(isam_schema_get_index(other, 0) == index,
+    check(isam_schema_get_index(other, 2) == index,
         "independent index lookup");
     isam_schema_free(p);
     check(isam_index_def_get_flags(index) == ISAM_INDEX_DUPLICATES,
@@ -1341,6 +1361,15 @@ static void check_file_lifecycle(void)
     check(result == failure && errno == ENOTSUP, "reject indexed create");
     result = isam_file_open(p, env, "indexed");
     check(result == failure && errno == ENOENT, "no indexed file created");
+    isam_schema_free(schema);
+    schema = isam_schema_new(4, 4);
+    check(schema != NULL, "allocate primary schema");
+    check(isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) == success,
+        "add unsupported primary");
+    result = isam_file_create(env, "indexed", schema);
+    check(result == failure && errno == ENOTSUP, "reject primary create");
+    result = isam_file_open(p, env, "indexed");
+    check(result == failure && errno == ENOENT, "no primary file created");
     isam_schema_free(schema);
     schema = isam_schema_new(4, 4);
     check(schema != NULL, "allocate replacement schema");

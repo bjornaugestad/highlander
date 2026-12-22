@@ -171,8 +171,9 @@ ordered proposal, not approved new file formats or patch numbers.
 
 ### Proposed next milestone for review
 
-- [ ] Decide how to select physical order without consuming index
-      slot 0. Review CIS72-CUR-001 through CIS72-CUR-005 first.
+- [x] 0032 (ISAM-03): Reserve 0 for physical order and 1 for the
+      optional primary. See CIS72-ID-001 and check_schema_indexes().
+- [ ] Review cursor new/free and open/close before implementing scans.
 - [ ] Define the state after open, first, next, prev, get, EOF,
       failed reads and repositioning. Choose errno values and specify
       which outputs and positions survive ENOBUFS and I/O errors.

@@ -1,11 +1,11 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through code patch 0030f (2026-12-22).
+Status: standalone prototype through 0032 (ISAM-03).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
-Physical iteration is proposed for review. No cursor contract has
-been accepted. See REQUIREMENTS.md, CIS72-CUR-001 through 005.
+Selector 0 denotes physical order. Cursor operations remain stubs.
+See REQUIREMENTS.md, CIS72-ID-001 and CIS72-CUR-001 through 005.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
 relevant sections of [DESIGN.md](DESIGN.md) before making changes.
@@ -35,7 +35,7 @@ C-ISAM are not promised.
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
 | Environment | Allocate, open directory, close and free |
-| Schema | Length range, 64 index slots, 16 key parts per index |
+| Schema | Length range, optional primary + 63 secondary slots, 16 key parts per index |
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
@@ -59,7 +59,7 @@ Exclude writers during either check. No automatic repair.
 
 The current format has no persistent allocation counter. A slot is
 one state byte followed by the exact payload (zeroed if deleted).
-IDs start at 1. Deleted slots are reused via the disk-backed
+Record IDs start at 1. Deleted slots are reused via the disk-backed
 list in .idx. A failed mutation can desynchronize the pair.
 The append boundary is the file size. A failed insert may leave a
 partial slot; later open or append rejects inconsistent geometry.

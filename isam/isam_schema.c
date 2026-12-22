@@ -12,7 +12,7 @@ struct isam_index_def {
 struct isam_schema {
     size_t min_len;
     size_t max_len;
-    struct isam_index_def *indexes[ISAM_MAX_INDEXES];
+    struct isam_index_def *indexes[ISAM_MAX_INDEXES + 1];
 };
 
 static struct isam_index_def *isam_index_def_new(uint32_t flags)
@@ -44,7 +44,7 @@ void isam_schema_free(struct isam_schema *p)
 {
     assert(p != NULL);
 
-    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
+    for (size_t i = ISAM_INDEX_PRIMARY; i <= ISAM_MAX_INDEXES; i++)
         free(p->indexes[i]);
 
     free(p);
@@ -64,6 +64,22 @@ size_t isam_schema_get_max_len(const struct isam_schema *p)
     return p->max_len;
 }
 
+status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags)
+{
+    assert(p != NULL);
+    assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
+
+    if (p->indexes[ISAM_INDEX_PRIMARY] != NULL)
+        return fail(EEXIST);
+
+    struct isam_index_def *index = isam_index_def_new(flags);
+    if (index == NULL)
+        return failure;
+
+    p->indexes[ISAM_INDEX_PRIMARY] = index;
+    return success;
+}
+
 status_t isam_schema_add_index(
     struct isam_schema *p,
     uint32_t flags,
@@ -73,7 +89,8 @@ status_t isam_schema_add_index(
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
     assert(out_index_id != NULL);
 
-    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+    for (uint32_t i = ISAM_INDEX_PRIMARY + 1;
+        i <= ISAM_MAX_INDEXES; i++) {
         if (p->indexes[i] != NULL)
             continue;
 
@@ -82,7 +99,7 @@ status_t isam_schema_add_index(
             return failure;
 
         p->indexes[i] = index;
-        *out_index_id = (uint32_t)i;
+        *out_index_id = i;
         return success;
     }
 
@@ -97,7 +114,8 @@ status_t isam_schema_add_index_part(
     uint32_t key_type)
 {
     assert(p != NULL);
-    assert(index_id < ISAM_MAX_INDEXES);
+    assert(index_id >= ISAM_INDEX_PRIMARY);
+    assert(index_id <= ISAM_MAX_INDEXES);
     assert(p->indexes[index_id] != NULL);
     assert(part_len > 0);
     assert(key_type == ISAM_KEY_BYTES || key_type == ISAM_KEY_UINT ||
@@ -127,7 +145,8 @@ const struct isam_index_def *isam_schema_get_index(
     uint32_t index_id)
 {
     assert(p != NULL);
-    assert(index_id < ISAM_MAX_INDEXES);
+    assert(index_id >= ISAM_INDEX_PRIMARY);
+    assert(index_id <= ISAM_MAX_INDEXES);
 
     return p->indexes[index_id];
 }
