@@ -54,6 +54,10 @@ Given: A file with inconsistent allocation metadata.
 When: Run the consistency checker in read-only mode.
 Expect: Report the inconsistency without changing the file.
 Decision: adapt (checker remains read-only; repair is separate).
+0030f: bcheck takes a base name. Verify record membership against
+slot state, detect repeated IDs, cycles and unreferenced pages, and
+validate free-page markers. Report the first error and its location
+when known. Keep the standalone physical data-file check available.
 Test: Corrupt allocation metadata, check the diagnostic and unchanged
 bytes. If free-space metadata is only an in-memory hint, validate
 its behavior through allocator tests instead.

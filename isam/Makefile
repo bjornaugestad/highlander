@@ -17,7 +17,7 @@ endif
 out = .build/$(TOOLCHAIN)/$(BUILD)
 sources = isam_schema.c isam_env.c isam_file.c isam_tx.c \
     isam_record.c isam_cursor.c isam_check.c isam_io.c isam_io_posix.c \
-    isam_dat.c isam_idx.c isam_page.c
+    isam_dat.c isam_idx.c isam_page.c isam_bitset.c
 objects = $(sources:%.c=$(out)/%.o)
 
 .PHONY: all bcheck check clean
@@ -32,11 +32,11 @@ $(out)/%.o: %.c isam.h
 $(out)/libisam.a: $(objects)
 	$(AR) rcs $@ $^
 
-$(out)/isam_test: isam_test.c isam_io.h isam_dat.h isam_idx.h \
+$(out)/isam_test: isam_test.c isam_bitset.h isam_io.h isam_dat.h isam_idx.h \
     isam_env_internal.h isam_file_internal.h isam_check_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/bcheck: bcheck.c $(out)/libisam.a
+$(out)/bcheck: bcheck.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a

@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through code patch 0030e (2026-12-22).
-Documentation decisions through 0030e (paired CRUD).
+Status: standalone prototype, through code patch 0030f (2026-12-22).
+Documentation decisions through 0030f (read-only pair checks).
 Fixed-length CRUD and bcheck complete; see TODO.md.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -28,7 +28,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0030e |
+| Component | Implemented and tested through 0030f |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -45,14 +45,15 @@ C-ISAM are not promised.
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
 | Update | Replace a live fixed-length payload in place |
 | Delete | Zero live payload, mark deleted, push ID |
-| Check | Read-only header, geometry, slot state and deleted payloads, bcheck |
+| Check | Read-only paired bcheck with record and page bitsets |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
 Index definitions are in memory only. No comparator or B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
 length schemas. Transaction and cursor operations remain ENOSYS
-stubs. isam_check() checks the v1
-data file only; the standalone bcheck uses that API. No index checker yet.
+stubs. isam_check(path) checks one physical data file. Run bcheck
+with the base name to verify both files, including free lists.
+Exclude writers during either check. No automatic repair.
 
 The current format has no persistent allocation counter. A slot is
 one state byte followed by the exact payload (zeroed if deleted).
@@ -167,10 +168,10 @@ Run make check to include both and bcheck_test.sh. To rerun the
 stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
 A failed stack test prints the fixture path and retains it for review.
 The current baseline
-has twenty-eight reported test groups. GCC debug/release passed on 0030e.
+has thirty-one reported test groups. GCC debug/release passed on 0030f.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0030e with leak detection disabled. Clang was
-not available to the assistant on 0030e. Do not treat historical
+ASan/UBSan passed on 0030f with leak detection disabled. Clang was
+not available to the assistant on 0030f. Do not treat historical
 results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.

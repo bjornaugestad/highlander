@@ -1,4 +1,6 @@
 #include "isam_idx.h"
+#include "isam_bitset.h"
+#include "isam_check_internal.h"
 #include "isam_codec.h"
 #include <string.h>
 
@@ -77,6 +79,25 @@ static status_t read_list(const struct isam_io_ops *ops, int fd,
     return success;
 }
 
+static status_t check_marker(const struct isam_io_ops *ops, int fd,
+    uint64_t id, uint64_t owner, uint64_t slot)
+{
+    assert(ops != NULL && fd >= 0);
+    assert(id > 0 && owner > 0 && slot < CAPACITY);
+
+    unsigned char marker[ISAM_IDX_PAGE_SIZE];
+    if (!isam_io_read_exact(ops, fd, page_offset(id), marker, sizeof marker))
+        return failure;
+
+    if (isam_decode_uint(marker, 4) != LISTED ||
+        isam_decode_uint(marker + COUNT, 4) != slot ||
+        isam_decode_uint(marker + NEXT, 8) != owner ||
+        !isam_all_zero(marker + IDS, sizeof marker - IDS))
+        return fail(EIO);
+
+    return success;
+}
+
 status_t isam_idx_page_alloc(const struct isam_io_ops *ops, int fd,
     uint64_t *out_id)
 {
@@ -112,19 +133,11 @@ status_t isam_idx_page_alloc(const struct isam_io_ops *ops, int fd,
 
             id = head;
         } else {
-            unsigned char marker[ISAM_IDX_PAGE_SIZE];
             count--;
             unsigned char *entry = buf + IDS + count * 8;
             id = isam_decode_uint(entry, 8);
-            if (!isam_io_read_exact(ops, fd, page_offset(id),
-                marker, sizeof marker))
+            if (!check_marker(ops, fd, id, head, count))
                 return failure;
-
-            if (isam_decode_uint(marker, 4) != LISTED ||
-                isam_decode_uint(marker + COUNT, 4) != count ||
-                isam_decode_uint(marker + NEXT, 8) != head ||
-                !isam_all_zero(marker + IDS, sizeof marker - IDS))
-                return fail(EIO);
 
             isam_encode_uint(buf + COUNT, 4, count);
             memset(entry, 0, 8);
@@ -375,4 +388,99 @@ status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
     assert(ops != NULL && fd >= 0 && out_id != NULL);
 
     return read_top(ops, fd, nslots, out_id, 1);
+}
+
+/* Both walks share one set of page IDs. A second visit is either
+ * a cycle or a page with more than one owner.
+ */
+static status_t walk_lists(const struct isam_io_ops *ops, int fd,
+    const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
+    struct isam_bitset *records, struct isam_bitset *pages,
+    struct isam_check_error *error)
+{
+    assert(ops != NULL && fd >= 0 && header != NULL && npages > 0);
+    assert(records != NULL && pages != NULL && error != NULL);
+
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    uint64_t id = header->free_record_head;
+    while (id != 0) {
+        error->page = id;
+        error->reason = "repeated record-list page";
+        if (!isam_bitset_mark(pages, id))
+            return failure;
+
+        error->reason = "invalid record-list page or link";
+        if (!read_records(ops, fd, header, npages, id, nslots, buf))
+            return failure;
+
+        uint64_t count = isam_decode_uint(buf + COUNT, 4);
+        for (size_t i = 0; i < count; i++) {
+            error->record = isam_decode_uint(buf + IDS + i * 8, 8);
+            error->reason = "duplicate free record";
+            if (!isam_bitset_mark(records, error->record))
+                return failure;
+        }
+
+        error->record = 0;
+        id = isam_decode_uint(buf + NEXT, 8);
+    }
+
+    id = header->free_page_head;
+    while (id != 0) {
+        error->page = id;
+        error->reason = "repeated free-list page";
+        if (!isam_bitset_mark(pages, id))
+            return failure;
+
+        error->reason = "invalid free-list page or link";
+        if (!read_list(ops, fd, header, npages, id, buf))
+            return failure;
+
+        uint64_t count = isam_decode_uint(buf + COUNT, 4);
+        for (size_t i = 0; i < count; i++) {
+            uint64_t entry = isam_decode_uint(buf + IDS + i * 8, 8);
+            error->page = entry;
+            error->reason = "duplicate free page";
+            if (!isam_bitset_mark(pages, entry))
+                return failure;
+
+            error->reason = "invalid free page marker, slot or owner";
+            if (!check_marker(ops, fd, entry, id, i))
+                return failure;
+        }
+
+        id = isam_decode_uint(buf + NEXT, 8);
+    }
+
+    for (id = 1; id < npages; id++) {
+        if (!isam_bitset_has(pages, id)) {
+            error->page = id;
+            error->reason = "unreferenced index page";
+            return fail(EIO);
+        }
+    }
+
+    return success;
+}
+
+status_t isam_check_lists(const struct isam_io_ops *ops, int fd,
+    const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
+    struct isam_bitset *records, struct isam_check_error *error)
+{
+    assert(ops != NULL && fd >= 0 && header != NULL && npages > 0);
+    assert(records != NULL && error != NULL);
+
+    error->reason = "allocate page bitset";
+    struct isam_bitset *pages = isam_bitset_new(npages - 1);
+    if (pages == NULL)
+        return failure;
+
+    status_t result = walk_lists(ops, fd, header, npages, nslots,
+        records, pages, error);
+    int cause = errno;
+    isam_bitset_free(pages);
+    if (!result)
+        return fail(cause);
+
+    return success;
 }

@@ -947,3 +947,28 @@ across a page boundary and a false reference to a live record.
 check_pair_failures() interrupts creation, deletion and reuse.
 check_record_delete() checks a dirty 8193-byte payload tail.
 check_persistence() reuses an ID after the writer process exits.
+
+## ISAM-03: Read-only allocation check (0030f)
+
+C-ISAM 7.2 A-5 to A-7 shows checks of both free lists and an
+optional repair. See CIS72-ALLOC-004. Keep repair separate. Use
+the base name for bcheck and preserve isam_check(path) for checking
+a physical data file alone. The caller must exclude writers.
+
+Use private, initially empty bitsets indexed from 1. Mark each
+record listed and each non-dictionary page reached exactly once.
+Compare the record marks to slot states and reject any unvisited
+page. All non-dictionary pages in this milestone belong to the
+two lists. Future tree and other node types require new traversals.
+This costs ceil(nslots/8) + ceil((npages-1)/8) bytes plus fixed
+overhead. No windowing. Return allocation errors without repair.
+
+The checker stops at the first error and reports component and
+context. The page and record IDs are included when available.
+No shared file identity exists. A consistent but unrelated pair
+can pass. Live application bytes are opaque.
+
+Tests cover empty and partial bytes, duplicates across pages,
+a cycle below the head, incorrect free-page owners and slots,
+unreachable pages, record membership in both directions, short
+reads, read and close failures and byte comparisons of both files.

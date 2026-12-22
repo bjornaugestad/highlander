@@ -3,13 +3,14 @@
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
-Next task: read-only data and index consistency checks (0030f).
+Next task: specification extraction and coverage review (0031).
 Initial source extraction recorded; disk-backed .idx free list approved
 (0029c). Dictionary layout approved and codec tested (0030a).
 Private index file lifecycle and geometry tested (0030b).
 Index page reuse tested in check_idx_pages() (0030c, IDX-FREE-1).
 Record stack tested in isam_stack_test.c (0030d, IDX-RECORD-1).
 Paired CRUD tested in check_pair_reuse() and check_pair_failures() (0030e).
+Paired checks tested in isam_test.c and bcheck_test.sh (0030f).
 Follow the manual-first development workflow in AGENTS.md.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -160,7 +161,7 @@ ordered proposal, not approved new file formats or patch numbers.
 - [x] 0029: Delete fixed-length records by zeroing payload then setting
       state 0. Test partial scrubbing and failed state write, retry,
       reopen, missing and deleted IDs, and checker validation.
-- [ ] 0030: Define and implement slot reuse. Extract 1-37, 2-23 to
+- [x] 0030: Define and implement slot reuse. Extract 1-37, 2-23 to
       2-24, D-2 and D-6 before settling the allocator. Add and review
       the relevant requirements, compare strategies, agree on stale
       record ID semantics, then test and implement.
@@ -169,7 +170,7 @@ ordered proposal, not approved new file formats or patch numbers.
       - [x] 0030c: Page allocation and free-page list.
       - [x] 0030d: Disk-backed free-record stack.
       - [x] 0030e: Integrate slot reuse with record CRUD.
-      - [ ] 0030f: Extend bcheck and test data/index consistency.
+      - [x] 0030f: Extend bcheck and test data/index consistency.
 - [ ] 0031: Continue the specification extraction and coverage review
       (ISAM-01 and ISAM-02). Record accepted requirements, deferred
       facilities and explicit omissions. Work incrementally.

@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_bitset.h"
 #include "isam_check_internal.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
@@ -1030,6 +1031,107 @@ static void remove_index(const char *directory)
     check(unlink(path) == 0, "remove paired index");
 }
 
+static void check_bitset(void)
+{
+    const uint64_t sizes[] = {0, 1, 7, 8, 9, 63, 64, 65, 510, 511, 4097};
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        uint64_t n = sizes[i];
+        struct isam_bitset *p = isam_bitset_new(n);
+        check(p != NULL, "allocate checker bitset");
+        check(!isam_bitset_mark(p, 0) && errno == EIO, "bitset ID zero");
+        check(!isam_bitset_mark(p, n + 1) && errno == EIO, "bitset past end");
+        check(!isam_bitset_mark(p, UINT64_MAX) && errno == EIO, "bitset max ID");
+        for (uint64_t id = 1; id <= n; id++) {
+            check(!isam_bitset_has(p, id), "bit initially clear");
+            if (id % 2 != 0)
+                check(isam_bitset_mark(p, id) == success, "mark odd bit");
+        }
+
+        for (uint64_t id = n; id > 0; id--) {
+            check(isam_bitset_has(p, id) == (id % 2 != 0), "bit isolation");
+            if (id % 2 == 0)
+                check(isam_bitset_mark(p, id) == success, "mark even bit");
+
+            check(!isam_bitset_mark(p, id) && errno == EIO, "duplicate bit");
+            check(isam_bitset_has(p, id), "duplicate preserved bit");
+        }
+
+        isam_bitset_free(p);
+    }
+
+    puts("ISAM checker bitset boundaries and duplicate detection: OK");
+}
+
+static void check_list_damage(const char *base, const char *path,
+    off_t offset, unsigned char value, uint64_t page, uint64_t record)
+{
+    assert(base != NULL && path != NULL && offset >= 0);
+
+    int fd = open(path, O_RDWR);
+    check(fd >= 0, "open list damage fixture");
+    unsigned char saved;
+    check(pread(fd, &saved, 1, offset) == 1 && saved != value,
+        "save original list byte");
+    check(pwrite(fd, &value, 1, offset) == 1, "damage list byte");
+    struct isam_check_error e;
+    status_t result = isam_check_pair(isam_io_posix_ops(), base, &e);
+    if (result || errno != EIO || e.page != page || e.record != record) {
+        fprintf(stderr, "%s offset %jd: expected page %ju record %ju\n",
+            path, (intmax_t)offset, (uintmax_t)page, (uintmax_t)record);
+        exit(EXIT_FAILURE);
+    }
+
+    unsigned char actual;
+    check(pread(fd, &actual, 1, offset) == 1 && actual == value,
+        "checker modified damaged byte");
+    check(pwrite(fd, &saved, 1, offset) == 1 && close(fd) == 0,
+        "restore damaged fixture");
+}
+
+static void check_page_cycle(void)
+{
+    char dir[] = "./isam-cycle-XXXXXX";
+    check(mkdtemp(dir) != NULL, "create cycle directory");
+    char base[sizeof dir + sizeof "/data"];
+    char idx[sizeof dir + sizeof "/data.idx"];
+    char dat[sizeof dir + sizeof "/data.dat"];
+    check(snprintf(base, sizeof base, "%s/data", dir) > 0, "cycle base");
+    check(snprintf(idx, sizeof idx, "%s.idx", base) > 0, "cycle index");
+    check(snprintf(dat, sizeof dat, "%s.dat", base) > 0, "cycle data");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env && schema && isam_env_open(env, dir), "cycle environment");
+    check(isam_file_create(env, "data", schema) == success, "create cycle pair");
+    check(isam_env_close(env) == success, "close cycle environment");
+    isam_env_free(env);
+    isam_schema_free(schema);
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    int fd;
+    check(isam_io_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd) == success,
+        "open cycle fixture");
+    for (uint64_t i = 1; i <= 1023; i++) {
+        uint64_t id;
+        check(isam_idx_page_alloc(ops, fd, &id) && id == i, "seed cycle pages");
+    }
+
+    for (uint64_t i = 1; i <= 1023; i++)
+        check(isam_idx_page_release(ops, fd, i) == success, "build cycle chain");
+
+    check(isam_io_close(ops, fd) == success, "close cycle fixture");
+    struct isam_check_error e;
+    check(isam_check_pair(ops, base, &e) == success, "valid three-page chain");
+    /* Turn 1023 -> 512 -> 1 -> 0 into 1023 -> 512 -> 1 -> 512. */
+    check_list_damage(base, idx, 4096 + 9, 2, 512, 0);
+    check(isam_check_pair(ops, base, &e) == success, "restored page chain");
+    check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
+        "remove cycle pair");
+    puts("ISAM indirect free-page cycle detection: OK");
+}
+
+static void check_pair_io(const char *base);
+
 static void check_pair_reuse(void)
 {
     char dir[] = "./isam-pair-XXXXXX";
@@ -1038,6 +1140,9 @@ static void check_pair_reuse(void)
     char idx[sizeof dir + sizeof "/data.idx"];
     check(snprintf(dat, sizeof dat, "%s/data.dat", dir) > 0, "pair data path");
     check(snprintf(idx, sizeof idx, "%s/data.idx", dir) > 0, "pair index path");
+    char base[sizeof dir + sizeof "/data"];
+    check(snprintf(base, sizeof base, "%s/data", dir) > 0, "pair base");
+    struct isam_check_error e;
     struct isam_env *env = isam_env_new();
     struct isam_schema *schema = isam_schema_new(4, 4);
     struct isam_file *p = isam_file_new();
@@ -1059,8 +1164,10 @@ static void check_pair_reuse(void)
     check(isam_idx_create(ops, idx, 8) == success, "replace with wrong index");
     check(!isam_file_open(p, env, "data") && errno == EIO,
         "reject mismatched record lengths");
+    check(!isam_check_pair(ops, base, &e) && errno == EIO, "check unequal lengths");
     check(unlink(idx) == 0 && isam_idx_create(ops, idx, 4) &&
         isam_file_open(p, env, "data"), "reuse handle after failed opens");
+    check(isam_check_pair(ops, base, &e) == success, "check empty pair");
 
     uint64_t id;
     for (uint32_t i = 1; i <= 1024; i++)
@@ -1069,6 +1176,14 @@ static void check_pair_reuse(void)
 
     for (uint32_t i = 2; i <= 1024; i += 2)
         check(isam_record_delete(p, i) == success, "delete even slots");
+
+    check(isam_check_pair(ops, base, &e) == success, "check chained records");
+    check_pair_io(base);
+    /* Page two holds 1022 and 1024. Test bounds and a duplicate on page one. */
+    check_list_damage(base, idx, 8192 + 24, 254, 2, 0);
+    check_list_damage(base, idx, 4096 + 16 + 509 * 8, 254, 1, 1022);
+    check_list_damage(base, idx, 4096 + 8, 2, 1, 0);
+    check_list_damage(base, idx, 8192 + 8, 0, 1, 0);
 
     check(isam_file_close(p) && isam_file_open(p, env, "data"),
         "reopen across record stack boundary");
@@ -1081,6 +1196,11 @@ static void check_pair_reuse(void)
     struct stat st;
     check(stat(dat, &st) == 0 && st.st_size == 128 + 1024 * 5,
         "no growth during reuse");
+    check(isam_check_pair(ops, base, &e) == success, "check reclaimed pages");
+    check_list_damage(base, idx, 4096 + 8, 0, 1, 0);
+    check_list_damage(base, idx, 4096 + 4, 1, 1, 0);
+    check_list_damage(base, idx, 8192 + 8, 2, 2, 0);
+    check_list_damage(base, idx, 32, 0, 1, 0);
     uint32_t value;
     size_t len;
     for (uint32_t i = 1; i <= 1024; i++) {
@@ -1096,6 +1216,8 @@ static void check_pair_reuse(void)
     check(isam_io_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd) &&
         isam_idx_record_push(ops, fd, 1025, 1) && isam_io_close(ops, fd),
         "point free list at live slot");
+    check(!isam_check_pair(ops, base, &e) && errno == EIO && e.record == 1,
+        "checker rejects live record on free list");
     check(isam_file_open(p, env, "data") == success, "open damaged pair");
     id = 999;
     for (size_t i = 0; i < 2; i++)
@@ -2208,6 +2330,39 @@ static status_t checker_open(void *context, const char *path,
     return success;
 }
 
+static void check_pair_io(const char *base)
+{
+    assert(base != NULL && *base != '\0');
+
+    struct get_fixture fixture = {
+        .budget = SIZE_MAX, .max_read = 37, .interrupts = 2
+    };
+    const struct isam_io_ops *posix = isam_io_posix_ops();
+    struct isam_io_ops ops = {
+        .context = &fixture,
+        .open = checker_open,
+        .close = posix->close,
+        .read_at = get_fixture_read,
+        .get_size = get_fixture_size
+    };
+    struct isam_check_error e;
+    check(isam_check_pair(&ops, base, &e) && fixture.interrupts == 0,
+        "paired check with read-only ops, short reads and EINTR");
+    const size_t budgets[] = {0, 127, 128, 129, 4224, 8320, 12416, 12418};
+    fixture.read_error = EACCES;
+    ops.close = fail_file_close;
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        fixture.budget = budgets[i];
+        check(!isam_check_pair(&ops, base, &e) && errno == EACCES,
+            "paired read error survives failed closes");
+    }
+
+    fixture.budget = SIZE_MAX;
+    check(!isam_check_pair(&ops, base, &e) && errno == EIO &&
+        strcmp(e.reason, "close") == 0, "paired close error");
+    puts("ISAM paired checker read and close failures: OK");
+}
+
 static void check_checker_io(const char *path)
 {
     assert(path != NULL && *path != '\0');
@@ -2481,6 +2636,8 @@ int main(int argc, char *argv[])
     check_idx_header();
     check_idx_lifecycle();
     check_idx_pages();
+    check_bitset();
+    check_page_cycle();
     check_pair_reuse();
     check_pair_failures();
     check_file_paths();
