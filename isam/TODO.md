@@ -89,7 +89,7 @@ For adaptations, keep the source rule and link the new contract.
 - [x] Define current io_ops short I/O, error and sync contracts.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
-      Evaluate a separate .var file. Define multi-file commit durability.
+      Design .var allocation. Define multi-file commit durability.
 - [ ] Decide read isolation, writer serialization and multiprocess
       locking. Specify WAL ordering and the recovery boundary. List
       each departure from C-ISAM with its reason in `DESIGN.md`.
@@ -223,9 +223,15 @@ bcheck coverage and corruption tests with each persistent structure.
       See CIS72-DUP-001, HI-KEY-008 and DESIGN.md.
 - [x] Adopt ID tie order, EEXIST and index-relative seek predicates.
 - [ ] Exercise the 0042 fixture in the 0045 model and 0047 searches.
-- [ ] 0043: Persist definitions separately from rebuildable nodes.
-      Cover zero indexes, optional primary and reopening. Review
-      creation, drop and temporary versus persistent lifetime.
+- [x] 0043a: DEF-1 slot codec and tests (HI-DEF-001).
+- [ ] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
+      together. Replace the development format without a legacy reader.
+- [ ] 0043c: Persist complete schemas at creation. Validate on open
+      and in bcheck. Block unsupported mutations on indexed files.
+- [ ] 0043d: Expose the file-owned schema. Test independent reopen,
+      holes, optional primary, all slots, errors and damaged files.
+- [ ] Review add/drop on populated files and temporary index lifetime
+      before introducing operations that change the stored schema.
 - [ ] 0044: Define node layout and capacity. Account for possible
       future compression. Defer implementing compression.
 - [ ] 0045: Leaf entries and record references. Start an independent

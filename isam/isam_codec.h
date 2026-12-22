@@ -60,4 +60,12 @@ static inline status_t isam_validate_record_len(uint64_t record_len)
     return success;
 }
 
+#define ISAM_DEF_SIZE 416
+
+/* One complete slot. Decode requires an unused destination ID. */
+status_t isam_def_encode(const struct isam_schema *schema, uint32_t id,
+    unsigned char *buf);
+status_t isam_def_decode(struct isam_schema *schema, uint32_t id,
+    const unsigned char *buf);
+
 #endif

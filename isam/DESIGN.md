@@ -47,10 +47,9 @@ shrinkage, reuse, reopen, corruption and rollback.
 
 C-ISAM stores remainder bytes in the index file, so deleting that
 file can lose application data (1-6, 6-11). Our goal is rebuildable
-indexes. A separate .var file is a candidate that would keep
-authoritative payload bytes separate from derived index entries.
-Preserve the functional distinction even if the final physical
-layout differs. No .var layout, field widths, page size, allocation
+indexes. The 0043a decision assigns variable payloads to .var.
+Keep references in .dat and make all payloads retrievable without
+.idx. No .var layout, field widths, page size, allocation
 policy or pointer format is approved by this decision.
 
 **Status:** Requirements and methodology accepted. No new
@@ -1303,3 +1302,78 @@ corruption. This check detects inconsistent copies, not power loss
 or media failure. On I/O failure stop and verify storage. An ID
 may be consumed even on failure. Never derive repairs from live keys.
 Future WAL must redo advances without undoing them on rollback.
+
+## ISAM-04: Fixed index definitions (0043a)
+
+### Recovery boundary
+
+C-ISAM 7.2 (October 2001), D-2 and D-4, places the first description
+pointer in the index dictionary. Chained description nodes carry
+root references and compact part descriptions. This likely saves
+space on small nodes. Page 6-11 assumes knowledge of descriptions
+and dictionary information when recreating fixed-record indexes.
+Variable payloads in .idx can be lost with the file. A-3 describes
+rebuilding from data records when index entries are damaged.
+
+Highlander keeps authoritative definitions in .dat. A closed,
+consistent fixed-record file must suffice to reconstruct .idx.
+Future variable records also require .var. No payload or sole
+reference to it may depend on .idx. Rebuilding may change the
+shape of trees and the order of free slots. Preserve live IDs,
+application ID state, duplicate order and all index definitions.
+Future localized keys require the matching comparison rules.
+Missing components still fail open with ENOENT. Rebuild will be
+an explicit offline operation. This decision gives no crash or
+concurrent rebuild guarantees.
+
+### Planned file integration
+
+Reserve bytes 0 through 32767 of .dat. Keep the first 128 bytes
+for the file header. Slot ID i starts at 128 + (i - 1) * 416.
+Slots end at 26752 exclusive. Reserve the final 6016 bytes as
+zero. Record 1 starts at 32768. Fixed positions permit adding
+and dropping definitions without moving records or allocating
+description pages. The cost is a 32 KiB prefix even without keys.
+Store 64 uint64 root page IDs in the .idx dictionary, zero for
+no tree. A root change need not rewrite a definition.
+
+Physical selector 0 has no slot. Slot 1 is the optional primary.
+Slots 2 through 64 retain their IDs across gaps. Accept complete
+schemas at creation, including secondaries without a primary.
+C-ISAM adds secondaries separately under exclusive access (2-8
+through 2-11). An empty newly created file has no records to scan.
+Defer changes on populated files. Refuse mutations that require
+unimplemented index maintenance with ENOTSUP.
+
+0043a only implements the buffer codec. DAT-HEADER-2 and IDX-DICT-1
+remain in use. Update geometry and bcheck with the file changes.
+Replace development formats directly. No migration or fallback.
+
+### DEF-1 (HI-DEF-001)
+
+One 416-byte slot, unsigned little-endian fields. All zero means
+absent. Otherwise check the ID against the slot to catch misplaced
+definitions. Store the duplicate policy once per index, avoiding
+C-ISAM's packed length bit. No root, compression or callback here.
+
+| Offset | Bytes | Field |
+| --- | --- | --- |
+| 0 | 4 | ID 1..64 |
+| 4 | 4 | Unique 1 or duplicates 2 |
+| 8 | 4 | Part count 1..16 |
+| 12 | 20 | Zero |
+| 32 | 384 | Sixteen 24-byte parts in comparison order |
+
+| Part offset | Bytes | Field |
+| --- | --- | --- |
+| 0 | 8 | Zero-based record offset |
+| 8 | 8 | Positive length in bytes |
+| 16 | 4 | Bytes 1, unsigned 2 or signed 3 |
+| 20 | 1 | Bytes 0, big endian 0x10 or little endian 0x20 |
+| 21 | 1 | Ascending 0 or descending 1 |
+| 22 | 2 | Zero |
+
+Unused parts are all zero. Integer lengths are 1, 2, 4 or 8.
+Persist resolved order even for one-byte integers. Every part must
+fit the shortest allowed record. Derive the combined length with
+checked addition. Tree capacity limits belong to 0044.

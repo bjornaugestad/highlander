@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_codec.h"
 #include "isam_key.h"
 #include <assert.h>
 #include <errno.h>
@@ -240,5 +241,130 @@ status_t isam_key_extract(const struct isam_index_def *p,
 
     assert(offset == p->key_len);
 
+    return success;
+}
+
+/* DEF-1. Offsets are relative to the slot or to the current part. */
+enum { DEF_HEADER = 32, DEF_PART = 24 };
+
+_Static_assert(ISAM_MAX_INDEXES == 64 && ISAM_MAX_KEY_PARTS == 16,
+    "DEF-1 schema limits");
+_Static_assert(DEF_HEADER + ISAM_MAX_KEY_PARTS * DEF_PART == ISAM_DEF_SIZE,
+    "DEF-1 slot size");
+
+status_t isam_def_encode(const struct isam_schema *schema, uint32_t id,
+    unsigned char *buf)
+{
+    assert(schema != NULL && buf != NULL);
+    assert(id >= ISAM_INDEX_PRIMARY && id <= ISAM_MAX_INDEXES);
+
+    const struct isam_index_def *index = schema->indexes[id];
+    if (index != NULL && index->nparts == 0)
+        return fail(EINVAL);
+
+    memset(buf, 0, ISAM_DEF_SIZE);
+    if (index == NULL)
+        return success;
+
+    assert(index->nparts <= ISAM_MAX_KEY_PARTS);
+
+    isam_encode_uint(buf, 4, id);
+    isam_encode_uint(buf + 4, 4, index->flags);
+    isam_encode_uint(buf + 8, 4, index->nparts);
+    for (size_t i = 0; i < index->nparts; i++) {
+        const struct isam_key_part *part = &index->parts[i];
+        unsigned char *dest = buf + DEF_HEADER + i * DEF_PART;
+        assert(part->byte_order <= UINT8_MAX);
+
+        isam_encode_uint(dest, 8, part->record_offset);
+        isam_encode_uint(dest + 8, 8, part->part_len);
+        isam_encode_uint(dest + 16, 4, part->key_type);
+        dest[20] = (unsigned char)part->byte_order;
+        dest[21] = part->descending;
+    }
+
+    return success;
+}
+
+static status_t decode_part(struct isam_key_part *part,
+    const unsigned char *src, size_t min_len)
+{
+    assert(part != NULL && src != NULL);
+
+    uint64_t offset = isam_decode_uint(src, 8);
+    uint64_t len = isam_decode_uint(src + 8, 8);
+    uint32_t type = (uint32_t)isam_decode_uint(src + 16, 4);
+    uint32_t order = src[20];
+    if (offset > min_len || len == 0 || len > min_len - offset ||
+        src[21] > 1 || !isam_all_zero(src + 22, 2))
+        return fail(EIO);
+
+    if (type == ISAM_KEY_BYTES) {
+        if (order != 0)
+            return fail(EIO);
+
+    } else {
+        if (type != ISAM_KEY_UINT && type != ISAM_KEY_SINT)
+            return fail(EIO);
+
+        if (len != 1 && len != 2 && len != 4 && len != 8)
+            return fail(EIO);
+
+        if (order != ISAM_KEY_BIG_ENDIAN && order != ISAM_KEY_LITTLE_ENDIAN)
+            return fail(EIO);
+
+    }
+
+    *part = (struct isam_key_part){
+        .record_offset = offset,
+        .part_len = (size_t)len,
+        .key_type = type,
+        .byte_order = order,
+        .descending = src[21] != 0
+    };
+    return success;
+}
+
+status_t isam_def_decode(struct isam_schema *schema, uint32_t id,
+    const unsigned char *buf)
+{
+    assert(schema != NULL && buf != NULL);
+    assert(id >= ISAM_INDEX_PRIMARY && id <= ISAM_MAX_INDEXES);
+    assert(schema->indexes[id] == NULL);
+
+    if (isam_all_zero(buf, ISAM_DEF_SIZE))
+        return success;
+
+    uint32_t flags = (uint32_t)isam_decode_uint(buf + 4, 4);
+    uint32_t count = (uint32_t)isam_decode_uint(buf + 8, 4);
+    if (isam_decode_uint(buf, 4) != id ||
+        (flags != ISAM_INDEX_UNIQUE && flags != ISAM_INDEX_DUPLICATES) ||
+        count == 0 || count > ISAM_MAX_KEY_PARTS ||
+        !isam_all_zero(buf + 12, DEF_HEADER - 12))
+        return fail(EIO);
+
+    size_t used = DEF_HEADER + count * DEF_PART;
+    if (used < ISAM_DEF_SIZE &&
+        !isam_all_zero(buf + used, ISAM_DEF_SIZE - used))
+        return fail(EIO);
+
+    struct isam_index_def tmp = { .flags = flags, .nparts = count };
+    for (size_t i = 0; i < count; i++) {
+        const unsigned char *src = buf + DEF_HEADER + i * DEF_PART;
+        if (!decode_part(&tmp.parts[i], src, schema->min_len))
+            return failure;
+
+        if (tmp.parts[i].part_len > SIZE_MAX - tmp.key_len)
+            return fail(EIO);
+
+        tmp.key_len += tmp.parts[i].part_len;
+    }
+
+    struct isam_index_def *index = malloc(sizeof *index);
+    if (index == NULL)
+        return failure;
+
+    *index = tmp;
+    schema->indexes[id] = index;
     return success;
 }

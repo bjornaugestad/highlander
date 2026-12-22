@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0042r2 (per-file application IDs).
+Status: standalone prototype through 0043a (DEF-1 buffer codec).
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
@@ -32,13 +32,13 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0042r2 |
+| Component | Implemented and tested through 0043a |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
 | Environment | Allocate, open directory, close and free |
 | Schema | Length range, optional primary + 63 secondary slots, 16 individually ordered parts per index |
-| Index definitions | Unique/duplicates, bytes/signed/unsigned parts |
+| Index definitions | Unique/duplicates, bytes/signed/unsigned parts, DEF-1 codec |
 | Key extraction | Private isam_key.h, raw parts in definition order |
 | Key part comparison | Bytes and signed or unsigned integers in either byte order |
 | Composite comparison | Full extracted keys in mixed directions and byte orders |
@@ -56,7 +56,7 @@ C-ISAM are not promised.
 | Check | Read-only paired bcheck with record and page bitsets |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
-Index definitions are in memory only. No B+ tree is
+Definitions can be encoded in memory. No file stores them yet. No B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
 length schemas. Transactions and cursor searches remain ENOSYS
 stubs. isam_check(path) checks one physical data file. Run bcheck
@@ -157,7 +157,7 @@ manual-first workflow in AGENTS.md.
   ISAM metadata is little-endian; application bytes are opaque.
 - Supply a base name to create and open. Both .dat and .idx are
   required. Variable-length records remain a requirement. The
-  proposed .var component remains undecided.
+  future .var component will hold variable data. Its layout is open.
 - Keep future persistent identities, variable-length allocation, lock
   granularity, reader isolation, WAL ordering, commit and recovery
   mechanisms open until reviewed. Consider a single serialized
@@ -185,8 +185,8 @@ The chapter 2 review (0037) covers CIS72-IDX-001 through 019 in
 [CISAM-7.2-FORMAT.md](CISAM-7.2-FORMAT.md). See the open choices
 in [DESIGN.md](DESIGN.md). The 0038 review covers key types and
 localized order (chapter 3 and Appendix B). See the B+ index plan
-in [TODO.md](TODO.md) before starting 0043. No new index layout
-has been implemented. Extraction remains incremental.
+in [TODO.md](TODO.md). See DEF-1 in DESIGN.md. File integration
+is pending. Extraction remains incremental.
 Cite the October 2001 edition, part number 000-7897B, and printed page
 numbers. The repository manual is isam-7.2.pdf. Appendix D is the
 priority for disk structures. Do not treat hypotheses about design

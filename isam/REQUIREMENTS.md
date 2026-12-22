@@ -935,3 +935,24 @@ Expect: No repeats on the first file. The second starts at 1.
 On exhaustion return EOVERFLOW. On failure preserve output.
 Decision: adopt with caller serialization. No automatic key insertion.
 Test: check_unique_ids(), check_dat_header() and bcheck_test.sh.
+
+## HI-DEF-001 (0043a) Fixed index definition
+
+Accepted Highlander rule. See DESIGN.md, DEF-1 and CIS72-IDX-001
+through 006. A slot identifies its index by position and stored ID.
+An empty slot is all zero. A populated slot describes 1 to 16 parts.
+Encode an unfinished zero-part index with EINVAL and leave the
+destination unchanged. Decode into an unused schema slot. Invalid
+bytes give EIO without publishing any part of the definition.
+An allocation failure preserves errno.
+
+Acceptance tests compare literal bytes in both directions, cover all
+64 IDs, a secondary without a primary, mixed directions, resolved
+integer order, maximum part count, fixed-prefix boundaries and holes.
+Reject wrong IDs, invalid types, widths, orders, directions, flags,
+counts, overflow and nonzero padding even with NDEBUG.
+
+Future file contract (not implemented here). Removing .idx must
+preserve the information needed to rebuild every index given the
+required comparison rules. Test reconstruction on a closed copy,
+including deleted slots, ID allocation and eventually variable data.

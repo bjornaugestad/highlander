@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_codec.h"
 #include "isam_bitset.h"
 #include "isam_check_internal.h"
 #include "isam_dat.h"
@@ -3421,6 +3422,159 @@ static void check_idx_pages(void)
     puts("ISAM index page allocation and chained free lists: OK");
 }
 
+/* Independent DEF-1 fixture. No production encoder or offset constants. */
+static const unsigned char definition[416] = {
+    [0] = 2, [4] = 2, [8] = 2,
+    [32] = 0x34, [33] = 0x12, [40] = 4, [48] = 3,
+    [52] = 0x10, [53] = 1,
+    [64] = 0x34, [65] = 0x12, [72] = 1
+};
+
+static void check_definition_bytes(void)
+{
+    unsigned char storage[418];
+    unsigned char *buf = storage + 1;
+    struct isam_schema *p = isam_schema_new(0x1238, 0x2000);
+    check(p != NULL && ISAM_DEF_SIZE == 416, "DEF-1 size");
+    memset(storage, 0xa5, sizeof storage);
+    check(isam_def_encode(p, 1, buf) && isam_all_zero(buf, 416),
+        "unused primary");
+    check(isam_def_decode(p, 1, buf) && !isam_schema_get_index(p, 1),
+        "empty definition created a primary");
+
+    uint32_t id;
+    check(isam_schema_add_index(p, ISAM_INDEX_DUPLICATES, &id) &&
+        id == 2, "secondary without primary");
+    memset(buf, 0xa5, 416);
+    errno = 0;
+    check(!isam_def_encode(p, id, buf) && errno == EINVAL,
+        "accepted incomplete definition");
+    for (size_t i = 0; i < 416; i++)
+        check(buf[i] == 0xa5, "failed encode changed output");
+
+    check(isam_schema_add_index_part(p, id, 0x1234, 4,
+        ISAM_KEY_SINT | ISAM_KEY_BIG_ENDIAN | ISAM_KEY_DESCENDING) &&
+        isam_schema_add_index_part(p, id, 0, 0x1234, ISAM_KEY_BYTES),
+        "build fixture");
+    check(isam_def_encode(p, id, buf) &&
+        memcmp(buf, definition, 416) == 0 &&
+        storage[0] == 0xa5 && storage[417] == 0xa5, "DEF-1 bytes");
+    isam_schema_free(p);
+
+    p = isam_schema_new(0x1238, 0x2000);
+    check(p && isam_def_decode(p, 2, buf), "decode unaligned fixture");
+    memset(buf, 0, 416);
+    const struct isam_index_def *def = isam_schema_get_index(p, 2);
+    check(def && isam_index_def_get_nparts(def) == 2 &&
+        isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES &&
+        isam_index_def_get_key_len(def) == 0x1238, "decoded header");
+    const struct isam_key_part *part = isam_index_def_get_part(def, 0);
+    check(part->record_offset == 0x1234 && part->part_len == 4 &&
+        part->key_type == ISAM_KEY_SINT && part->descending &&
+        part->byte_order == ISAM_KEY_BIG_ENDIAN, "decoded integer");
+    part = isam_index_def_get_part(def, 1);
+    check(!part->record_offset && part->part_len == 0x1234 &&
+        part->key_type == ISAM_KEY_BYTES && !part->descending &&
+        !part->byte_order, "decoded bytes");
+    isam_schema_free(p);
+}
+
+static void check_bad_definition(void)
+{
+    static const struct mutation {
+        size_t offset;
+        unsigned char value;
+    } cases[] = {
+        {0, 0}, {0, 1}, {0, 65}, {3, 1}, {4, 0}, {4, 3}, {7, 1},
+        {8, 0}, {8, 17}, {11, 1}, {32, 0x35}, {39, 0xff},
+        {40, 0}, {40, 3}, {47, 0xff}, {48, 0}, {48, 0x83},
+        {51, 1}, {52, 0}, {52, 0x30}, {53, 2}, {64, 0x39},
+        {72, 4}, {76, 0x20}, {77, 0xff}
+    };
+    unsigned char buf[416];
+    struct isam_schema *p = isam_schema_new(0x1238, 0x2000);
+    check(p != NULL, "allocate corruption fixture");
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        memcpy(buf, definition, sizeof buf);
+        buf[cases[i].offset] = cases[i].value;
+        errno = 0;
+        check(!isam_def_decode(p, 2, buf) && errno == EIO &&
+            !isam_schema_get_index(p, 2), "invalid definition field");
+    }
+
+    for (size_t i = 0; i < sizeof buf; i++) {
+        memset(buf, 0, sizeof buf);
+        buf[i] = 1;
+        errno = 0;
+        check(!isam_def_decode(p, 2, buf) && errno == EIO,
+            "dirty empty slot");
+        if (i < 12 || (i >= 32 && i < 54) || (i >= 56 && i < 78))
+            continue;
+
+        memcpy(buf, definition, sizeof buf);
+        buf[i] = 1;
+        errno = 0;
+        check(!isam_def_decode(p, 2, buf) && errno == EIO,
+            "nonzero reserved byte or unused part");
+    }
+
+    check(isam_def_decode(p, 2, definition) == success, "retry after corruption");
+    isam_schema_free(p);
+
+    /* Each range fits independently. The concatenation cannot fit. */
+    p = isam_schema_new(SIZE_MAX, SIZE_MAX);
+    check(p != NULL, "allocate overflow fixture");
+    memcpy(buf, definition, sizeof buf);
+    memset(buf + 32, 0, 24);
+    isam_encode_uint(buf + 40, 8, SIZE_MAX);
+    buf[48] = ISAM_KEY_BYTES;
+    errno = 0;
+    check(!isam_def_decode(p, 2, buf) && errno == EIO &&
+        !isam_schema_get_index(p, 2), "combined key length overflow");
+    buf[8] = 1;
+    memset(buf + 56, 0, 24);
+    check(isam_def_decode(p, 2, buf) &&
+        isam_index_def_get_key_len(isam_schema_get_index(p, 2)) == SIZE_MAX,
+        "largest representable key length");
+    isam_schema_free(p);
+}
+
+static void check_definition_slots(void)
+{
+    struct isam_schema *p = isam_schema_new(128, 128);
+    struct isam_schema *copy = isam_schema_new(128, 128);
+    check(p && copy && isam_schema_add_primary(p, ISAM_INDEX_UNIQUE),
+        "definition schemas");
+    for (uint32_t id = 1; id <= 64; id++) {
+        if (id > 1) {
+            uint32_t next;
+            check(isam_schema_add_index(p, ISAM_INDEX_UNIQUE, &next) &&
+                next == id, "allocate definition");
+        }
+
+        for (size_t i = 0; i < 16; i++) {
+            uint32_t order = i < 8 ? ISAM_KEY_LITTLE_ENDIAN : 0;
+            check(isam_schema_add_index_part(p, id, i * 8,
+                (size_t)1 << (i % 4), ISAM_KEY_UINT | order) == success,
+                "full definition");
+        }
+    }
+
+    for (uint32_t id = 64; id > 0; id--) {
+        unsigned char buf[416], again[416];
+        check(isam_def_encode(p, id, buf) && buf[0] == id &&
+            buf[4] == 1 && buf[8] == 16 && buf[52] == 0x20 &&
+            buf[412] == ISAM_NATIVE_ORDER, "encode full definition");
+        check(isam_def_decode(copy, id, buf) &&
+            isam_def_encode(copy, id, again) &&
+            !memcmp(buf, again, sizeof buf), "definition round trip");
+    }
+
+    isam_schema_free(copy);
+    isam_schema_free(p);
+    puts("ISAM DEF-1 fixtures, corruption and 64 full slots: OK");
+}
+
 int main(int argc, char *argv[])
 {
     assert(argc > 0);
@@ -3440,6 +3594,9 @@ int main(int argc, char *argv[])
 
     check_env();
     check_schema();
+    check_definition_bytes();
+    check_bad_definition();
+    check_definition_slots();
     check_schema_indexes();
     check_schema_index_parts();
     check_schema_key_directions();
