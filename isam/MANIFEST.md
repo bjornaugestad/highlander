@@ -1,8 +1,8 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype, through patch 0023 (2026-12-21).
-Next functional patch: 0024, isam_record_get().
+Status: standalone prototype, through patch 0024 (2026-12-22).
+Next functional patch: 0025, independent-process persistence.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
 relevant sections of [DESIGN.md](DESIGN.md) before making changes.
@@ -27,7 +27,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0023 |
+| Component | Implemented and tested through 0024 |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -38,11 +38,12 @@ C-ISAM are not promised.
 | Data header | 128-byte HISAMDAT version 1, encoded and validated |
 | Data file | Exclusive creation, open/close, geometry validation |
 | Insert | Append fixed-length record, return uint64_t record ID |
+| Get | Retrieve fixed-length records by ID, validating geometry and state |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
 Index definitions are in memory only. No comparator or B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
-length schemas. Record retrieval, update, delete, transaction and
+length schemas. Record update, delete, transaction and
 cursor operations remain ENOSYS stubs. isam_check() only validates
 path existence before returning ENOSYS; it is not yet a checker.
 
@@ -58,7 +59,7 @@ or power-loss durability guarantee exists in this prototype.
 Store an ordinary C struct, close the file and environment, exit,
 start another process and read the original bytes by record ID.
 
-- 0024: Implement isam_record_get(), with tests.
+- 0024: isam_record_get() implemented and tested.
 - 0025: Verify persistence in independent writer/reader processes.
 
 Finish this small vertical slice before implementing indexes or
@@ -147,11 +148,11 @@ From isam/, the normal test matrix is:
     make check TOOLCHAIN=clang BUILD=release
 
 The tests are in isam_test.c under CHECK_ISAM. The current baseline
-has twelve reported test groups. GCC debug/release passed on 0023.
+has thirteen reported test groups. GCC debug/release passed on 0024.
 The maintainer reported Clang release passing on 0021. GCC
-ASan/UBSan passed on 0022 with leak detection disabled; Clang and
-sanitizers were not rerun by the assistant on 0023. Do not treat
-these historical results as tests of a later checkout.
+ASan/UBSan passed on 0024 with leak detection disabled. Clang was
+not available to the assistant on 0024. Do not treat historical
+results as tests of a later checkout.
 
 Use small numbered git-apply patches, not autonomous commits.
 Assume the caller is in isam/. Give the test command in a shell

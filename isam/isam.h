@@ -171,6 +171,14 @@ status_t isam_tx_record_insert(
     size_t srclen,
     uint64_t *out_record_id);
 
+/*
+ * Read a fixed-length record from an open file. On success, write
+ * its bytes and length; do not touch unused destination capacity.
+ * Return ENOENT for an absent ID (including zero), ENOBUFS if the
+ * destination is too small, EIO for malformed geometry or slot state.
+ * On failure out_record_len is unchanged. A payload I/O error may
+ * leave dest partially modified. The file is never modified.
+ */
 status_t isam_record_get(
     struct isam_file *p,
     uint64_t record_id,

@@ -164,10 +164,10 @@ Implement and test these when key comparison is introduced.
 
 ## ISAM-03: Fixed-length data file, format version 1 (0019)
 
-**Status:** Approved in 0019; header, file lifecycle and append implemented
-through 0023. Retrieval (0024) and independent-process tests (0025) pending.
-The initial implementation supports appending fixed-length records
-without indexes, deletion, locking or transactions. It uses our own
+**Status:** Approved in 0019; header, file lifecycle, insert and get
+implemented through 0024. Independent-process tests (0025) pending.
+The initial implementation supports inserting and reading fixed-length
+records without indexes, deletion, locking or transactions. It uses our own
 format; it does not promise C-ISAM disk compatibility. Variable-length
 records remain a requirement for a later milestone.
 
@@ -439,17 +439,27 @@ requires the live record set and key/collation definitions, not
 necessarily replaying a physical log backwards. Per-thread WAL
 sequencing, commit order and durability protocol remain open.
 
-## ISAM-04: Record retrieval (0024, pending)
+## ISAM-04: Record retrieval (0024)
 
-Implement isam_record_get() only, using the existing version 1 layout.
-Obtain file size via io_ops and validate geometry; validate the ID
-before calculating the slot offset. Read and validate its state byte
-before reading the payload. Reject absent records with ENOENT and
-invalid states or partial slots with EIO. Propagate I/O errors.
+isam_record_get() uses the existing version 1 layout. Obtain file
+size via io_ops and validate geometry; validate the ID before
+calculating the slot offset. Read and validate the state byte before
+reading the payload. Reject absent records (including reserved ID 0)
+with ENOENT, invalid states and partial slots with EIO. A destination
+too small for the record returns ENOBUFS. Capacity zero is permitted
+with a non-NULL buffer and also returns ENOBUFS for an existing ID.
 
-Review the exact public contract before coding: reserved ID 0,
-insufficient destination capacity, output length on failure and
-partial destination modification after I/O failure. Do not introduce
-a new persistent format, indexes, locking or a transaction dependency
-for this operation. Use the existing exact transfer helpers and
-test each observable rule in debug and release.
+The file must be open and dest and out_record_len non-NULL. On success,
+copy exactly the record bytes into dest and set out_record_len; unused
+destination capacity is untouched. Propagate I/O errors unchanged.
+On failure, out_record_len is unchanged. Before payload I/O, dest is
+unchanged; a payload I/O error may leave it partially modified.
+No data allocation, file modification, locking or transaction is
+performed. The caller must serialize file access for now.
+
+Evidence: check_record_get() in isam_test.c tests an empty file,
+both records, reopen, short reads and EINTR, absent IDs including
+UINT64_MAX, insufficient capacity, size/read failures, unexpected
+EOF, invalid states and partial file geometry. It checks output
+length, destination bytes and persisted bytes. Independent-process
+persistence remains the next task (0025).

@@ -1,7 +1,7 @@
 # Highlander ISAM TODO
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
-Active task: ISAM-04, patch 0024. ISAM-01 and ISAM-02 are open.
+Active task: ISAM-04, patch 0025. ISAM-01 and ISAM-02 are open.
 The immediate priority is the independent-process persistence milestone.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -121,10 +121,10 @@ rather than silently ignoring them.
       short writes, size failure, offset overflow and partial slots.
 - [x] 0023: Simplify path construction and permit nested paths.
       Test repeated separators, dot, dot-dot and missing parents.
-- [ ] 0024: Retrieve records by ID.
+- [x] 0024: Retrieve records by ID.
       Test IDs 1 and 2, reopen, absent ID (ENOENT), invalid slot state
       (EIO), corrupt geometry, short reads, unexpected EOF and injected
-      I/O errors. Establish buffer and output-length contracts first.
+      I/O errors, ENOBUFS and output length unchanged on failure.
       Read only through io_ops. No explicit transaction is required.
 - [ ] 0025: Test persistence across independent processes.
       Use a real C struct and separate writer/reader processes, with

@@ -1109,6 +1109,202 @@ static void check_record_insert(void)
     puts("ISAM fixed-length record insert and failure handling: OK");
 }
 
+struct get_fixture {
+    int size_error;
+    int read_error;
+    size_t budget;
+    size_t max_read;
+    size_t reads;
+    size_t interrupts;
+};
+
+static status_t get_fixture_size(void *context, int fd, off_t *out_size)
+{
+    assert(context != NULL);
+    assert(fd >= 0);
+    assert(out_size != NULL);
+
+    struct get_fixture *p = context;
+    if (p->size_error != 0)
+        return fail(p->size_error);
+
+    return isam_io_get_size(isam_io_posix_ops(), fd, out_size);
+}
+
+static status_t get_fixture_read(void *context, int fd, off_t offset,
+    void *dest, size_t destsize, size_t *out_nread)
+{
+    assert(context != NULL);
+    assert(fd >= 0 && offset >= 0);
+    assert(dest != NULL && destsize > 0 && out_nread != NULL);
+
+    struct get_fixture *p = context;
+    p->reads++;
+    if (p->interrupts > 0) {
+        p->interrupts--;
+        return fail(EINTR);
+    }
+
+    if (p->budget == 0) {
+        if (p->read_error != 0)
+            return fail(p->read_error);
+
+        *out_nread = 0;
+        return success;
+    }
+
+    if (destsize > p->budget)
+        destsize = p->budget;
+
+    if (destsize > p->max_read)
+        destsize = p->max_read;
+
+    if (!isam_io_read_at(isam_io_posix_ops(), fd, offset, dest,
+        destsize, out_nread))
+        return failure;
+
+    p->budget -= *out_nread;
+    return success;
+}
+
+static void check_get_error(struct isam_file *p, uint64_t id,
+    size_t destsize, int expected)
+{
+    assert(p != NULL);
+    assert(destsize <= 8);
+    assert(expected != 0);
+
+    unsigned char dest[8];
+    memset(dest, 0xaa, sizeof dest);
+    size_t len = 99;
+    status_t result = isam_record_get(p, id, dest, destsize, &len);
+    check(result == failure && errno == expected, "get error result");
+    check(len == 99, "get error leaves output length unchanged");
+    for (size_t i = 0; i < sizeof dest; i++)
+        check(dest[i] == 0xaa, "get error leaves destination unchanged");
+}
+
+static void check_record_get(void)
+{
+    char directory[] = "./isam-get-XXXXXX";
+    check(mkdtemp(directory) != NULL, "create get test directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int n = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(n > 0 && (size_t)n < sizeof path, "get test path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *p = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    check(env != NULL && p != NULL && schema != NULL, "allocate get objects");
+    struct get_fixture fixture = {
+        .budget = SIZE_MAX,
+        .max_read = SIZE_MAX
+    };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &fixture;
+    ops.get_size = get_fixture_size;
+    ops.read_at = get_fixture_read;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, directory) == success, "open get env");
+    check(isam_file_create(env, "data.dat", schema) == success,
+        "create get file");
+    check(isam_file_open(p, env, "data.dat") == success, "open get file");
+
+    size_t reads = fixture.reads;
+    check_get_error(p, 1, 4, ENOENT);
+    check(fixture.reads == reads, "get from empty file must not read");
+
+    const unsigned char first[] = {0xde, 0xad, 0xbe, 0xef};
+    const unsigned char second[] = {0x11, 0x22, 0x33, 0x44};
+    const unsigned char expected[] = {
+        1, 0xde, 0xad, 0xbe, 0xef, 1, 0x11, 0x22, 0x33, 0x44
+    };
+    uint64_t id;
+    check(isam_record_insert(p, first, sizeof first, &id) == success
+        && id == 1, "insert first get record");
+    check(isam_record_insert(p, second, sizeof second, &id) == success
+        && id == 2, "insert second get record");
+
+    unsigned char dest[8];
+    memset(dest, 0xaa, sizeof dest);
+    size_t len = 99;
+    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
+        && len == sizeof second, "get second record");
+    check(memcmp(dest, second, sizeof second) == 0, "get second bytes");
+    for (size_t i = sizeof second; i < sizeof dest; i++)
+        check(dest[i] == 0xaa, "get leaves buffer tail untouched");
+
+    check(isam_file_close(p) == success, "close before get reopen");
+    check(isam_file_open(p, env, "data.dat") == success, "reopen get file");
+    fixture.max_read = 2;
+    fixture.interrupts = 2;
+    reads = fixture.reads;
+    check(isam_record_get(p, 1, dest, sizeof first, &len) == success
+        && len == sizeof first, "get first record after reopen");
+    check(memcmp(dest, first, sizeof first) == 0, "get first bytes");
+    check(fixture.reads == reads + 5 && fixture.interrupts == 0,
+        "get retries EINTR and short reads");
+
+    reads = fixture.reads;
+    check_get_error(p, 0, 4, ENOENT);
+    check_get_error(p, 3, 4, ENOENT);
+    check_get_error(p, UINT64_MAX, 4, ENOENT);
+    check_get_error(p, 1, 3, ENOBUFS);
+    check_get_error(p, 1, 0, ENOBUFS);
+    fixture.size_error = EACCES;
+    check_get_error(p, 1, 4, EACCES);
+    fixture.size_error = 0;
+    check(fixture.reads == reads, "invalid get must not read");
+
+    fixture.budget = 0;
+    fixture.read_error = EACCES;
+    check_get_error(p, 1, 4, EACCES);
+    fixture.read_error = 0;
+    check_get_error(p, 1, 4, EIO);
+
+    fixture.budget = 1;
+    fixture.read_error = EACCES;
+    check_get_error(p, 1, 4, EACCES);
+    fixture.budget = 3;
+    fixture.read_error = 0;
+    memset(dest, 0xaa, sizeof dest);
+    len = 99;
+    status_t result = isam_record_get(p, 1, dest, sizeof dest, &len);
+    check(result == failure && errno == EIO && len == 99,
+        "get unexpected EOF after partial payload");
+    check(memcmp(dest, first, 2) == 0 && dest[2] == 0xaa,
+        "get partial payload allowed on I/O failure");
+    fixture.budget = SIZE_MAX;
+
+    int fd = open(path, O_RDWR);
+    check(fd >= 0, "open get file for corruption test");
+    const unsigned char bad_states[] = {0, 2, 255};
+    for (size_t i = 0; i < sizeof bad_states; i++) {
+        check(pwrite(fd, &bad_states[i], 1, 128) == 1,
+            "corrupt first slot state");
+        reads = fixture.reads;
+        check_get_error(p, 1, 4, EIO);
+        check(fixture.reads == reads + 1, "bad state must not read payload");
+    }
+
+    const unsigned char live = 1;
+    check(pwrite(fd, &live, 1, 128) == 1, "restore first slot state");
+    check_slot_bytes(path, expected, sizeof expected);
+    check(ftruncate(fd, 137) == 0, "truncate last get slot");
+    reads = fixture.reads;
+    check_get_error(p, 1, 4, EIO);
+    check(fixture.reads == reads, "bad geometry must not read");
+    check(close(fd) == 0, "close raw get file");
+    check(isam_file_close(p) == success, "close get file");
+    isam_file_free(p);
+    check(isam_env_close(env) == success, "close get env");
+    isam_env_free(env);
+    isam_schema_free(schema);
+    check(unlink(path) == 0, "remove get file");
+    check(rmdir(directory) == 0, "remove get directory");
+    puts("ISAM fixed-length record retrieval and failure handling: OK");
+}
+
 int main(void)
 {
     check_env();
@@ -1122,6 +1318,7 @@ int main(void)
     check_file_paths();
     check_file_lifecycle();
     check_record_insert();
+    check_record_get();
     return EXIT_SUCCESS;
 }
 #endif

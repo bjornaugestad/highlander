@@ -75,15 +75,46 @@ status_t isam_record_get(
     size_t *out_record_len)
 {
     assert(p != NULL);
+    assert(p->fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
     assert(dest != NULL);
     assert(out_record_len != NULL);
 
-    (void)p;
-    (void)record_id;
-    (void)dest;
-    (void)destsize;
-    (void)out_record_len;
-    return fail(ENOSYS);
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    off_t size;
+    if (!isam_io_get_size(ops, p->fd, &size))
+        return failure;
+
+    uint64_t nslots;
+    if (!isam_dat_slot_count(size, p->record_len, &nslots))
+        return failure;
+
+    if (record_id == 0 || record_id > nslots)
+        return fail(ENOENT);
+
+    if (destsize < p->record_len)
+        return fail(ENOBUFS);
+
+    off_t offset;
+    if (__builtin_mul_overflow(record_id - 1, p->record_len + 1, &offset) ||
+        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
+        return fail(EOVERFLOW);
+
+    assert(offset >= ISAM_DAT_HEADER_LEN && offset < size);
+
+    unsigned char state;
+    if (!isam_io_read_exact(ops, p->fd, offset, &state, sizeof state))
+        return failure;
+
+    if (state != ISAM_DAT_SLOT_LIVE)
+        return fail(EIO);
+
+    if (!isam_io_read_exact(ops, p->fd, offset + 1, dest, p->record_len))
+        return failure;
+
+    *out_record_len = p->record_len;
+    return success;
 }
 
 status_t isam_record_update(
