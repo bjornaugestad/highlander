@@ -52,16 +52,25 @@ check_pair 1 "$@"
 printf '\000' | dd of="$dat" bs=1 seek=48 conv=notrunc 2>/dev/null
 check_pair 0 "$@"
 
+# Empty definition slots and the reserved tail must remain zero.
+for offset in 128 26751 26752 32767; do
+    printf '\001' | dd of="$dat" bs=1 seek="$offset" conv=notrunc 2>/dev/null
+    check_pair 1 "$@"
+    grep -F -- "$dat: metadata or geometry" "$directory/stderr" >/dev/null
+    printf '\000' | dd of="$dat" bs=1 seek="$offset" conv=notrunc 2>/dev/null
+    check_pair 0 "$@"
+done
+
 # The writer deleted ID 2. Its payload is zero and page 1 lists it.
 check_pair 0 "$@"
 grep -Fx -- "$base: OK" "$directory/stdout" >/dev/null
 test ! -s "$directory/stderr"
 
-printf '\002' | dd of="$dat" bs=1 seek=161 conv=notrunc 2>/dev/null
+printf '\002' | dd of="$dat" bs=1 seek=32801 conv=notrunc 2>/dev/null
 check_pair 1 "$@"
 test ! -s "$directory/stdout"
 grep -F -- "$dat: invalid slot state record=2" "$directory/stderr" >/dev/null
-printf '\000' | dd of="$dat" bs=1 seek=161 conv=notrunc 2>/dev/null
+printf '\000' | dd of="$dat" bs=1 seek=32801 conv=notrunc 2>/dev/null
 
 printf '\001' | dd of="$idx" bs=1 seek=4112 conv=notrunc 2>/dev/null
 check_pair 1 "$@"

@@ -8,7 +8,7 @@
 #include <string.h>
 #include <sys/types.h>
 
-/* DAT-HEADER-2 in DESIGN.md. These are byte offsets, not struct offsets. */
+/* DAT-HEADER-3 in DESIGN.md. These are byte offsets, not struct offsets. */
 enum {
     MAGIC_LEN = 8,
     VERSION_OFFSET = 8,
@@ -20,7 +20,7 @@ enum {
     LAST_ID_OFFSET = 40,
     COPY_OFFSET = 48,
     RESERVED2_OFFSET = 56,
-    FORMAT_VERSION = 2,
+    FORMAT_VERSION = 3,
     RECORD_FORMAT_FIXED = 1
 };
 
@@ -111,7 +111,7 @@ status_t isam_dat_slot_offset(uint64_t id, size_t record_len, off_t *out_offset)
     off_t offset;
     if (__builtin_add_overflow(record_len, 1, &stride) ||
         __builtin_mul_overflow(id - 1, stride, &offset) ||
-        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
+        __builtin_add_overflow(offset, ISAM_DAT_PREFIX_LEN, &offset))
         return fail(EOVERFLOW);
 
     *out_offset = offset;
@@ -131,12 +131,12 @@ status_t isam_dat_slot_count(
     if (__builtin_add_overflow(record_len, 1, &slot_len))
         return fail(EOVERFLOW);
 
-    if (size < ISAM_DAT_HEADER_LEN ||
-        (size - ISAM_DAT_HEADER_LEN) % slot_len != 0)
+    if (size < ISAM_DAT_PREFIX_LEN ||
+        (size - ISAM_DAT_PREFIX_LEN) % slot_len != 0)
         return fail(EIO);
 
     uint64_t nslots;
-    if (__builtin_add_overflow((size - ISAM_DAT_HEADER_LEN) / slot_len,
+    if (__builtin_add_overflow((size - ISAM_DAT_PREFIX_LEN) / slot_len,
         0, &nslots))
         return fail(EOVERFLOW);
 
@@ -171,33 +171,35 @@ status_t isam_dat_read_metadata(
     if (!isam_dat_slot_count(size, record_len, &nslots))
         return failure;
 
+    if (!isam_dat_check_zero(ops, fd, ISAM_DAT_HEADER_LEN,
+        ISAM_DAT_PREFIX_LEN - ISAM_DAT_HEADER_LEN))
+        return failure;
+
     *out_record_len = record_len;
     *out_nslots = nslots;
     return success;
 }
 
-/* A deleted slot must contain no remaining application bytes. */
-status_t isam_dat_check_deleted(const struct isam_io_ops *ops, int fd,
-    off_t offset, size_t record_len)
+status_t isam_dat_check_zero(const struct isam_io_ops *ops, int fd,
+    off_t offset, size_t remaining)
 {
     assert(ops != NULL);
     assert(fd >= 0);
-    assert(offset > ISAM_DAT_HEADER_LEN);
-    assert(record_len > 0);
+    assert(offset >= ISAM_DAT_HEADER_LEN);
+    assert(remaining > 0);
 
-    const unsigned char zeros[4096] = {0};
-    unsigned char bytes[sizeof zeros];
-    while (record_len > 0) {
-        size_t len = record_len < sizeof bytes ? record_len : sizeof bytes;
+    unsigned char bytes[4096];
+    while (remaining > 0) {
+        size_t len = remaining < sizeof bytes ? remaining : sizeof bytes;
         if (!isam_io_read_exact(ops, fd, offset, bytes, len))
             return failure;
 
-        if (memcmp(bytes, zeros, len) != 0)
+        if (!isam_all_zero(bytes, len))
             return fail(EIO);
 
-        /* The validated slot bounds cover the entire payload. */
+        /* The caller validated the range against the file size. */
         offset += (off_t)len;
-        record_len -= len;
+        remaining -= len;
     }
 
     return success;

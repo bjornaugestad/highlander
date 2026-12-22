@@ -86,6 +86,13 @@ status_t isam_file_create(
     }
 
     status_t result = isam_io_write_exact(ops, fd, 0, header, sizeof header);
+    if (result) {
+        /* The gap in this new file reads as zero. */
+        const unsigned char zero = 0;
+        result = isam_io_write_exact(ops, fd, ISAM_DAT_PREFIX_LEN - 1,
+            &zero, 1);
+    }
+
     int cause = errno;
     if (!isam_io_close(ops, fd) && result == success) {
         result = failure;

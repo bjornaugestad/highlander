@@ -33,7 +33,7 @@ static status_t record_offset(const struct isam_file *p,
     if (!isam_dat_slot_offset(record_id, p->record_len, &offset))
         return failure;
 
-    assert(offset >= ISAM_DAT_HEADER_LEN && offset < size);
+    assert(offset >= ISAM_DAT_PREFIX_LEN && offset < size);
 
     *out_offset = offset;
     *out_nslots = nslots;
@@ -60,7 +60,7 @@ static status_t reuse_slot(struct isam_file *p, uint64_t id,
     if (state != ISAM_DAT_SLOT_DELETED)
         return fail(EIO);
 
-    if (!isam_dat_check_deleted(ops, p->dat_fd, offset + 1, p->record_len))
+    if (!isam_dat_check_zero(ops, p->dat_fd, offset + 1, p->record_len))
         return failure;
 
     uint64_t popped;
@@ -130,7 +130,7 @@ static status_t check_live_slot(const struct isam_file *p, off_t offset)
     assert(p != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
-    assert(offset >= ISAM_DAT_HEADER_LEN);
+    assert(offset >= ISAM_DAT_PREFIX_LEN);
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     unsigned char state;

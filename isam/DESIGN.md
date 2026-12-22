@@ -1345,8 +1345,8 @@ through 2-11). An empty newly created file has no records to scan.
 Defer changes on populated files. Refuse mutations that require
 unimplemented index maintenance with ENOTSUP.
 
-0043a only implements the buffer codec. DAT-HEADER-2 and IDX-DICT-1
-remain in use. Update geometry and bcheck with the file changes.
+At 0043a only the buffer codec was implemented. DAT-HEADER-2 and
+IDX-DICT-1 were still in use. See 0043b below for the new prefix.
 Replace development formats directly. No migration or fallback.
 
 ### DEF-1 (HI-DEF-001)
@@ -1377,3 +1377,29 @@ Unused parts are all zero. Integer lengths are 1, 2, 4 or 8.
 Persist resolved order even for one-byte integers. Every part must
 fit the shortest allowed record. Derive the combined length with
 checked addition. Tree capacity limits belong to 0044.
+
+## ISAM-04: DAT-HEADER-3 and data prefix (0043b)
+
+C-ISAM 7.2 (October 2001), 1-37 and D-7, stores consecutive
+fixed-width slots with the length in the index dictionary. See
+CIS72-DAT-FIXED. A constant stride permits direct addressing.
+Keep our state byte first and the authoritative length in .dat
+for independent recovery. Reserve the full DEF-1 area now so
+adding a definition cannot move existing records.
+
+| Offset | Bytes | Meaning |
+| --- | --- | --- |
+| 0 | 128 | DAT-HEADER-2 fields with version 3 at byte 8 |
+| 128 | 26624 | 64 DEF-1 slots, all absent in 0043b |
+| 26752 | 6016 | Reserved, all zero |
+| 32768 | variable | Zero or more complete fixed slots |
+
+The uint32 LE at 12 remains 128. The version determines the prefix
+length. Other versions return ENOTSUP. No compatibility reader.
+Record i starts at 32768 + (i - 1) * (record_len + 1). Subtract
+32768 before counting slots. Keep the checked arithmetic and slot
+states. An exclusive create writes the header and the final zero
+byte of the prefix. POSIX reads the intervening gap as zeros.
+No physical sparsity guarantee is required. Open and both checkers
+validate the complete prefix. Updating IDs still touches only the
+header. The index dictionary format is unchanged.

@@ -5,11 +5,12 @@
 #include <sys/types.h>
 
 #define ISAM_DAT_HEADER_LEN 128
+#define ISAM_DAT_PREFIX_LEN 32768
 #define ISAM_DAT_SLOT_DELETED 0
 #define ISAM_DAT_SLOT_LIVE 1
 
 /*
- * Encode the version 2 fixed-length header. The record length is
+ * Encode the version 3 fixed-length header. The record length is
  * positive and destsize is at least ISAM_DAT_HEADER_LEN.
  * On failure, dest is unchanged.
  */
@@ -38,11 +39,11 @@ status_t isam_dat_slot_count(
 
 struct isam_io_ops;
 
-/* Validate a deleted payload starting immediately after its state. */
-status_t isam_dat_check_deleted(const struct isam_io_ops *ops, int fd,
-    off_t offset, size_t record_len);
+/* Check a reserved range or a deleted payload within validated bounds. */
+status_t isam_dat_check_zero(const struct isam_io_ops *ops, int fd,
+    off_t offset, size_t remaining);
 
-/* Read and validate the header and geometry of an open data file.
+/* Read and validate the prefix and geometry of an open data file.
  * Both outputs remain unchanged on failure.
  */
 status_t isam_dat_read_metadata(

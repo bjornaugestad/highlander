@@ -23,7 +23,7 @@ static status_t check_slots(const struct isam_io_ops *ops, int fd,
     if (__builtin_add_overflow(record_len, 1, &slot_len))
         return fail(EOVERFLOW);
 
-    off_t offset = ISAM_DAT_HEADER_LEN;
+    off_t offset = ISAM_DAT_PREFIX_LEN;
     for (uint64_t i = 0; i < nslots; i++) {
         error->record = i + 1;
         error->reason = "invalid slot state";
@@ -38,7 +38,7 @@ static status_t check_slots(const struct isam_io_ops *ops, int fd,
             }
 
             error->reason = "invalid deleted payload";
-            if (!isam_dat_check_deleted(ops, fd, offset + 1, record_len))
+            if (!isam_dat_check_zero(ops, fd, offset + 1, record_len))
                 return failure;
         } else if (state != ISAM_DAT_SLOT_LIVE)
             return fail(EIO);
@@ -98,7 +98,7 @@ static status_t check_components(const struct isam_io_ops *ops,
 
     size_t len;
     uint64_t nslots;
-    *error = (struct isam_check_error){".dat", "header or geometry", 0, 0};
+    *error = (struct isam_check_error){".dat", "metadata or geometry", 0, 0};
     if (!isam_dat_read_metadata(ops, dat_fd, &len, &nslots))
         return failure;
 

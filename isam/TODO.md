@@ -224,7 +224,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] Adopt ID tie order, EEXIST and index-relative seek predicates.
 - [ ] Exercise the 0042 fixture in the 0045 model and 0047 searches.
 - [x] 0043a: DEF-1 slot codec and tests (HI-DEF-001).
-- [ ] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
+- [x] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
       together. Replace the development format without a legacy reader.
 - [ ] 0043c: Persist complete schemas at creation. Validate on open
       and in bcheck. Block unsupported mutations on indexed files.

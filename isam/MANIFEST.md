@@ -1,7 +1,7 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0043a (DEF-1 buffer codec).
+Status: standalone prototype through 0043b (32 KiB data prefix).
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
@@ -32,7 +32,7 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0043a |
+| Component | Implemented and tested through 0043b |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
@@ -44,7 +44,7 @@ C-ISAM are not promised.
 | Composite comparison | Full extracted keys in mixed directions and byte orders |
 | Text comparison | Private callback, two byte lengths, context and error propagation |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
-| Data header | 128-byte HISAMDAT v2, v1 rejected with ENOTSUP |
+| Data header | 128-byte HISAMDAT v3, 32768-byte prefix, older versions rejected |
 | Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
 | Free record IDs | LIFO stack in .idx shared by delete and insert |
@@ -73,7 +73,7 @@ No concurrent access, atomic transaction, crash recovery, backup
 or power-loss durability guarantee exists in this prototype.
 
 Application IDs are independent of physical slots. Recreate scratch
-files for DAT-HEADER-2. Serialize isam_unique_id and isam_set_unique
+files for DAT-HEADER-3. Serialize isam_unique_id and isam_set_unique
 across handles. Counter changes sync the data file. No per-record
 field is added automatically. See HI-UNIQUE-001.
 

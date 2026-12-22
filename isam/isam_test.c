@@ -1135,7 +1135,7 @@ static void check_dat_header(void)
 {
     const unsigned char expected[128] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 3, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     unsigned char header[sizeof expected + 1];
     memset(header, 0xff, sizeof header);
@@ -1184,7 +1184,7 @@ static void check_dat_header(void)
         int error;
     } bad[] = {
         {0, 'X', EINVAL},
-        {8, 1, ENOTSUP}, {8, 3, ENOTSUP},
+        {8, 1, ENOTSUP}, {8, 2, ENOTSUP}, {8, 4, ENOTSUP},
         {12, 127, EIO},
         {16, 2, ENOTSUP},
         {20, 1, EIO},
@@ -1700,7 +1700,7 @@ static void check_pair_reuse(void)
     }
 
     struct stat st;
-    check(stat(dat, &st) == 0 && st.st_size == 128 + 1024 * 5,
+    check(stat(dat, &st) == 0 && st.st_size == 32768 + 1024 * 5,
         "no growth during reuse");
     check(isam_check_pair(ops, base, &e) == success, "check reclaimed pages");
     check_list_damage(base, idx, 4096 + 8, 0, 1, 0);
@@ -1768,7 +1768,7 @@ static void check_file_paths(void)
     check(isam_file_create(env, "sub//data", schema) == success,
         "create nested data file with repeated separators");
     struct stat st;
-    check(stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 128,
+    check(stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 32768,
         "nested data file exists at expected path");
     status_t result = isam_file_create(env, "sub/data", schema);
     check(result == failure && errno == EEXIST, "duplicate nested data file");
@@ -1820,16 +1820,16 @@ static void check_file_lifecycle(void)
     check(isam_file_create(env, "data", schema) == success,
         "create ISAM data file");
 
-    const unsigned char expected[128] = {
+    static const unsigned char expected[32768] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 3, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     int fd = -1;
     check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "open raw data file");
     off_t size;
     unsigned char header[sizeof expected];
-    check(isam_io_get_size(ops, fd, &size) == success && size == 128,
+    check(isam_io_get_size(ops, fd, &size) == success && size == 32768,
         "empty data file size");
     check(isam_io_read_exact(ops, fd, 0, header, sizeof header) == success,
         "read persisted metadata");
@@ -1911,7 +1911,20 @@ static void check_file_lifecycle(void)
     check(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "open data for corruption test");
     unsigned char byte = 1;
-    check(isam_io_write_exact(ops, fd, 128, &byte, 1) == success,
+    const off_t offsets[] = {128, 26751, 26752, 32767};
+    const unsigned char zero = 0;
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+        check(isam_io_write_exact(ops, fd, offsets[i], &byte, 1) == success,
+            "damage data prefix");
+        check(!isam_file_open(p, env, "data") && errno == EIO,
+            "open accepted damaged data prefix");
+        check(isam_io_write_exact(ops, fd, offsets[i], &zero, 1) == success,
+            "restore data prefix");
+    }
+
+    check(isam_file_open(p, env, "data") && isam_file_close(p),
+        "retry open after restoring data prefix");
+    check(isam_io_write_exact(ops, fd, 32768, &byte, 1) == success,
         "create partial slot");
     check(isam_io_close(ops, fd) == success, "close damaged file");
     result = isam_file_open(p, env, "data");
@@ -1990,15 +2003,15 @@ static void check_slot_bytes(const char *path,
     int fd = open(path, O_RDONLY);
     check(fd >= 0, "open raw insert file");
     struct stat st;
-    check(fstat(fd, &st) == 0 && st.st_size == 128 + (off_t)len,
+    check(fstat(fd, &st) == 0 && st.st_size == 32768 + (off_t)len,
         "insert file size");
-    unsigned char bytes[128 + 32];
-    size_t total = 128 + len;
+    unsigned char bytes[32768 + 32];
+    size_t total = 32768 + len;
     check(pread(fd, bytes, total, 0) == (ssize_t)total,
         "read raw insert bytes");
-    const unsigned char header[128] = {
+    static const unsigned char header[32768] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4
+        [8] = 3, [12] = 128, [16] = 1, [24] = 4, [32] = 4
     };
     check(memcmp(bytes, header, sizeof header) == 0,
         "insert preserves header");
@@ -2106,12 +2119,17 @@ static void check_pair_failures(void)
     struct isam_schema *schema = isam_schema_new(4, 4);
     struct isam_file *p = isam_file_new();
     check(env && schema && p, "allocate pair fault objects");
-    struct insert_fixture fixture = { .budget = 130, .max_write = SIZE_MAX };
+    struct insert_fixture fixture = { .budget = 128, .max_write = SIZE_MAX };
     struct isam_io_ops ops = *isam_io_posix_ops();
     ops.context = &fixture;
     ops.write_at = insert_fixture_write;
     isam_env_set_io_ops(env, &ops);
     check(isam_env_open(env, dir) == success, "open pair fault environment");
+    check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
+        "fail extending data prefix");
+    check(access(dat, F_OK) == -1 && errno == ENOENT &&
+        access(idx, F_OK) == -1 && errno == ENOENT, "remove short prefix");
+    fixture.budget = 130;
     check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
         "fail during index header after successful data creation");
     check(access(dat, F_OK) == -1 && errno == ENOENT &&
@@ -2226,12 +2244,12 @@ static void check_record_insert(void)
         "insert size failure");
     fixture.size_error = 0;
     fixture.size_fd = p->dat_fd;
-    fixture.fake_size = 137;
+    fixture.fake_size = ISAM_DAT_PREFIX_LEN + 9;
     result = isam_record_insert(p, first, sizeof first, &id);
     check(result == failure && errno == EIO && id == 99,
         "insert rejects inconsistent geometry");
     if (sizeof(off_t) == sizeof(int64_t)) {
-        fixture.fake_size = INT64_MAX - (INT64_MAX - 128) % 5;
+        fixture.fake_size = INT64_MAX - (INT64_MAX - ISAM_DAT_PREFIX_LEN) % 5;
         result = isam_record_insert(p, first, sizeof first, &id);
         check(result == failure && errno == EOVERFLOW && id == 99,
             "insert end offset overflow");
@@ -2448,7 +2466,7 @@ static void check_record_get(void)
     check(fd >= 0, "open get file for corruption test");
     const unsigned char bad_states[] = {2, 255};
     for (size_t i = 0; i < sizeof bad_states; i++) {
-        check(pwrite(fd, &bad_states[i], 1, 128) == 1,
+        check(pwrite(fd, &bad_states[i], 1, ISAM_DAT_PREFIX_LEN) == 1,
             "corrupt first slot state");
         reads = fixture.reads;
         check_get_error(p, 1, 4, EIO);
@@ -2456,9 +2474,9 @@ static void check_record_get(void)
     }
 
     const unsigned char live = 1;
-    check(pwrite(fd, &live, 1, 128) == 1, "restore first slot state");
+    check(pwrite(fd, &live, 1, ISAM_DAT_PREFIX_LEN) == 1, "restore first slot state");
     check_slot_bytes(path, expected, sizeof expected);
-    check(ftruncate(fd, 137) == 0, "truncate last get slot");
+    check(ftruncate(fd, ISAM_DAT_PREFIX_LEN + 9) == 0, "truncate last get slot");
     reads = fixture.reads;
     check_get_error(p, 1, 4, EIO);
     check(fixture.reads == reads, "bad geometry must not read");
@@ -2564,18 +2582,18 @@ static void check_record_update(void)
     check(result == failure && errno == EACCES, "update state read failure");
     fixture.read_error = 0;
     fixture.size_fd = p->dat_fd;
-    fixture.fake_size = 137;
+    fixture.fake_size = ISAM_DAT_PREFIX_LEN + 9;
     result = isam_record_update(p, 1, first, sizeof first);
     check(result == failure && errno == EIO, "update partial slot geometry");
     fixture.fake_size = 0;
     int fd = open(path, O_RDWR);
     check(fd >= 0, "open raw update file");
     const unsigned char invalid = 255;
-    check(pwrite(fd, &invalid, 1, 128) == 1, "corrupt update state");
+    check(pwrite(fd, &invalid, 1, ISAM_DAT_PREFIX_LEN) == 1, "corrupt update state");
     result = isam_record_update(p, 1, first, sizeof first);
     check(result == failure && errno == EIO, "update invalid state");
     const unsigned char live = 1;
-    check(pwrite(fd, &live, 1, 128) == 1, "restore update state");
+    check(pwrite(fd, &live, 1, ISAM_DAT_PREFIX_LEN) == 1, "restore update state");
     check(close(fd) == 0, "close raw update file");
     check(fixture.writes == writes, "invalid update must not write");
     check_slot_bytes(path, expected, sizeof expected);
@@ -2663,7 +2681,7 @@ static void check_cursor_damage(struct isam_cursor *p, struct isam_file *file)
     assert(p != NULL && file != NULL && file->dat_fd >= 0);
 
     const struct isam_io_ops *ops = isam_io_posix_ops();
-    const off_t third = ISAM_DAT_HEADER_LEN + 10;
+    const off_t third = ISAM_DAT_PREFIX_LEN + 10;
     unsigned char state = 99;
     check(isam_io_write_exact(ops, file->dat_fd, third, &state, 1) == success,
         "damage third slot");
@@ -2673,7 +2691,7 @@ static void check_cursor_damage(struct isam_cursor *p, struct isam_file *file)
     check(isam_io_write_exact(ops, file->dat_fd, third, &state, 1) == success,
         "restore third slot");
 
-    off_t size = ISAM_DAT_HEADER_LEN + 25;
+    off_t size = ISAM_DAT_PREFIX_LEN + 25;
     check(isam_io_write_exact(ops, file->dat_fd, size, &state, 1) == success,
         "append incomplete slot");
     check(!isam_cursor_first(p) && errno == EIO, "reject torn slot");
@@ -2868,7 +2886,7 @@ static void check_record_delete(void)
     check(result == failure && errno == EACCES, "delete size failure");
     fixture.size_error = 0;
     fixture.size_fd = p->dat_fd;
-    fixture.fake_size = 137;
+    fixture.fake_size = ISAM_DAT_PREFIX_LEN + 9;
     result = isam_record_delete(p, 1);
     check(result == failure && errno == EIO, "delete invalid geometry");
     fixture.fake_size = 0;
@@ -2879,11 +2897,11 @@ static void check_record_delete(void)
     int fd = open(path, O_RDWR);
     check(fd >= 0, "open raw delete file");
     const unsigned char invalid = 255;
-    check(pwrite(fd, &invalid, 1, 128) == 1, "corrupt delete state");
+    check(pwrite(fd, &invalid, 1, ISAM_DAT_PREFIX_LEN) == 1, "corrupt delete state");
     result = isam_record_delete(p, 1);
     check(result == failure && errno == EIO, "delete invalid state");
     const unsigned char live = 1;
-    check(pwrite(fd, &live, 1, 128) == 1, "restore live state");
+    check(pwrite(fd, &live, 1, ISAM_DAT_PREFIX_LEN) == 1, "restore live state");
     check(close(fd) == 0, "close raw delete file");
     check(fixture.writes == writes, "invalid delete must not write");
     check_slot_bytes(path, original, sizeof original);
@@ -2948,14 +2966,14 @@ static void check_record_delete(void)
     check(isam_record_delete(p, id) == success, "delete large record");
     fd = open(path, O_RDWR);
     check(fd >= 0, "open raw large delete file");
-    check(pread(fd, large, sizeof large, 129) == (ssize_t)sizeof large,
+    check(pread(fd, large, sizeof large, ISAM_DAT_PREFIX_LEN + 1) == (ssize_t)sizeof large,
         "read large deleted payload");
     for (size_t i = 0; i < sizeof large; i++)
         check(large[i] == 0, "large deleted payload not zero");
 
     check(isam_check(path) == success, "check large deleted record");
     const unsigned char nonzero = 0xa5;
-    check(pwrite(fd, &nonzero, 1, 129 + sizeof large - 1) == 1,
+    check(pwrite(fd, &nonzero, 1, ISAM_DAT_PREFIX_LEN + sizeof large) == 1,
         "corrupt deleted payload tail");
     result = isam_check(path);
     check(result == failure && errno == EIO, "checker rejects nonzero deleted payload");
@@ -3096,7 +3114,7 @@ static void check_persistence(const char *program)
     run_persistence_process(program, "--persist-read", directory);
 
     struct stat st;
-    check(stat(path, &st) == 0 && st.st_size == 194,
+    check(stat(path, &st) == 0 && st.st_size == 32768 + 66,
         "persisted file size");
     check(unlink(path) == 0, "remove persistence file");
     remove_index(directory);
@@ -3110,7 +3128,7 @@ static void check_dat_case(int fd, const char *path,
     assert(fd >= 0);
     assert(path != NULL && *path != '\0');
     assert(bytes != NULL);
-    assert(len > 0 && len <= 138);
+    assert(len > 0 && len <= 32778);
 
     check(pwrite(fd, bytes, len, 0) == (ssize_t)len, "write checker fixture");
     check(ftruncate(fd, (off_t)len) == 0, "size checker fixture");
@@ -3121,7 +3139,7 @@ static void check_dat_case(int fd, const char *path,
     struct stat st;
     check(fstat(fd, &st) == 0 && st.st_size == (off_t)len,
         "checker changed file size");
-    unsigned char actual[138];
+    unsigned char actual[32778];
     check(pread(fd, actual, len, 0) == (ssize_t)len, "read checked file");
     check(memcmp(actual, bytes, len) == 0, "checker modified bytes");
 }
@@ -3162,7 +3180,8 @@ static void check_pair_io(const char *base)
     struct isam_check_error e;
     check(isam_check_pair(&ops, base, &e) && fixture.interrupts == 0,
         "paired check with read-only ops, short reads and EINTR");
-    const size_t budgets[] = {0, 127, 128, 129, 4224, 8320, 12416, 12418};
+    const size_t budgets[] = {0, 127, 128, 129, 26751, 26752, 32767,
+        32768, 32769, 36864, 40960, 45056, 45058};
     fixture.read_error = EACCES;
     ops.close = fail_file_close;
     for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
@@ -3182,7 +3201,7 @@ static void check_checker_io(const char *path)
     assert(path != NULL && *path != '\0');
 
     struct get_fixture fixture = {
-        .budget = 134,
+        .budget = 32774,
         .max_read = 17,
         .interrupts = 2
     };
@@ -3205,13 +3224,13 @@ static void check_checker_io(const char *path)
     fixture.read_error = EACCES;
     result = isam_check_io(&ops, path);
     check(result == failure && errno == EACCES, "checker header read error");
-    fixture.budget = 128;
+    fixture.budget = 32768;
     result = isam_check_io(&ops, path);
     check(result == failure && errno == EACCES, "checker slot read error");
-    fixture.budget = 129;
+    fixture.budget = 32769;
     result = isam_check_io(&ops, path);
     check(result == failure && errno == EACCES, "checker deleted payload read error");
-    fixture.budget = 129;
+    fixture.budget = 32769;
     fixture.read_error = 0;
     result = isam_check_io(&ops, path);
     check(result == failure && errno == EIO, "checker unexpected EOF");
@@ -3231,18 +3250,21 @@ static void check_data_file(void)
     char path[] = "./isam-check-XXXXXX";
     int fd = mkstemp(path);
     check(fd >= 0, "create checker file");
-    const unsigned char valid[138] = {
+    static const unsigned char valid[32778] = {
         'H', 'I', 'S', 'A', 'M', 'D', 'A', 'T',
-        [8] = 2, [12] = 128, [16] = 1, [24] = 4, [32] = 4,
-        [128] = 1, 0xde, 0xad, 0xbe, 0xef,
+        [8] = 3, [12] = 128, [16] = 1, [24] = 4, [32] = 4,
+        [32768] = 1, 0xde, 0xad, 0xbe, 0xef,
         1, 0x11, 0x22, 0x33, 0x44
     };
-    check_dat_case(fd, path, valid, 128, 0);
-    check_dat_case(fd, path, valid, 133, 0);
+    check_dat_case(fd, path, valid, 32768, 0);
+    check_dat_case(fd, path, valid, 32773, 0);
     check_dat_case(fd, path, valid, sizeof valid, 0);
     check_dat_case(fd, path, valid, 127, EIO);
-    check_dat_case(fd, path, valid, 129, EIO);
-    check_dat_case(fd, path, valid, 137, EIO);
+    check_dat_case(fd, path, valid, 128, EIO);
+    check_dat_case(fd, path, valid, 32763, EIO);
+    check_dat_case(fd, path, valid, 32767, EIO);
+    check_dat_case(fd, path, valid, 32769, EIO);
+    check_dat_case(fd, path, valid, 32777, EIO);
 
     const struct {
         size_t offset;
@@ -3252,7 +3274,9 @@ static void check_data_file(void)
         {0, 'X', EINVAL}, {8, 1, ENOTSUP}, {16, 2, ENOTSUP},
         {12, 127, EIO}, {20, 1, EIO}, {127, 1, EIO},
         {24, 0, EIO}, {32, 5, EIO},
-        {128, 0, EIO}, {128, 2, EIO}, {133, 0, EIO}, {133, 255, EIO}
+        {8, 2, ENOTSUP}, {128, 1, EIO}, {26751, 1, EIO},
+        {26752, 1, EIO}, {32767, 1, EIO},
+        {32768, 0, EIO}, {32768, 2, EIO}, {32773, 0, EIO}, {32773, 255, EIO}
     };
     unsigned char bytes[sizeof valid];
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -3263,12 +3287,12 @@ static void check_data_file(void)
 
     /* Payloads are opaque. A changed payload is not detectable. */
     memcpy(bytes, valid, sizeof bytes);
-    bytes[129] = 42;
+    bytes[32769] = 42;
     check_dat_case(fd, path, bytes, sizeof bytes, 0);
     check_dat_case(fd, path, valid, sizeof valid, 0);
 
     memcpy(bytes, valid, sizeof bytes);
-    memset(bytes + 128, 0, 5);
+    memset(bytes + 32768, 0, 5);
     check_dat_case(fd, path, bytes, sizeof bytes, 0);
 
     check(fchmod(fd, 0400) == 0, "make checker file read-only");

@@ -956,3 +956,13 @@ Future file contract (not implemented here). Removing .idx must
 preserve the information needed to rebuild every index given the
 required comparison rules. Test reconstruction on a closed copy,
 including deleted slots, ID allocation and eventually variable data.
+
+## HI-DAT-PREFIX-001 (0043b)
+
+Accepted Highlander rule per DAT-HEADER-3. A new empty .dat is
+32768 bytes. Validate its exact bytes, first and subsequent slots,
+delete, reuse and independent reopen. Reject v2 with ENOTSUP.
+Reject a truncated v3 prefix, nonzero unused metadata or partial
+slot with EIO. Check both ends of the definition and reserved
+regions. Test failed prefix extension, cleanup, short reads and
+injected errors. Both checkers must leave damaged files intact.
