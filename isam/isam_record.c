@@ -30,9 +30,8 @@ static status_t record_offset(const struct isam_file *p,
         return fail(ENOENT);
 
     off_t offset;
-    if (__builtin_mul_overflow(record_id - 1, p->record_len + 1, &offset) ||
-        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
-        return fail(EOVERFLOW);
+    if (!isam_dat_slot_offset(record_id, p->record_len, &offset))
+        return failure;
 
     assert(offset >= ISAM_DAT_HEADER_LEN && offset < size);
 

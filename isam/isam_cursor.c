@@ -1,23 +1,60 @@
 #include "isam.h"
-#include <assert.h>
-#include <errno.h>
+#include "isam_dat.h"
+#include "isam_env_internal.h"
+#include "isam_file_internal.h"
+#include <stdbool.h>
+#include <stdlib.h>
 
-status_t isam_cursor_open(
-    struct isam_file *p,
-    uint32_t index_id,
-    uint32_t order,
-    struct isam_cursor **out_cursor)
+struct isam_cursor {
+    struct isam_file *file;
+    uint64_t record_id;
+    uint32_t order;
+};
+
+struct isam_cursor *isam_cursor_new(void)
+{
+    return calloc(1, sizeof(struct isam_cursor));
+}
+
+void isam_cursor_free(struct isam_cursor *p)
 {
     assert(p != NULL);
+    assert(p->file == NULL);
+
+    free(p);
+}
+
+status_t isam_cursor_open(struct isam_cursor *p, struct isam_file *file,
+    uint32_t index_id, uint32_t order)
+{
+    assert(p != NULL && p->file == NULL);
+    assert(file != NULL && file->env != NULL);
+    assert(file->dat_fd >= 0 && file->idx_fd >= 0);
+    assert(index_id <= ISAM_MAX_INDEXES);
     assert(order == ISAM_CURSOR_ASCENDING ||
         order == ISAM_CURSOR_DESCENDING);
-    assert(out_cursor != NULL);
 
-    (void)p;
-    (void)index_id;
-    (void)order;
-    (void)out_cursor;
-    return fail(ENOSYS);
+    if (index_id != ISAM_INDEX_PHYSICAL)
+        return fail(ENOTSUP);
+
+    if (file->open_cursors == SIZE_MAX)
+        return fail(EOVERFLOW);
+
+    file->open_cursors++;
+    p->file = file;
+    p->order = order;
+    p->record_id = 0;
+    return success;
+}
+
+status_t isam_cursor_close(struct isam_cursor *p)
+{
+    assert(p != NULL && p->file != NULL);
+    assert(p->file->open_cursors > 0);
+
+    p->file->open_cursors--;
+    p->file = NULL;
+    return success;
 }
 
 status_t isam_cursor_find(
@@ -26,7 +63,7 @@ status_t isam_cursor_find(
     size_t keylen,
     enum isam_seek seek)
 {
-    assert(p != NULL);
+    assert(p != NULL && p->file != NULL);
     assert(key != NULL);
     assert(keylen > 0);
     assert(seek == ISAM_EQ || seek == ISAM_GT || seek == ISAM_GE ||
@@ -39,28 +76,86 @@ status_t isam_cursor_find(
     return fail(ENOSYS);
 }
 
+/* Start just outside the file for first/last, otherwise at the current
+ * slot. Only commit a new position after a live slot or a clean end. */
+static status_t scan(struct isam_cursor *p, bool ascending, bool restart)
+{
+    assert(p != NULL && p->file != NULL);
+    assert(p->file->record_len > 0 && p->file->dat_fd >= 0);
+
+    if (!restart && p->record_id == 0)
+        return fail(ENODATA);
+
+    const struct isam_file *file = p->file;
+    const struct isam_io_ops *ops = isam_env_get_io_ops(file->env);
+    off_t size;
+    if (!isam_io_get_size(ops, file->dat_fd, &size))
+        return failure;
+
+    uint64_t count;
+    if (!isam_dat_slot_count(size, file->record_len, &count))
+        return failure;
+
+    uint64_t id = p->record_id;
+    if (restart)
+        id = ascending ? 0 : count + 1;
+    else if (id > count)
+        return fail(EIO);
+
+    while (ascending ? id < count : id > 1) {
+        if (ascending)
+            id++;
+        else
+            id--;
+
+        off_t offset;
+        if (!isam_dat_slot_offset(id, file->record_len, &offset))
+            return failure;
+
+        unsigned char state;
+        if (!isam_io_read_exact(ops, file->dat_fd, offset, &state, 1))
+            return failure;
+
+        if (state == ISAM_DAT_SLOT_DELETED)
+            continue;
+
+        if (state != ISAM_DAT_SLOT_LIVE)
+            return fail(EIO);
+
+        p->record_id = id;
+        return success;
+    }
+
+    p->record_id = 0;
+    return fail(ENOENT);
+}
+
 status_t isam_cursor_first(struct isam_cursor *p)
 {
-    assert(p != NULL);
+    assert(p != NULL && p->file != NULL);
 
-    (void)p;
-    return fail(ENOSYS);
+    return scan(p, p->order == ISAM_CURSOR_ASCENDING, true);
+}
+
+status_t isam_cursor_last(struct isam_cursor *p)
+{
+    assert(p != NULL && p->file != NULL);
+
+    return scan(p, p->order == ISAM_CURSOR_DESCENDING, true);
 }
 
 status_t isam_cursor_next(struct isam_cursor *p)
 {
-    assert(p != NULL);
+    assert(p != NULL && p->file != NULL);
 
-    (void)p;
-    return fail(ENOSYS);
+    return scan(p, p->order == ISAM_CURSOR_ASCENDING, false);
 }
 
 status_t isam_cursor_prev(struct isam_cursor *p)
 {
-    assert(p != NULL);
+    assert(p != NULL && p->file != NULL);
 
-    (void)p;
-    return fail(ENOSYS);
+    return scan(p, p->order == ISAM_CURSOR_DESCENDING, false);
 }
 
 status_t isam_cursor_get(
@@ -70,23 +165,17 @@ status_t isam_cursor_get(
     size_t destsize,
     size_t *out_record_len)
 {
-    assert(p != NULL);
+    assert(p != NULL && p->file != NULL);
     assert(out_record_id != NULL);
     assert(dest != NULL);
     assert(out_record_len != NULL);
 
-    (void)p;
-    (void)out_record_id;
-    (void)dest;
-    (void)destsize;
-    (void)out_record_len;
-    return fail(ENOSYS);
-}
+    if (p->record_id == 0)
+        return fail(ENODATA);
 
-status_t isam_cursor_close(struct isam_cursor *p)
-{
-    assert(p != NULL);
+    if (!isam_record_get(p->file, p->record_id, dest, destsize, out_record_len))
+        return failure;
 
-    (void)p;
-    return fail(ENOSYS);
+    *out_record_id = p->record_id;
+    return success;
 }

@@ -273,3 +273,25 @@ Expect: IDs 2..64, then 1. ENOSPC leaves the secondary output intact.
 EEXIST preserves the primary and its parts. Adding the primary first
 also leaves 2 as the first secondary ID.
 Test: check_schema_indexes() and check_file_lifecycle().
+
+## ISAM-03: Physical cursors (0033)
+
+Source: CIS72-CUR-001 through 005 above, isclose (8-20),
+isdelcurr (8-25), isopen (8-44/45), isrewcurr (8-53).
+C-ISAM makes the current record undefined after isdelcurr and
+retains its number after isrewcurr. The descriptor selects an
+access order. isclose releases locks outside transactions.
+The cited calls do not specify independent Highlander cursors.
+
+Decision: Adopt physical access (002). Resolve 001 and 003 by
+keeping positioning separate from reads and ordinary writes.
+Adopt the distinction in 004 between exhaustion and no current
+record. Defer indexed search (005). See DESIGN.md for differences.
+
+Given: Two cursors on one open file with live slots 2 and 4.
+When: Walk in opposite orders, fail a move, retry a short buffer,
+delete and reuse a current slot, then reopen the file.
+Expect: Independent positions, ENOENT at either end, ENODATA
+without a position, preserved positions on transfer errors and
+the new bytes on reuse. File close reports EBUSY until both close.
+Test: check_physical_cursors() in isam_test.c.

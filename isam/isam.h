@@ -151,7 +151,8 @@ status_t isam_file_open(
     struct isam_file *p,
     struct isam_env *env,
     const char *name);
-/* Close leaves p closed even on failure. */
+/* EBUSY leaves the file open while cursors borrow it. Otherwise
+ * close leaves the file closed even if an underlying close fails. */
 status_t isam_file_close(struct isam_file *p);
 
 /* Handle ownership after failed commit or rollback is still open. */
@@ -246,23 +247,36 @@ status_t isam_tx_record_delete(
     uint64_t record_id);
 
 /* Ordinary cursors do not require an explicit transaction. */
+/* new returns a closed cursor or NULL with errno set. Free only closed
+ * cursors. Open borrows an open file until close, without positioning.
+ * Only ISAM_INDEX_PHYSICAL is supported. Other indexes return ENOTSUP
+ * and leave the cursor closed. Serialize access to the file and cursors. */
+struct isam_cursor *isam_cursor_new(void);
+void isam_cursor_free(struct isam_cursor *p);
 status_t isam_cursor_open(
-    struct isam_file *p,
+    struct isam_cursor *p,
+    struct isam_file *file,
     uint32_t index_id,
-    uint32_t order,
-    struct isam_cursor **out_cursor);
+    uint32_t order);
 
-/* Seek positions only; next/prev do not retain a search filter. */
+/* Key searches are not implemented (ENOSYS). */
 status_t isam_cursor_find(
     struct isam_cursor *p,
     const void *key,
     size_t keylen,
     enum isam_seek seek);
 
+/* Move among live slots in the selected order. Exhaustion clears the
+ * position (ENOENT). Other errors preserve it. Without a position,
+ * next, prev and get fail with ENODATA. */
 status_t isam_cursor_first(struct isam_cursor *p);
+status_t isam_cursor_last(struct isam_cursor *p);
 status_t isam_cursor_next(struct isam_cursor *p);
 status_t isam_cursor_prev(struct isam_cursor *p);
 
+/* Read the current slot without moving. Deletion gives ENOENT until
+ * reuse, when get returns the new occupant. Both output scalars are
+ * unchanged on failure. Buffer rules match isam_record_get(). */
 status_t isam_cursor_get(
     struct isam_cursor *p,
     uint64_t *out_record_id,
@@ -270,6 +284,7 @@ status_t isam_cursor_get(
     size_t destsize,
     size_t *out_record_len);
 
+/* Release the file reference. The cursor can be opened again. */
 status_t isam_cursor_close(struct isam_cursor *p);
 
 /*

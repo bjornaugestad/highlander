@@ -1705,6 +1705,7 @@ static void check_record_insert(void)
 }
 
 struct get_fixture {
+    size_t writes;
     int size_error;
     int read_error;
     size_t budget;
@@ -2029,6 +2030,218 @@ static void check_record_update(void)
     remove_index(directory);
     check(rmdir(directory) == 0, "remove update directory");
     puts("ISAM fixed-length record update and failure handling: OK");
+}
+
+static void check_current(struct isam_cursor *p, uint64_t expected_id,
+    uint32_t expected_value)
+{
+    assert(p != NULL && expected_id > 0);
+
+    uint64_t id = 0;
+    size_t len = 0;
+    uint32_t value = 0;
+    check(isam_cursor_get(p, &id, &value, sizeof value, &len) == success,
+        "cursor get");
+    check(id == expected_id && value == expected_value && len == sizeof value,
+        "cursor position, payload and length");
+}
+
+static void check_cursor_error(struct isam_cursor *p, size_t capacity,
+    int cause)
+{
+    assert(p != NULL && capacity <= sizeof(uint32_t) && cause != 0);
+
+    uint64_t id = UINT64_MAX;
+    size_t len = SIZE_MAX;
+    uint32_t value = 0;
+    check(!isam_cursor_get(p, &id, &value, capacity, &len) && errno == cause,
+        "cursor get error");
+    check(id == UINT64_MAX && len == SIZE_MAX, "preserve cursor outputs");
+}
+
+static void check_cursor_reads(struct isam_cursor *p, struct get_fixture *io)
+{
+    assert(p != NULL && io != NULL);
+
+    check_current(p, 2, 2);
+    check_cursor_error(p, 3, ENOBUFS);
+    check_current(p, 2, 2);
+    io->size_error = EACCES;
+    check(!isam_cursor_last(p) && errno == EACCES, "cursor size failure");
+    io->size_error = 0;
+    check_current(p, 2, 2);
+    io->budget = 1;
+    io->read_error = EACCES;
+    check(!isam_cursor_next(p) && errno == EACCES,
+        "cursor read failure after skipping hole");
+    io->budget = SIZE_MAX;
+    check_current(p, 2, 2);
+    io->budget = 2;
+    check_cursor_error(p, 4, EACCES);
+    io->budget = SIZE_MAX;
+    io->interrupts = 2;
+    io->max_read = 1;
+    check_current(p, 2, 2);
+    io->max_read = SIZE_MAX;
+    io->read_error = 0;
+}
+
+static void check_cursor_damage(struct isam_cursor *p, struct isam_file *file)
+{
+    assert(p != NULL && file != NULL && file->dat_fd >= 0);
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    const off_t third = ISAM_DAT_HEADER_LEN + 10;
+    unsigned char state = 99;
+    check(isam_io_write_exact(ops, file->dat_fd, third, &state, 1) == success,
+        "damage third slot");
+    check(!isam_cursor_next(p) && errno == EIO, "reject invalid state");
+    check_current(p, 2, 2);
+    state = ISAM_DAT_SLOT_DELETED;
+    check(isam_io_write_exact(ops, file->dat_fd, third, &state, 1) == success,
+        "restore third slot");
+
+    off_t size = ISAM_DAT_HEADER_LEN + 25;
+    check(isam_io_write_exact(ops, file->dat_fd, size, &state, 1) == success,
+        "append incomplete slot");
+    check(!isam_cursor_first(p) && errno == EIO, "reject torn slot");
+    check(ftruncate(file->dat_fd, size) == 0, "remove incomplete slot");
+    check_current(p, 2, 2);
+}
+
+static status_t cursor_write(void *context, int fd, off_t offset,
+    const void *src, size_t srclen, size_t *out_nwritten)
+{
+    assert(context != NULL && fd >= 0 && offset >= 0);
+    assert(src != NULL && srclen > 0 && out_nwritten != NULL);
+
+    struct get_fixture *p = context;
+    p->writes++;
+    return isam_io_write_at(isam_io_posix_ops(), fd, offset,
+        src, srclen, out_nwritten);
+}
+
+static void check_physical_cursors(void)
+{
+    char directory[] = "./isam-cursor-XXXXXX";
+    check(mkdtemp(directory) != NULL, "cursor directory");
+    char path[sizeof directory + sizeof "/data.dat"];
+    int n = snprintf(path, sizeof path, "%s/data.dat", directory);
+    check(n > 0 && (size_t)n < sizeof path, "cursor data path");
+
+    struct isam_env *env = isam_env_new();
+    struct isam_file *file = isam_file_new();
+    struct isam_schema *schema = isam_schema_new(4, 4);
+    struct isam_cursor *a = isam_cursor_new();
+    struct isam_cursor *b = isam_cursor_new();
+    check(env && file && schema && a && b, "cursor allocation");
+    struct get_fixture io = { .budget = SIZE_MAX, .max_read = SIZE_MAX };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &io;
+    ops.write_at = cursor_write;
+    ops.read_at = get_fixture_read;
+    ops.get_size = get_fixture_size;
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_open(env, directory) &&
+        isam_file_create(env, "data", schema) &&
+        isam_file_open(file, env, "data"), "cursor file setup");
+    check(!isam_cursor_open(a, file, ISAM_INDEX_PRIMARY,
+        ISAM_CURSOR_ASCENDING) && errno == ENOTSUP, "unsupported order");
+    check(isam_cursor_open(a, file, ISAM_INDEX_PHYSICAL,
+        ISAM_CURSOR_ASCENDING) == success, "open ascending");
+    check_cursor_error(a, 4, ENODATA);
+    check(!isam_cursor_next(a) && errno == ENODATA, "unpositioned next");
+    check(!isam_cursor_first(a) && errno == ENOENT, "empty first");
+    check(!isam_cursor_last(a) && errno == ENOENT, "empty last");
+
+    uint64_t id = 0;
+    for (uint32_t i = 1; i <= 5; i++)
+        check(isam_record_insert(file, &i, sizeof i, &id) && id == i,
+            "seed cursor slots");
+
+    check(isam_record_delete(file, 1) && isam_record_delete(file, 3) &&
+        isam_record_delete(file, 5), "cursor holes");
+    size_t writes = io.writes;
+    check(isam_cursor_open(b, file, ISAM_INDEX_PHYSICAL,
+        ISAM_CURSOR_DESCENDING) == success, "open descending");
+    check(!isam_file_close(file) && errno == EBUSY, "two cursor references");
+    check(isam_cursor_first(a) && isam_cursor_first(b), "opposite starts");
+    check(!isam_cursor_find(a, "x", 1, ISAM_EQ) && errno == ENOSYS,
+        "physical cursor cannot search keys");
+    check_cursor_reads(a, &io);
+    check_cursor_damage(a, file);
+    check_current(b, 4, 4);
+    uint32_t value = 0;
+    size_t len = 0;
+    check(isam_record_get(file, 4, &value, sizeof value, &len) == success,
+        "independent ordinary read");
+    check_current(a, 2, 2);
+    check(isam_cursor_next(a) && isam_cursor_next(b), "cross cursor paths");
+    check_current(a, 4, 4);
+    check_current(b, 2, 2);
+    check(!isam_cursor_next(a) && errno == ENOENT, "ascending EOF");
+    check(!isam_cursor_next(b) && errno == ENOENT, "descending EOF");
+    check_cursor_error(a, 4, ENODATA);
+    check(!isam_cursor_prev(a) && errno == ENODATA, "prev after EOF");
+    check(isam_cursor_last(a) && isam_cursor_last(b), "last after EOF");
+    check_current(a, 4, 4);
+    check_current(b, 2, 2);
+    check(isam_cursor_prev(a) && isam_cursor_prev(b), "opposite prev");
+    check_current(a, 2, 2);
+    check_current(b, 4, 4);
+    check(!isam_cursor_prev(b) && errno == ENOENT, "reverse boundary");
+    check(isam_cursor_close(b) == success, "release second cursor");
+    check(!isam_file_close(file) && errno == EBUSY, "one cursor reference");
+    check(isam_cursor_close(a) && isam_file_close(file) &&
+        isam_file_open(file, env, "data") &&
+        isam_cursor_open(a, file, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING),
+        "reopen file and cursor");
+    check(io.writes == writes, "cursor scan wrote to file pair");
+    check_cursor_error(a, 4, ENODATA);
+    check(isam_cursor_first(a) == success, "first after reopen");
+    value = 55;
+    check(isam_record_insert(file, &value, 4, &id) && id == 5, "reuse 5");
+    value = 33;
+    check(isam_record_insert(file, &value, 4, &id) && id == 3, "reuse 3");
+    check_current(a, 2, 2);
+    check(isam_cursor_next(a) == success, "visit reused 3");
+    check_current(a, 3, 33);
+    check(isam_cursor_next(a) == success, "reopen scan fourth");
+    check_current(a, 4, 4);
+    check(isam_cursor_next(a) == success, "reopen scan fifth");
+    check_current(a, 5, 55);
+    check(isam_cursor_prev(a) && isam_cursor_prev(a), "back to third");
+    check_current(a, 3, 33);
+    value = 34;
+    check(isam_record_update(file, 3, &value, 4) == success, "update current");
+    check_current(a, 3, 34);
+    check(isam_record_delete(file, 3) == success, "delete current");
+    check_cursor_error(a, 4, ENOENT);
+    value = 35;
+    check(isam_record_insert(file, &value, 4, &id) && id == 3, "reuse current");
+    check_current(a, 3, 35);
+    check(isam_record_delete(file, 3) && isam_cursor_next(a),
+        "step from deleted current");
+    check_current(a, 4, 4);
+    check(isam_cursor_next(a) == success, "visit reused 5");
+    check_current(a, 5, 55);
+    check(isam_record_delete(file, 5) && isam_record_delete(file, 4) &&
+        isam_cursor_last(a), "one survivor");
+    check_current(a, 2, 2);
+    check(!isam_cursor_prev(a) && errno == ENOENT, "single reverse EOF");
+    check(isam_record_delete(file, 2) == success, "delete final record");
+    check(!isam_cursor_last(a) && errno == ENOENT, "all deleted last");
+    check(!isam_cursor_first(a) && errno == ENOENT, "all deleted first");
+    check(isam_cursor_close(a) && isam_file_close(file) &&
+        isam_env_close(env), "cursor shutdown");
+    isam_cursor_free(a);
+    isam_cursor_free(b);
+    isam_schema_free(schema);
+    isam_file_free(file);
+    isam_env_free(env);
+    remove_index(directory);
+    check(unlink(path) == 0 && rmdir(directory) == 0, "cursor cleanup");
+    puts("ISAM physical cursors, errors and slot reuse: OK");
 }
 
 static void check_record_delete(void)
@@ -2675,6 +2888,7 @@ int main(int argc, char *argv[])
     check_record_get();
     check_record_update();
     check_record_delete();
+    check_physical_cursors();
     check_persistence(argv[0]);
     check_data_file();
     return EXIT_SUCCESS;

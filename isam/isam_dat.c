@@ -94,6 +94,21 @@ status_t isam_dat_header_decode(
     return success;
 }
 
+status_t isam_dat_slot_offset(uint64_t id, size_t record_len, off_t *out_offset)
+{
+    assert(id > 0 && record_len > 0 && out_offset != NULL);
+
+    off_t stride;
+    off_t offset;
+    if (__builtin_add_overflow(record_len, 1, &stride) ||
+        __builtin_mul_overflow(id - 1, stride, &offset) ||
+        __builtin_add_overflow(offset, ISAM_DAT_HEADER_LEN, &offset))
+        return fail(EOVERFLOW);
+
+    *out_offset = offset;
+    return success;
+}
+
 status_t isam_dat_slot_count(
     off_t size,
     size_t record_len,

@@ -1,10 +1,10 @@
 # Highlander ISAM
 
 Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0032 (ISAM-03).
+Status: standalone prototype through 0033 (ISAM-03).
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
-Selector 0 denotes physical order. Cursor operations remain stubs.
+Physical cursors (selector 0) support both directions and live slot reuse.
 See REQUIREMENTS.md, CIS72-ID-001 and CIS72-CUR-001 through 005.
 
 Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
@@ -52,7 +52,7 @@ C-ISAM are not promised.
 
 Index definitions are in memory only. No comparator or B+ tree is
 implemented. Creation rejects indexed, zero-length and variable-
-length schemas. Transaction and cursor operations remain ENOSYS
+length schemas. Transactions and cursor searches remain ENOSYS
 stubs. isam_check(path) checks one physical data file. Run bcheck
 with the base name to verify both files, including free lists.
 Exclude writers during either check. No automatic repair.

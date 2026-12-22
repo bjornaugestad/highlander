@@ -4,7 +4,7 @@ Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 ISAM-04: first persistence milestone complete (0025). ISAM-01 and
 ISAM-02 remain open. Review the next task with the maintainer.
 0031 reviewed fixed-slot coverage and extracted physical access rules.
-Next decision: physical cursor semantics. No implementation selected.
+Physical cursor traversal implemented (0033). Indexed access remains open.
 Initial source extraction recorded; disk-backed .idx free list approved
 (0029c). Dictionary layout approved and codec tested (0030a).
 Private index file lifecycle and geometry tested (0030b).
@@ -169,23 +169,15 @@ ordered proposal, not approved new file formats or patch numbers.
       Evidence: REQUIREMENTS.md coverage and DESIGN.md review notes.
       ISAM-01 and ISAM-02 continue incrementally.
 
-### Proposed next milestone for review
+### Physical access
 
 - [x] 0032 (ISAM-03): Reserve 0 for physical order and 1 for the
       optional primary. See CIS72-ID-001 and check_schema_indexes().
-- [ ] Review cursor new/free and open/close before implementing scans.
-- [ ] Define the state after open, first, next, prev, get, EOF,
-      failed reads and repositioning. Choose errno values and specify
-      which outputs and positions survive ENOBUFS and I/O errors.
-- [ ] Decide what happens when the current slot is deleted and reused,
-      when the file closes, and when two cursors share one handle.
-      Decide whether to exclude mutations during the first scan.
-- [ ] If approved, write failing physical-scan tests before coding.
-      Use IDs 1..5, delete 1, 3 and 5, then expect 2, 4 ascending
-      and 4, 2 descending. Reopen, reuse 5 then 3 and expect 2, 3,
-      4, 5 in physical order. Include empty, all-deleted and one
-      live slot, reverse direction, torn slots and invalid states.
-      Verify bounded memory, unchanged bytes and no index allocation.
+- [x] 0033 (ISAM-03): Physical cursor lifecycle, positioning, EOF,
+      independent cursors, live reuse, read failures and corruption.
+      Evidence: check_physical_cursors(), check_cursor_reads() and
+      check_cursor_damage(). Callers still serialize access.
+      Constant space per cursor. Scans issue no writes to either file.
 
 ### Remaining work, order open
 

@@ -185,6 +185,9 @@ status_t isam_file_close(struct isam_file *p)
     assert(p->idx_fd >= 0);
     assert(p->env != NULL);
 
+    if (p->open_cursors != 0)
+        return fail(EBUSY);
+
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     status_t result = isam_io_close(ops, p->idx_fd);
     int cause = errno;

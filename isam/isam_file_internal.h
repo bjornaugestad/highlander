@@ -8,6 +8,7 @@ struct isam_file {
     int dat_fd;
     int idx_fd;
     size_t record_len;
+    size_t open_cursors;
 };
 
 #endif

@@ -86,7 +86,7 @@ depending on in-memory representations that may change.
 Use one named struct per type, with opaque public declarations.
 The primary ADT argument is p. Allocating constructors return a
 pointer or NULL; free is void. Open and close manage resources
-independently of allocation. Transactions and cursors are still stubs.
+independently of allocation. Transactions and cursor searches are still stubs.
 
 ## ISAM-03: Testing depth
 
@@ -1012,3 +1012,21 @@ allocates secondary IDs 2..64 even if the primary slot is empty.
 An unused pointer at 0 permits direct lookup. Borrowed definitions
 keep their IDs for the schema lifetime. Persistent numbering and
 index removal remain open.
+
+## ISAM-03: Physical cursors (0033)
+
+Separating isstart and isread likely allowed selection without
+copying payloads. Retain that benefit. Our first/last select a live
+slot immediately. next/prev always move, regardless of prior get.
+Use zero as no position at open and after exhaustion. First and
+last follow the requested order. Skip deleted slots in either
+direction. Check geometry once per move and read only state bytes.
+Publish the candidate only on success or confirmed exhaustion.
+
+Unlike isdelcurr, record_delete has no cursor argument. Each cursor
+tracks a physical slot, not the identity of its occupant. A deleted
+slot returns ENOENT on get but remains an anchor for movement.
+Reuse is visible immediately. Inserts and updates never reposition
+cursors. No snapshot or concurrent mutation guarantee. Callers
+serialize access. The file counts borrowers and refuses close
+while any cursor remains open. No on-disk or locking changes.
