@@ -1116,3 +1116,17 @@ the whole key in either direction without changing the definition.
 The public part descriptor gains a bool. Rebuild clients and update
 positional initializers if required. This is an in-memory choice.
 It specifies no serialized flag bits, comparison or tree layout.
+
+## ISAM-04: Composite key extraction (0040)
+
+Store the sum of part lengths in the opaque definition. The schema
+already restricts every range to the minimum record length. Check
+addition before publishing a new part. Overlapping ranges count
+each time. SIZE_MAX is a representability check, not a page limit.
+
+Extraction borrows an index definition and two disjoint buffers.
+It checks the selected ranges against the supplied byte count before
+copying. The caller handles whole-record validation. No partial
+result is published on error. No temporary buffer, I/O, callback or
+comparison is required. The extracted bytes are an input to future
+typed comparison, not a sortable encoding or persistent format.

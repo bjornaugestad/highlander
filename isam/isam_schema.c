@@ -1,11 +1,14 @@
 #include "isam.h"
+#include "isam_key.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct isam_index_def {
     uint32_t flags;
     size_t nparts;
+    size_t key_len;
     struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
 };
 
@@ -133,6 +136,9 @@ status_t isam_schema_add_index_part(
     if (index->nparts == ISAM_MAX_KEY_PARTS)
         return fail(ENOSPC);
 
+    if (part_len > SIZE_MAX - index->key_len)
+        return fail(EOVERFLOW);
+
     index->parts[index->nparts] = (struct isam_key_part){
         .record_offset = record_offset,
         .part_len = part_len,
@@ -140,6 +146,7 @@ status_t isam_schema_add_index_part(
         .descending = (key_type & ISAM_KEY_DESCENDING) != 0
     };
     index->nparts++;
+    index->key_len += part_len;
     return success;
 }
 
@@ -178,4 +185,52 @@ uint32_t isam_index_def_get_flags(const struct isam_index_def *p)
     assert(p != NULL);
 
     return p->flags;
+}
+
+size_t isam_index_def_get_key_len(const struct isam_index_def *p)
+{
+    assert(p != NULL);
+    assert(p->nparts <= ISAM_MAX_KEY_PARTS);
+    assert((p->nparts == 0) == (p->key_len == 0));
+
+    return p->key_len;
+}
+
+status_t isam_key_extract(const struct isam_index_def *p,
+    const void *src, size_t srclen, void *dest, size_t destsize)
+{
+    assert(p != NULL);
+    assert(p->nparts <= ISAM_MAX_KEY_PARTS);
+    assert(src != NULL && dest != NULL);
+    assert(src != dest);
+
+    if (p->nparts == 0)
+        return fail(EINVAL);
+
+    if (destsize < p->key_len)
+        return fail(ENOBUFS);
+
+    /* Check every range before publishing the first byte. */
+    for (size_t i = 0; i < p->nparts; i++) {
+        const struct isam_key_part *part = &p->parts[i];
+        if (part->record_offset > srclen ||
+            part->part_len > srclen - part->record_offset)
+            return fail(EINVAL);
+    }
+
+    const unsigned char *record = src;
+    unsigned char *key = dest;
+    size_t offset = 0;
+    for (size_t i = 0; i < p->nparts; i++) {
+        const struct isam_key_part *part = &p->parts[i];
+        assert(offset < p->key_len);
+        assert(part->part_len <= p->key_len - offset);
+
+        memcpy(key + offset, record + part->record_offset, part->part_len);
+        offset += part->part_len;
+    }
+
+    assert(offset == p->key_len);
+
+    return success;
 }

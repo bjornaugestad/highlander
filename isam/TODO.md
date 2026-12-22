@@ -202,8 +202,8 @@ bcheck coverage and corruption tests with each persistent structure.
       through 005, CIS72-GLS-001 through 005 and HI-KEY-001/002.
 - [x] 0039: Per-part ASC/DESC in schema definitions (HI-KEY-003).
       See check_schema_key_directions() and check_schema_index_parts().
-- [ ] 0040: Extract composite keys in descriptor order from the fixed
-      prefix, checking offsets, total size and output bounds.
+- [x] 0040: Extract raw parts in descriptor order. See HI-KEY-004,
+      check_key_length(), check_key_extraction() and check_key_bounds().
 - [ ] 0041: Compare bytes and typed integers. Settle input encoding,
       text callback contract, collation scope, identity and version.
       Test equality, ordering laws, mixed directions and unaligned data.

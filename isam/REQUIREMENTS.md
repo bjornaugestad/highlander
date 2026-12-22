@@ -340,7 +340,7 @@ description.
 Given: Bytes ABCDEFGH, with parts (5,2) then (0,3), both byte keys.
 When: Extract in descriptor order. Change bytes 3, 4 and 7.
 Expect: Both extractions yield FGABC. Changing byte 6 changes the key.
-Decision: Schema stores parts. Extraction pending.
+Decision: adopt for in-memory extraction. See HI-KEY-004.
 Test: Check noncontiguous ranges, reverse offsets, embedded zeros and
 independent definitions on the same record.
 
@@ -799,3 +799,17 @@ and a separate descending flag. Other parts remain unchanged.
 Decision: adopt for in-memory definitions only.
 Test: check_schema_key_directions() and check_schema_index_parts().
 Verify independence, all 16 slots and preservation after ENOSPC.
+
+### HI-KEY-004
+
+Source: CIS72-IDX-001/002, CIS72-TYPE-001 and milestone 0040.
+Rule: Concatenate selected bytes in declaration order. Count each
+range independently, including overlaps. Preserve numeric bytes,
+embedded zeros, padding and descending parts exactly as supplied.
+Given: A complete definition and separate source and destination.
+When: Extract into a buffer at least as large as the aggregate length.
+Expect: Only the key prefix is written. If any selected range is
+missing or capacity is insufficient, leave the entire buffer intact.
+Decision: adopt for private in-memory use. Reject a size_t sum
+overflow when adding a part without changing the definition.
+Test: check_key_length(), check_key_extraction(), check_key_bounds().

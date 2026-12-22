@@ -109,7 +109,8 @@ uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
  * part_len must be nonzero and the entire part must fit in the
  * shortest permitted record. Integer parts must be 1, 2, 4 or 8
  * bytes long.
- * Return ENOSPC when full, leaving the index unchanged.
+ * Return ENOSPC when full or EOVERFLOW if the total key length
+ * cannot fit in size_t. On failure the index remains unchanged.
  */
 status_t isam_schema_add_index_part(
     struct isam_schema *p,

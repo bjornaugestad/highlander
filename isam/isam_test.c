@@ -3,6 +3,7 @@
 #include "isam_check_internal.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
+#include "isam_key.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include "isam_io.h"
@@ -162,6 +163,118 @@ static void check_schema_indexes(void)
         "independent index lifetime");
     isam_schema_free(other);
     puts("ISAM schema indexes and capacity: OK");
+}
+
+static void check_key_length(void)
+{
+    struct isam_schema *p = isam_schema_new(SIZE_MAX, SIZE_MAX);
+    check(p != NULL, "allocate large schema");
+    check(isam_schema_add_primary(p, ISAM_INDEX_UNIQUE) == success,
+        "large primary");
+    const uint32_t id = ISAM_INDEX_PRIMARY;
+    const struct isam_index_def *index = isam_schema_get_index(p, id);
+    check(index != NULL && isam_index_def_get_key_len(index) == 0,
+        "empty key length");
+    check(isam_schema_add_index_part(p, id, 0, SIZE_MAX - 1,
+        ISAM_KEY_BYTES) == success, "large first part");
+    status_t result = isam_schema_add_index_part(p, id, 0, 2, ISAM_KEY_UINT);
+    check(result == failure && errno == EOVERFLOW, "key length overflow");
+    check(isam_index_def_get_nparts(index) == 1 &&
+        isam_index_def_get_key_len(index) == SIZE_MAX - 1,
+        "overflow preserves key definition");
+    check(isam_schema_add_index_part(p, id, 0, 1, ISAM_KEY_UINT) == success,
+        "extend key after rejected part");
+    check(isam_index_def_get_key_len(index) == SIZE_MAX, "exact SIZE_MAX");
+    isam_schema_free(p);
+}
+
+static void check_key_extraction(void)
+{
+    struct isam_schema *p = isam_schema_new(8, 16);
+    check(p != NULL, "allocate extraction schema");
+    const uint32_t id = ISAM_INDEX_PRIMARY;
+    check(isam_schema_add_primary(p, ISAM_INDEX_UNIQUE) == success,
+        "extraction primary");
+    check(isam_schema_add_index_part(p, id, 5, 2, ISAM_KEY_BYTES) &&
+        isam_schema_add_index_part(p, id, 0, 3, ISAM_KEY_BYTES),
+        "noncontiguous parts");
+    const struct isam_index_def *index = isam_schema_get_index(p, id);
+    check(index != NULL && isam_index_def_get_key_len(index) == 5,
+        "composite key length");
+    unsigned char short_key[] = "abcde";
+    check(!isam_key_extract(index, "ABC", 3, short_key, sizeof short_key)
+        && errno == EINVAL, "offset beyond source");
+    check(memcmp(short_key, "abcde", sizeof short_key) == 0,
+        "out-of-range offset leaves key intact");
+    unsigned char key[6] = {0, 0, 0, 0, 0, 0xff};
+    check(isam_key_extract(index, "ABCDEFGH", 8, key, sizeof key) == success,
+        "extract in descriptor order");
+    check(memcmp(key, "FGABC", 5) == 0 && key[5] == 0xff,
+        "key and untouched suffix");
+    check(isam_key_extract(index, "ABCxyFGzmore", 12, key, 5) == success &&
+        memcmp(key, "FGABC", 5) == 0, "ignore gaps and variable tail");
+    check(isam_key_extract(index, "ABCDEFXH", 8, key, 5) == success &&
+        memcmp(key, "FXABC", 5) == 0, "selected byte changes key");
+
+    uint32_t other;
+    check(isam_schema_add_index(p, ISAM_INDEX_DUPLICATES, &other) == success,
+        "second extraction index");
+    check(isam_schema_add_index_part(p, other, 1, 4,
+        ISAM_KEY_SINT | ISAM_KEY_DESCENDING) &&
+        isam_schema_add_index_part(p, other, 3, 2, ISAM_KEY_UINT) &&
+        isam_schema_add_index_part(p, other, 6, 2, ISAM_KEY_BYTES),
+        "unaligned overlapping parts");
+    const struct isam_index_def *second = isam_schema_get_index(p, other);
+    check(second != NULL && isam_index_def_get_key_len(second) == 8,
+        "count overlapping bytes twice");
+    const unsigned char src[] = {1, 0x80, 0, 3, 0xff, 5, 0, ' '};
+    const unsigned char expected[] = {0x80, 0, 3, 0xff, 3, 0xff, 0, ' '};
+    unsigned char dest[sizeof expected];
+    check(isam_key_extract(second, src, sizeof src, dest, sizeof dest) ==
+        success && memcmp(dest, expected, sizeof dest) == 0,
+        "raw integer bytes, embedded zeros and trailing blank");
+    check(isam_index_def_get_key_len(index) == 5, "independent key length");
+    isam_schema_free(p);
+}
+
+static void check_key_bounds(void)
+{
+    struct isam_schema *p = isam_schema_new(2, 2);
+    check(p != NULL, "allocate boundary schema");
+    const uint32_t id = ISAM_INDEX_PRIMARY;
+    check(isam_schema_add_primary(p, ISAM_INDEX_DUPLICATES) == success,
+        "boundary primary");
+    const struct isam_index_def *index = isam_schema_get_index(p, id);
+    check(index != NULL, "boundary definition");
+    unsigned char dest[ISAM_MAX_KEY_PARTS];
+    unsigned char expected[sizeof dest];
+    memset(expected, 0xcc, sizeof expected);
+    memcpy(dest, expected, sizeof dest);
+    check(!isam_key_extract(index, "AB", 2, dest, sizeof dest) &&
+        errno == EINVAL, "incomplete definition");
+    for (size_t i = 0; i < ISAM_MAX_KEY_PARTS; i++) {
+        uint64_t offset = i == ISAM_MAX_KEY_PARTS - 1 ? 1 : 0;
+        check(isam_schema_add_index_part(p, id, offset, 1, ISAM_KEY_BYTES)
+            == success, "fill key parts");
+    }
+
+    check(isam_index_def_get_key_len(index) == sizeof dest, "full length");
+    check(!isam_schema_add_index_part(p, id, 0, 2, ISAM_KEY_UINT) &&
+        errno == ENOSPC, "reject extra part");
+    check(isam_index_def_get_key_len(index) == sizeof dest,
+        "capacity failure preserves key length");
+    check(!isam_key_extract(index, "A", 1, dest, sizeof dest) &&
+        errno == EINVAL, "missing final byte");
+    check(memcmp(dest, expected, sizeof dest) == 0, "no partial prefix");
+    check(!isam_key_extract(index, "AB", 2, dest, sizeof dest - 1) &&
+        errno == ENOBUFS, "short key buffer");
+    check(memcmp(dest, expected, sizeof dest) == 0, "short buffer unchanged");
+    memset(expected, 'A', sizeof expected);
+    expected[sizeof expected - 1] = 'B';
+    check(isam_key_extract(index, "AB", 2, dest, sizeof dest) == success &&
+        memcmp(dest, expected, sizeof dest) == 0, "retry all key parts");
+    isam_schema_free(p);
+    puts("ISAM composite key extraction and bounds: OK");
 }
 
 static void check_schema_key_directions(void)
@@ -2915,6 +3028,9 @@ int main(int argc, char *argv[])
     check_schema_indexes();
     check_schema_index_parts();
     check_schema_key_directions();
+    check_key_length();
+    check_key_extraction();
+    check_key_bounds();
     check_io();
     check_exact_io();
     check_posix_lifecycle();
