@@ -466,7 +466,8 @@ Given: A tree with several internal levels.
 When: Walk from the root and independently enumerate live records.
 Expect: All leaves have equal depth. Each live record has one matching
 leaf entry per index.
-Decision: Proposed tree and checker invariant.
+Decision: Check structure and slot bounds in 0049d1. Check live
+record coverage and matching keys in 0053.
 Test: Check for dangling references, cycles, wrong levels, lost keys
 and duplicate references to the same slot.
 

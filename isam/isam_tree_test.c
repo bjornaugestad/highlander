@@ -1,4 +1,5 @@
 #include "isam_node.h"
+#include "isam_bitset.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -426,6 +427,89 @@ static void reopen_insert(void)
     CHECK(isam_io_unlink(file.ops, path));
 }
 
+static void check_tree(uint64_t nslots, uint64_t claimed, int error)
+{
+    struct isam_bitset *set = isam_bitset_new(tree.npages - 1);
+    CHECK(set != NULL);
+    if (claimed)
+        CHECK(isam_bitset_mark(set, claimed));
+
+    reads = writes = 0;
+    errno = 0;
+    status_t rc = isam_tree_check(&tree, nslots, set);
+    CHECK(writes == 0);
+    if (error) {
+        CHECK(!rc && errno == error);
+    } else {
+        CHECK(rc);
+        for (size_t i = 1; i < PAGES; i++)
+            CHECK(isam_bitset_has(set, i) == (tree.root == 1 || tree.root == i));
+    }
+
+    isam_bitset_free(set);
+}
+
+static void validate(bool unique, bool descending)
+{
+    const unsigned char asc[] = {10, 20, 30, 40, 50, 60};
+    const unsigned char ties[] = {10, 20, 20, 20, 20, 30};
+    const unsigned char desc[] = {30, 20, 20, 20, 20, 10};
+    const uint64_t ids[] = {8, 2, 5, 9, 12, 4};
+    const unsigned char *keys = unique ? asc : descending ? desc : ties;
+    build(keys, ids, unique);
+    tree.root = 0;
+    check_tree(0, 0, 0);
+    CHECK(!reads);
+    tree.root = 4;
+    check_tree(8, 0, 0);
+    tree.root = 2; /* A single child is legal only below the root. */
+    check_tree(12, 0, EIO);
+    tree.root = 1;
+    check_tree(12, 0, 0);
+    size_t count = reads;
+    CHECK(count >= PAGES - 1);
+    for (fail_at = 1; fail_at <= count; fail_at++) {
+        check_tree(12, 0, EACCES);
+        CHECK(reads == fail_at);
+    }
+
+    fail_at = 0;
+    limit = 777;
+    check_tree(12, 0, 0);
+    limit = 0;
+    check_tree(12, 0, EIO);
+    limit = PAGE;
+    check_tree(11, 0, EIO);
+    check_tree(12, 6, EIO);
+    pages[3][8] = 5; /* Shared leaf. */
+    check_tree(12, 0, EIO);
+    pages[3][8] = 1; /* Cycle. */
+    check_tree(12, 0, EIO);
+    pages[3][8] = PAGES;
+    check_tree(12, 0, EIO);
+    pages[3][8] = 6;
+    pages[1][7] = 3;
+    check_tree(12, 0, EIO);
+    pages[1][7] = 2;
+    pages[1][16]++; /* Loose bound, still routes existing unique keys. */
+    check_tree(12, 0, EIO);
+    pages[1][16]--;
+    if (!unique) {
+        pages[3][17]++; /* Correct key, wrong maximum ID. */
+        check_tree(12, 0, EIO);
+        pages[3][17]--;
+    }
+
+    /* Each leaf remains sorted. Only the cross-parent boundary fails. */
+    pages[5][16] = 20;
+    pages[5][17] = 2;
+    check_tree(12, 0, EIO);
+    build(keys, ids, unique);
+    pages[6][PAGE - 1] = 1;
+    check_tree(12, 0, EIO);
+    build(keys, ids, unique);
+}
+
 int main(void)
 {
     for (size_t i = 0; i < 3; i++) {
@@ -436,6 +520,7 @@ int main(void)
         CHECK(isam_schema_add_index_part(s, 1, 0, 1,
             ISAM_KEY_BYTES | (i == 1 ? ISAM_KEY_DESCENDING : 0)));
         tree.schema = s;
+        validate(i == 2, i == 1);
         if (!i)
             boundaries();
 
@@ -463,6 +548,7 @@ int main(void)
     CHECK(!isam_tree_insert(&tree, key, 1) && errno == E2BIG);
     isam_schema_free(wide);
 
+    puts("ISAM tree validation, ownership and read failures: OK");
     puts("ISAM tree insert, page writes, model and reopen: OK");
     puts("ISAM tree lookup, boundaries, predecessor and read failures: OK");
     return EXIT_SUCCESS;

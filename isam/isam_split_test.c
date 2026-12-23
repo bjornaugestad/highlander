@@ -1,11 +1,12 @@
 #include "isam_node.h"
+#include "isam_bitset.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef CHECK_ISAM
 
-enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 320 };
+enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 512 };
 static unsigned char pages[MAX_PAGES][PAGE];
 static size_t used, reads, fail_at, missing, depth;
 static bool unique;
@@ -112,6 +113,17 @@ static void reset(size_t height, size_t full_levels, size_t value)
     tree.npages = used;
 }
 
+static void check_pages(uint64_t nslots)
+{
+    struct isam_bitset *set = isam_bitset_new(used - 1);
+    CHECK(set != NULL);
+    CHECK(isam_tree_check(&tree, nslots, set));
+    for (size_t i = 1; i < used; i++)
+        CHECK(isam_bitset_has(set, i));
+
+    isam_bitset_free(set);
+}
+
 static void cascade(size_t height, size_t full_levels, size_t value)
 {
     reset(height, full_levels, value);
@@ -156,6 +168,7 @@ static void cascade(size_t height, size_t full_levels, size_t value)
     rank = 0;
     verify(tree.root, height - 1);
     CHECK(rank == total);
+    check_pages(total);
     for (size_t i = 1; i < used; i++)
         CHECK(seen[i]);
 
@@ -248,6 +261,39 @@ static void limits(void)
     CHECK(s.height == 256 && s.splits == 255);
 }
 
+/* Two sparse subtrees below a level-255 root. */
+static void deepest_tree(void)
+{
+    unsigned char keys[2][WIDTH];
+    struct isam_node node = {0};
+    used = 1;
+    reads = fail_at = 0;
+    for (size_t i = 0; i < 2; i++) {
+        key_for(i + 1, keys[i]);
+        node = (struct isam_node){
+            .count = 1, .entries = { { keys[i], i + 1, 0 } }
+        };
+        CHECK(isam_node_encode(tree.schema, 1, &node, pages[used], PAGE));
+        used++;
+        for (size_t level = 1; level < UINT8_MAX; level++) {
+            node.count = 0;
+            node.level = (uint8_t)level;
+            node.final_child = used - 1;
+            CHECK(isam_node_encode(tree.schema, 1, &node, pages[used], PAGE));
+            used++;
+        }
+    }
+
+    node.level = UINT8_MAX;
+    node.final_child = used - 1;
+    node.count = 1;
+    node.entries[0] = (struct isam_node_entry){ keys[0], unique ? 0 : 1, UINT8_MAX };
+    tree.root = used++;
+    tree.npages = used;
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[tree.root], PAGE));
+    check_pages(2);
+}
+
 int main(void)
 {
     for (size_t i = 0; i < 2; i++) {
@@ -274,9 +320,11 @@ int main(void)
 
         failures();
         limits();
+        deepest_tree();
         isam_schema_free(schema);
     }
 
+    puts("ISAM tree validation after splits and at 256 levels: OK");
     puts("ISAM split propagation, child ownership and read failures: OK");
     return EXIT_SUCCESS;
 }

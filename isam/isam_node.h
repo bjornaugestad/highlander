@@ -87,6 +87,15 @@ struct isam_tree {
     uint64_t root;
 };
 
+struct isam_bitset;
+
+/* Stable tree, defined index. Mark reachable pages in a shared set
+ * for IDs 1..npages-1. Discard the set on failure. A zero root
+ * has no pages. Check leaf IDs against physical slots only.
+ */
+status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
+    struct isam_bitset *pages);
+
 struct isam_path_entry {
     uint64_t page;
     size_t pos;

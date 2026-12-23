@@ -12,8 +12,9 @@ one internal node. 0047 adds private read-only tree lookup with
 a caller-supplied root. 0048 inserts into existing non-full leaves.
 0049a and 0049b split leaves and internal nodes in memory.
 0049c propagates splits one level at a time into caller buffers.
-No split pages are written yet. Next is root storage and bcheck
-review (0049d).
+0049d1 validates a stable tree with a caller-supplied root and
+shared page ownership set. Next is dictionary and bcheck integration
+(0049d2). No split pages are written yet.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

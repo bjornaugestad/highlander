@@ -1787,3 +1787,27 @@ Compare the resulting sequence with the original plus the new
 entry. Check first, middle and final child positions, repeated
 keys, a full root, an absorbing parent and failures on both passes.
 Root publication and durable changes remain separate work.
+
+### Read-only tree validation (0049d1)
+
+C-ISAM 7.2 describes index levels and inclusive bounds in Figure
+2-9 (2-14 through 2-16) and bcheck -i on A-3. Checking against
+records can reveal lost entries even in a well-formed tree. The
+manual does not prescribe a traversal or memory layout for bcheck.
+
+Walk a stable BTREE-1 tree in child order. Claim each page once
+in the caller's ownership set (CIS72-IDX-013). Require each child
+to be one level lower before descending further. The one-byte
+level limits recursion to 256 nodes, even on damaged input.
+Share one decoded node and one page buffer. Copy the last leaf
+key and ID because decoded keys borrow page bytes. Reread the
+parent after each bounded child to check its exact maximum and
+find the next child. This trades reads for bounded stack use.
+The final child needs no return to its parent.
+
+Test zero and leaf roots, both key directions, duplicate ties,
+split results and maximum depth. Reject repeated pages, bad
+levels, out-of-range IDs, incorrect separators and overlapping
+leaf ranges. Exercise short reads and fail each read in turn.
+Dictionary integration and orphan detection belong to 0049d2.
+Record liveness, coverage and key extraction belong to 0053.

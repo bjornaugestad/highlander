@@ -1,4 +1,5 @@
 #include "isam_node.h"
+#include "isam_bitset.h"
 #include "isam_key.h"
 #include "isam_codec.h"
 #include <string.h>
@@ -479,6 +480,99 @@ static status_t read_node(const struct isam_tree *p, uint64_t page,
         return fail(EIO);
 
     return isam_node_check_order(node, isam_schema_get_index(p->schema, p->index_id));
+}
+
+struct tree_check {
+    const struct isam_tree *tree;
+    const struct isam_index_def *def;
+    struct isam_bitset *pages;
+    uint64_t nslots;
+    uint64_t last_id;
+    unsigned char last_key[240];
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    struct isam_node node;
+};
+
+static status_t check_leaf(struct tree_check *p)
+{
+    assert(p != NULL && p->def != NULL);
+    assert(!p->node.level && p->node.count);
+
+    const struct isam_node_entry *entries = p->node.entries;
+    if (p->last_id) {
+        int result;
+        if (!entry_compare(p->def, entries, p->last_key, p->last_id, &result))
+            return failure;
+
+        if (result <= 0)
+            return fail(EIO);
+    }
+
+    for (size_t i = 0; i < p->node.count; i++) {
+        if (entries[i].record_id > p->nslots)
+            return fail(EIO);
+    }
+
+    const struct isam_node_entry *last = &entries[p->node.count - 1];
+    memcpy(p->last_key, last->key, isam_index_def_get_key_len(p->def));
+    p->last_id = last->record_id;
+    return success;
+}
+
+static status_t check_subtree(struct tree_check *p, uint64_t page, int level)
+{
+    assert(p != NULL && p->tree != NULL && p->pages != NULL);
+    assert(p->def != NULL && level >= -1 && level < UINT8_MAX);
+
+    struct isam_node *node = &p->node;
+    off_t offset;
+    if (!isam_bitset_mark(p->pages, page) ||
+        !read_node(p->tree, page, level, p->buf, node, &offset))
+        return failure;
+
+    if (!node->level)
+        return check_leaf(p);
+
+    int child_level = node->level - 1;
+    size_t count = node->count;
+    for (size_t i = 0; i < count; i++) {
+        if (!check_subtree(p, node->entries[i].child_id, child_level))
+            return failure;
+
+        /* The child reused both the decoded node and its key bytes. */
+        if (!read_node(p->tree, page, level, p->buf, node, &offset))
+            return failure;
+
+        if (node->count != count || node->level != child_level + 1)
+            return fail(EIO);
+
+        const struct isam_node_entry *e = &node->entries[i];
+        if (memcmp(e->key, p->last_key, isam_index_def_get_key_len(p->def)) ||
+            (e->record_id && e->record_id != p->last_id))
+            return fail(EIO);
+    }
+
+    return check_subtree(p, node->final_child, child_level);
+}
+
+status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
+    struct isam_bitset *pages)
+{
+    assert(p != NULL && p->ops != NULL && p->ops->read_at != NULL);
+    assert(p->fd >= 0 && p->npages > 0 && p->schema != NULL);
+    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
+    assert(pages != NULL);
+
+    const struct isam_index_def *def = isam_schema_get_index(p->schema, p->index_id);
+    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
+
+    if (!p->root)
+        return success;
+
+    struct tree_check check = {
+        .tree = p, .def = def, .pages = pages, .nslots = nslots
+    };
+    return check_subtree(&check, p->root, -1);
 }
 
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
