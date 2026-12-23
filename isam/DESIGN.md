@@ -1497,7 +1497,8 @@ handle closed ends all borrows, including on a backend close error.
 
 ## BTREE-1 — fixed-width index nodes (0044b)
 
-Design only. No change to existing files, DEF-1 or the public API.
+The codec operates on memory buffers only (0044c). No change to
+existing files, DEF-1 or the public API.
 Tree pages are derived from live records and their definitions.
 Introduce root storage and checker support before publishing any
 such pages. No conversion of earlier development formats is planned.
@@ -1545,7 +1546,7 @@ keeps 256 children for an eight-byte key instead of 171.
 | 120 | 31 | 32 | 31 |
 | 240 | 16 | 17 | 16 |
 
-The proposed tree limit is 1 through 240 bytes.
+The tree limit is 1 through 240 bytes.
 The AF251 variant on F-3
 pairs 240 bytes with our existing 16-part limit (CIS72-IDX-004).
 Even the widest duplicate node can branch 16 ways. Check k before
@@ -1601,3 +1602,18 @@ alone does not indicate corruption.
    child of a three-child parent, then a second child. Exercise both
    root and non-root cases. Delete through an empty tree, reopen,
    inspect erased bytes and verify page reuse on reinsertion.
+
+### In-memory codec (0044c)
+
+Decode borrows key bytes from the input page. Keep that page intact
+until the last use of the node. Encode into a separate buffer. The
+caller supplies the node and both buffers. Neither operation allocates.
+A node has room for 453 entry descriptors (4080 / 9 rounded down).
+Only the first count descriptors are live. Absent ID fields are zero.
+
+Both operations leave output unchanged on failure. An empty definition
+gives EINVAL and a key longer than 240 bytes gives E2BIG. Encode
+reports ENOBUFS for a short destination, ENOSPC for too many entries
+and EINVAL for inconsistent IDs or an empty leaf. Decode reports EIO
+for a short or malformed page. It checks local structure only. Order,
+references, root shape and file geometry require separate checks.

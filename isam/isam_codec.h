@@ -12,7 +12,8 @@ static inline void isam_encode_uint(unsigned char *dest, size_t width,
     uint64_t value)
 {
     assert(dest != NULL);
-    assert(width == 4 || width == 8);
+    assert(width == 2 || width == 4 || width == 8);
+    assert(width != 2 || value <= UINT16_MAX);
     assert(width == 8 || value <= UINT32_MAX);
 
     for (size_t i = 0; i < width; i++) {
@@ -24,7 +25,7 @@ static inline void isam_encode_uint(unsigned char *dest, size_t width,
 static inline uint64_t isam_decode_uint(const unsigned char *src, size_t width)
 {
     assert(src != NULL);
-    assert(width == 4 || width == 8);
+    assert(width == 2 || width == 4 || width == 8);
 
     uint64_t value = 0;
     for (size_t i = width; i > 0; i--)

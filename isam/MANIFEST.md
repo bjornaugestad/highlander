@@ -5,7 +5,8 @@ Status: standalone prototype through 0043d (read-only schema discovery).
 0044a2 narrows the design to one owner process per environment.
 Ownership and concurrency are future requirements. Keep serializing
 access externally. 0044b specifies fixed-width B+ tree nodes.
-Next are failing node codec tests (0044c). No tree pages exist yet.
+0044c implements the BTREE-1 codec in memory. No tree pages are
+written to files yet. Next are leaf operations and a model (0045).
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.

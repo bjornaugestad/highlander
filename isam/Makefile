@@ -21,7 +21,7 @@ endif
 out = .build/$(TOOLCHAIN)/$(BUILD)
 sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
     isam_record.c isam_cursor.c isam_check.c isam_io.c isam_io_posix.c \
-    isam_dat.c isam_idx.c isam_page.c isam_bitset.c
+    isam_dat.c isam_idx.c isam_page.c isam_bitset.c isam_node.c
 objects = $(sources:%.c=$(out)/%.o)
 
 .PHONY: all bcheck check benchmark run-benchmark sanitize valgrind clean
@@ -46,6 +46,9 @@ $(out)/bcheck: bcheck.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
+$(out)/isam_node_test: isam_node_test.c isam_node.h isam_idx.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
 BENCH_RECORDS ?= 10000
 
 benchmark:
@@ -65,9 +68,10 @@ valgrind:
 	$(MAKE) check BUILD=debug runner="valgrind --quiet --trace-children=yes \
 	    --leak-check=full --error-exitcode=99"
 
-check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck
+check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
+	$(runner) $(out)/isam_node_test
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

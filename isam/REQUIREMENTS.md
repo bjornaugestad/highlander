@@ -371,7 +371,7 @@ unselected suffixes.
 When: Insert both under each uniqueness policy.
 Expect: Unique rejects the second. Duplicate-enabled permits both.
 Equal first parts alone do not imply a collision.
-Decision: Keep 16 parts. For tree construction, 0044b proposes a
+Decision: Keep 16 parts. BTREE-1 (0044b) uses a
 240-byte maximum. DEF-1 stays unchanged. See HI-KEY-008 for ties.
 Test: Vary only the final selected byte. Check collisions on insert and
 update, including unchanged data after rejection.

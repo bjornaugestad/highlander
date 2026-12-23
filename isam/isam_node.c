@@ -1,0 +1,142 @@
+#include "isam_node.h"
+#include "isam_key.h"
+#include "isam_codec.h"
+#include <string.h>
+
+/* BTREE-1. Entry widths depend only on the definition and level. */
+enum { KIND = 4, HEADER = 16, PAYLOAD = ISAM_IDX_PAGE_SIZE - HEADER };
+
+_Static_assert(ISAM_IDX_PAGE_SIZE == 4096, "Unexpected BTREE-1 page size");
+_Static_assert(ISAM_MAX_INDEXES <= UINT8_MAX, "Index ID too wide");
+_Static_assert(PAYLOAD / 9 <= UINT16_MAX, "Entry count too wide");
+
+struct layout {
+    size_t key_len;
+    size_t stride;
+    bool record;
+    bool child;
+};
+
+static status_t layout(const struct isam_schema *schema, uint32_t id,
+    uint8_t level, struct layout *out)
+{
+    assert(schema != NULL);
+    assert(id >= 1 && id <= ISAM_MAX_INDEXES);
+    assert(out != NULL);
+
+    const struct isam_index_def *def = isam_schema_get_index(schema, id);
+    assert(def != NULL);
+
+    size_t k = isam_index_def_get_key_len(def);
+    if (k == 0)
+        return fail(EINVAL);
+
+    if (k > 240)
+        return fail(E2BIG);
+
+    out->key_len = k;
+    out->child = level != 0;
+    out->record = level == 0 ||
+        isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES;
+    out->stride = k + (out->child && out->record ? 16 : 8);
+    return success;
+}
+
+status_t isam_node_encode(const struct isam_schema *schema, uint32_t id,
+    const struct isam_node *p, unsigned char *dest, size_t len)
+{
+    assert(schema != NULL);
+    assert(id >= 1 && id <= ISAM_MAX_INDEXES);
+    assert(p != NULL);
+    assert(dest != NULL);
+
+    if (len < ISAM_IDX_PAGE_SIZE)
+        return fail(ENOBUFS);
+
+    struct layout l;
+    if (!layout(schema, id, p->level, &l))
+        return failure;
+
+    if (p->count > PAYLOAD / l.stride)
+        return fail(ENOSPC);
+
+    if ((!l.child && !p->count) || l.child != (p->final_child != 0))
+        return fail(EINVAL);
+
+    for (size_t i = 0; i < p->count; i++) {
+        const struct isam_node_entry *e = &p->entries[i];
+        assert(e->key != NULL);
+
+        if (l.record != (e->record_id != 0) || l.child != (e->child_id != 0))
+            return fail(EINVAL);
+    }
+
+    isam_encode_uint(dest, 4, KIND);
+    isam_encode_uint(dest + 4, 2, p->count);
+    dest[6] = (unsigned char)id;
+    dest[7] = p->level;
+    isam_encode_uint(dest + 8, 8, p->final_child);
+    unsigned char *pos = dest + HEADER;
+    for (size_t i = 0; i < p->count; i++, pos += l.stride) {
+        const struct isam_node_entry *e = &p->entries[i];
+        memcpy(pos, e->key, l.key_len);
+        if (l.record)
+            isam_encode_uint(pos + l.key_len, 8, e->record_id);
+
+        if (l.child)
+            isam_encode_uint(pos + l.stride - 8, 8, e->child_id);
+    }
+
+    memset(pos, 0, PAYLOAD - p->count * l.stride);
+    return success;
+}
+
+status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
+    const unsigned char *src, size_t len, struct isam_node *out)
+{
+    assert(schema != NULL);
+    assert(id >= 1 && id <= ISAM_MAX_INDEXES);
+    assert(src != NULL);
+    assert(out != NULL);
+
+    if (len < ISAM_IDX_PAGE_SIZE)
+        return fail(EIO);
+
+    if (isam_decode_uint(src, 4) != KIND || src[6] != id)
+        return fail(EIO);
+
+    struct layout l;
+    if (!layout(schema, id, src[7], &l))
+        return failure;
+
+    size_t count = isam_decode_uint(src + 4, 2);
+    uint64_t final_child = isam_decode_uint(src + 8, 8);
+    if (count > PAYLOAD / l.stride || (!l.child && !count) ||
+        l.child != (final_child != 0))
+        return fail(EIO);
+
+    /* Validate every stored ID before publishing any borrowed keys. */
+    const unsigned char *pos = src + HEADER;
+    for (size_t i = 0; i < count; i++, pos += l.stride) {
+        if (isam_all_zero(pos + l.key_len, 8) ||
+            (l.record && l.child && isam_all_zero(pos + l.stride - 8, 8)))
+            return fail(EIO);
+    }
+
+    size_t slack = PAYLOAD - count * l.stride;
+    if (slack && !isam_all_zero(pos, slack))
+        return fail(EIO);
+
+    out->count = count;
+    out->level = src[7];
+    out->final_child = final_child;
+    pos = src + HEADER;
+    for (size_t i = 0; i < count; i++, pos += l.stride) {
+        struct isam_node_entry *e = &out->entries[i];
+        e->key = pos;
+        e->record_id = l.record ? isam_decode_uint(pos + l.key_len, 8) : 0;
+        e->child_id = l.child ? isam_decode_uint(pos + l.stride - 8, 8) : 0;
+    }
+
+    return success;
+}

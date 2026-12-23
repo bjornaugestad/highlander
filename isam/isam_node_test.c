@@ -1,0 +1,215 @@
+#include "isam_node.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef CHECK_ISAM
+
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "%s:%d: %s (errno %d)\n", __func__, __LINE__, \
+            #expr, errno); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+enum { PAGE = 4096 };
+static const unsigned char leaf[PAGE] = {
+    4,0,0,0, 1,0, 1,0, 0,0,0,0,0,0,0,0,
+    0xfa,0,0xbc, 1,2,3,4,5,6,7,8
+};
+static const unsigned char branch[PAGE] = {
+    4,0,0,0, 1,0, 1,2, 9,8,7,6,5,4,0,0,
+    0xfa,0,0xbc, 8,7,6,5,4,3,0,0
+};
+static const unsigned char duplicates[PAGE] = {
+    4,0,0,0, 1,0, 64,2, 9,8,7,6,5,4,0,0,
+    0xfa,0,0xbc, 1,2,3,4,5,6,7,8, 8,7,6,5,4,3,0,0
+};
+
+static struct isam_schema *fixture(size_t k)
+{
+    struct isam_schema *s = isam_schema_new(SIZE_MAX, SIZE_MAX);
+    CHECK(s != NULL);
+    CHECK(isam_schema_add_primary(s, ISAM_INDEX_UNIQUE));
+    for (uint32_t i = 2; i <= 64; i++) {
+        uint32_t id;
+        CHECK(isam_schema_add_index(s, ISAM_INDEX_DUPLICATES, &id));
+        CHECK(id == i);
+    }
+
+    if (k != 0) {
+        CHECK(isam_schema_add_index_part(s, 1, 0, k, ISAM_KEY_BYTES));
+        CHECK(isam_schema_add_index_part(s, 64, 0, k, ISAM_KEY_BYTES));
+    }
+
+    return s;
+}
+
+static void reject(const struct isam_schema *s, uint32_t id,
+    const unsigned char *src, size_t len, int error)
+{
+    struct isam_node out = { .count = 42, .final_child = 99 };
+    unsigned char before[sizeof out];
+    memcpy(before, &out, sizeof out);
+    errno = 0;
+    CHECK(!isam_node_decode(s, id, src, len, &out));
+    CHECK(errno == error);
+    CHECK(memcmp(&out, before, sizeof out) == 0);
+}
+
+static void reject_input(const struct isam_schema *s, uint32_t id,
+    const struct isam_node *p, size_t len, int error)
+{
+    unsigned char page[PAGE], before[PAGE];
+    memset(page, 0xa5, sizeof page);
+    memcpy(before, page, sizeof page);
+    errno = 0;
+    CHECK(!isam_node_encode(s, id, p, page, len));
+    CHECK(errno == error);
+    CHECK(memcmp(page, before, sizeof page) == 0);
+}
+
+static void literal(const struct isam_schema *s, const unsigned char *expected)
+{
+    uint32_t id = expected[6];
+    uint8_t level = expected[7];
+    static const unsigned char key[] = { 0xfa, 0, 0xbc };
+    struct isam_node p = {
+        .count = 1, .level = level,
+        .final_child = level ? UINT64_C(0x040506070809) : 0,
+        .entries = {{
+            .key = key,
+            .record_id = expected == branch ? 0 : UINT64_C(0x0807060504030201),
+            .child_id = level ? UINT64_C(0x030405060708) : 0
+        }}
+    };
+    _Alignas(uint64_t) unsigned char buf[PAGE + 2];
+    for (size_t offset = 0; offset <= 1; offset++) {
+        memset(buf, 0xa5, sizeof buf);
+        unsigned char *page = buf + offset;
+        CHECK(isam_node_encode(s, id, &p, page, PAGE));
+        CHECK(memcmp(page, expected, PAGE) == 0);
+        CHECK(buf[offset + PAGE] == 0xa5 && (!offset || buf[0] == 0xa5));
+        struct isam_node out;
+        CHECK(isam_node_decode(s, id, page, PAGE, &out));
+        CHECK(out.count == 1 && out.level == level);
+        CHECK(out.final_child == p.final_child);
+        CHECK(out.entries[0].key == page + 16);
+        CHECK(out.entries[0].record_id == p.entries[0].record_id);
+        CHECK(out.entries[0].child_id == p.entries[0].child_id);
+    }
+
+    reject_input(s, id, &p, PAGE - 1, ENOBUFS);
+    reject(s, id, expected, PAGE - 1, EIO);
+    reject(s, id, expected, 0, EIO);
+    reject(s, id == 1 ? 64 : 1, expected, PAGE, EIO);
+    const size_t offsets[] = { 0, 3, 5, 6, PAGE - 1 };
+    for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+        memcpy(buf, expected, PAGE);
+        buf[offsets[i]] ^= 0xff;
+        reject(s, id, buf, PAGE, EIO);
+    }
+
+    size_t end = expected == duplicates ? 35 : 27;
+    memcpy(buf, expected, PAGE);
+    buf[end] = 1;
+    reject(s, id, buf, PAGE, EIO);
+    for (size_t pos = 19; pos < end; pos += 8) {
+        memcpy(buf, expected, PAGE);
+        memset(buf + pos, 0, 8);
+        reject(s, id, buf, PAGE, EIO);
+    }
+
+    memcpy(buf, expected, PAGE);
+    memset(buf + 8, level ? 0 : 1, 8);
+    reject(s, id, buf, PAGE, EIO);
+    p.final_child = level ? 0 : 1;
+    reject_input(s, id, &p, PAGE, EINVAL);
+}
+
+static void full(size_t k, uint32_t id, uint8_t level, size_t count)
+{
+    struct isam_schema *s = fixture(k);
+    unsigned char page[PAGE];
+    unsigned char keys[4096] = {0};
+    struct isam_node p = { .count = count, .level = level,
+        .final_child = level ? 1000 : 0 };
+    for (size_t i = 0; i < count; i++) {
+        keys[i * k + k - 1] = (unsigned char)(i * 256 / count);
+        p.entries[i].key = keys + i * k;
+        p.entries[i].record_id = level && id == 1 ? 0 : i + 1;
+        p.entries[i].child_id = level ? i + 100 : 0;
+    }
+
+    CHECK(isam_node_encode(s, id, &p, page, PAGE));
+    CHECK(page[4] == count % 256 && page[5] == count / 256);
+    struct isam_node out;
+    CHECK(isam_node_decode(s, id, page, PAGE, &out));
+    CHECK(out.count == count);
+    for (size_t i = 0; i < count; i++) {
+        CHECK(memcmp(out.entries[i].key, keys + i * k, k) == 0);
+        CHECK(out.entries[i].record_id == p.entries[i].record_id);
+        CHECK(out.entries[i].child_id == p.entries[i].child_id);
+    }
+
+    p.count++;
+    reject_input(s, id, &p, PAGE, ENOSPC);
+    page[4] = (unsigned char)(p.count % 256);
+    page[5] = (unsigned char)(p.count / 256);
+    reject(s, id, page, PAGE, EIO);
+    page[4] = (unsigned char)(count % 256);
+    page[5] = (unsigned char)(count / 256);
+    size_t last = 16 + (count - 1) * (k + (level && id == 64 ? 16 : 8));
+    memset(page + last + k, 0, 8);
+    reject(s, id, page, PAGE, EIO);
+    p.count--;
+    p.entries[count - 1].record_id = 0;
+    p.entries[count - 1].child_id = 0;
+    reject_input(s, id, &p, PAGE, EINVAL);
+    isam_schema_free(s);
+}
+
+int main(void)
+{
+    struct isam_schema *s = fixture(3);
+    literal(s, leaf);
+    literal(s, branch);
+    literal(s, duplicates);
+    struct isam_node p = {0}, out;
+    unsigned char page[PAGE] = {4,0,0,0, 0,0, 1};
+    reject(s, 1, page, PAGE, EIO);
+    reject_input(s, 1, &p, PAGE, EINVAL);
+    p.level = 1;
+    p.final_child = 17;
+    CHECK(isam_node_encode(s, 1, &p, page, PAGE));
+    CHECK(isam_node_decode(s, 1, page, PAGE, &out));
+    CHECK(out.count == 0 && out.level == 1 && out.final_child == 17);
+    isam_schema_free(s);
+
+    const size_t bad[] = { 0, 241, SIZE_MAX };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        s = fixture(bad[i]);
+        int error = bad[i] ? E2BIG : EINVAL;
+        reject_input(s, 1, &p, PAGE, error);
+        reject(s, 1, page, PAGE, error);
+        isam_schema_free(s);
+    }
+
+    for (size_t k = 1; k <= 240; k++) {
+        full(k, 1, 0, 4080 / (k + 8));
+        full(k, 64, 0, 4080 / (k + 8));
+        full(k, 1, 1, 4080 / (k + 8));
+        full(k, 64, 1, 4080 / (k + 16));
+    }
+    full(1, 64, 0, 453);
+    full(8, 1, 0, 255);
+    full(8, 1, 1, 255);
+    full(8, 64, 1, 170);
+    full(240, 64, 0, 16);
+    full(240, 1, 1, 16);
+    full(240, 64, 1, 15);
+    puts("ISAM BTREE-1 node bytes, capacity and corruption: OK");
+    return EXIT_SUCCESS;
+}
+#endif
