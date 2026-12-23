@@ -10,10 +10,11 @@ struct isam_idx_header {
     size_t record_len;
     uint64_t free_record_head;
     uint64_t free_page_head;
+    uint64_t roots[ISAM_MAX_INDEXES];
 };
 
 /*
- * Encode a version 1 dictionary page. destsize must be at least
+ * Encode a version 2 dictionary page. destsize must be at least
  * ISAM_IDX_PAGE_SIZE. Header must have positive record_len and distinct
  * heads if both are nonzero. Source and destination must not overlap.
  * On failure, dest is unchanged.
@@ -42,7 +43,7 @@ status_t isam_idx_create(
     const char *path,
     size_t record_len);
 
-/* Read the dictionary and validate file geometry and head bounds.
+/* Read the dictionary and validate file geometry and page references.
  * npages includes the dictionary. Both outputs are unchanged on failure.
  */
 status_t isam_idx_read_metadata(
@@ -62,6 +63,12 @@ status_t isam_idx_open(
     int *out_fd,
     struct isam_idx_header *out_header,
     uint64_t *out_npages);
+
+/* Exclusive access. Publish an initialized, owned tree for a defined
+ * index or zero to detach it. Reread both heads after allocation.
+ */
+status_t isam_idx_set_root(const struct isam_io_ops *ops, int fd,
+    uint32_t index_id, uint64_t root);
 
 /* Exclusive access required. Return a zeroed page, reusing free
  * pages first. Leave out_id unchanged on failure. After a failed

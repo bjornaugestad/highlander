@@ -1219,18 +1219,19 @@ static void check_bad_idx_header(const unsigned char *src, size_t srclen,
     assert(src != NULL);
     assert(expected != 0);
 
-    struct isam_idx_header header = {123, 456, 789};
+    struct isam_idx_header header = {123, 456, 789, {99}};
     status_t result = isam_idx_header_decode(src, srclen, &header);
     check(result == failure && errno == expected, "invalid index dictionary");
     check(header.record_len == 123 && header.free_record_head == 456 &&
-        header.free_page_head == 789, "index decode changed output on failure");
+        header.free_page_head == 789 && header.roots[0] == 99,
+        "index decode changed output on failure");
 }
 
 static void check_idx_header(void)
 {
     const unsigned char expected[4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 1, [13] = 0x10, [16] = 4
+        [8] = 2, [13] = 0x10, [16] = 4
     };
     unsigned char bytes[sizeof expected + 2];
     unsigned char *buf = bytes + 1;
@@ -1245,7 +1246,7 @@ static void check_idx_header(void)
     check(bytes[0] == 0xff && buf[sizeof expected] == 0xff,
         "index encode exceeded page");
 
-    struct isam_idx_header decoded = {123, 456, 789};
+    struct isam_idx_header decoded = {123, 456, 789, {99}};
     check(isam_idx_header_decode(buf, sizeof expected + 1, &decoded)
         == success && decoded.record_len == 4 &&
         decoded.free_record_head == 0 && decoded.free_page_head == 0,
@@ -1253,12 +1254,15 @@ static void check_idx_header(void)
 
     const unsigned char populated[4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 1, [13] = 0x10, [16] = 4, 3, 2, 1,
-        [24] = 5, 4, 3, 2, 1, [32] = 8, 7, 6, 5, 4
+        [8] = 2, [13] = 0x10, [16] = 4, 3, 2, 1,
+        [24] = 5, 4, 3, 2, 1, [32] = 8, 7, 6, 5, 4,
+        [40] = 7, 6, 5, 4, 3, 2, [544] = 9
     };
     header.record_len = 0x01020304;
     header.free_record_head = UINT64_C(0x0102030405);
     header.free_page_head = UINT64_C(0x0405060708);
+    header.roots[0] = UINT64_C(0x020304050607);
+    header.roots[63] = 9;
     check(isam_idx_header_encode(buf, sizeof expected, &header) == success,
         "encode populated dictionary");
     check(memcmp(buf, populated, sizeof populated) == 0,
@@ -1266,7 +1270,8 @@ static void check_idx_header(void)
     check(isam_idx_header_decode(populated, sizeof populated, &decoded)
         == success && decoded.record_len == header.record_len &&
         decoded.free_record_head == header.free_record_head &&
-        decoded.free_page_head == header.free_page_head,
+        decoded.free_page_head == header.free_page_head &&
+        !memcmp(decoded.roots, header.roots, sizeof header.roots),
         "decode populated dictionary");
 
     if (SIZE_MAX > UINT32_MAX && SSIZE_MAX > INT32_MAX) {
@@ -1287,8 +1292,8 @@ static void check_idx_header(void)
         unsigned char value;
         int error;
     } bad[] = {
-        {0, 'X', EINVAL}, {8, 2, ENOTSUP}, {13, 8, EIO},
-        {16, 0, EIO}, {40, 1, EIO}, {4095, 1, EIO}
+        {0, 'X', EINVAL}, {8, 1, ENOTSUP}, {13, 8, EIO},
+        {16, 0, EIO}, {552, 1, EIO}, {4095, 1, EIO}
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         memcpy(buf, expected, sizeof expected);
@@ -1309,6 +1314,14 @@ static void check_idx_header(void)
     buf[24] = 1;
     buf[32] = 1;
     check_bad_idx_header(buf, sizeof expected, EIO);
+    memcpy(buf, expected, sizeof expected);
+    buf[40] = buf[544] = 1;
+    check_bad_idx_header(buf, sizeof expected, EIO);
+    buf[40] = 0;
+    buf[24] = 1;
+    check_bad_idx_header(buf, sizeof expected, EIO);
+    memset(buf + 544, 0xff, 8);
+    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
 
     memcpy(buf, expected, sizeof expected);
     header.record_len = (size_t)SSIZE_MAX;
@@ -1386,7 +1399,7 @@ static void check_bad_idx_open(const struct isam_io_ops *ops,
     assert(expected != 0);
 
     int fd = -1;
-    struct isam_idx_header header = {123, 456, 789};
+    struct isam_idx_header header = {123, 456, 789, {99}};
     uint64_t npages = 321;
     status_t result = isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY,
         &fd, &header, &npages);
@@ -1441,7 +1454,7 @@ static void check_idx_lifecycle(void)
         header.free_page_head == 0 && npages == 1, "empty index metadata");
     const unsigned char expected[4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 1, [13] = 0x10, [16] = 4
+        [8] = 2, [13] = 0x10, [16] = 4
     };
     unsigned char bytes[sizeof expected];
     check(isam_io_read_exact(ops, fd, 0, bytes, sizeof bytes) == success &&
@@ -1467,7 +1480,7 @@ static void check_idx_lifecycle(void)
     check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
         "write out of range record head");
     check_bad_idx_open(ops, path, EIO);
-    header = (struct isam_idx_header){123, 456, 789};
+    header = (struct isam_idx_header){123, 456, 789, {99}};
     npages = 321;
     result = isam_idx_read_metadata(ops, fd, &header, &npages);
     check(result == failure && errno == EIO && npages == 321 &&
@@ -3656,6 +3669,110 @@ static void read_stored_schema(const char *directory, bool sparse)
     isam_env_free(env);
 }
 
+/* The sparse fixture defines only indexes 2 and 64. Both keys
+ * consist of two zero bytes for the single live, all-zero record.
+ */
+static void check_roots(const char *base, const char *dat, const char *idx,
+    struct isam_env *env)
+{
+    assert(base != NULL && dat != NULL && idx != NULL && env != NULL);
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    int data = open(dat, O_RDWR);
+    int fd = open(idx, O_RDWR);
+    unsigned char slots[18] = {0};
+    struct isam_check_error error;
+    check(data >= 0 && fd >= 0 &&
+        isam_io_write_exact(ops, data, 32768, slots, sizeof slots) &&
+        isam_idx_record_push(ops, fd, 2, 2) &&
+        isam_idx_record_push(ops, fd, 2, 1) &&
+        isam_check_pair(ops, base, &error), "all deleted, no roots");
+    uint64_t id;
+    slots[0] = 1;
+    check(isam_idx_record_pop(ops, fd, 2, &id) && id == 1 &&
+        isam_io_write_exact(ops, data, 32768, slots, 1) && !close(data),
+        "make slot 1 live");
+    check(!isam_check_pair(ops, base, &error) && errno == EIO,
+        "live record without trees");
+
+    /* An independent BTREE-1 leaf with record ID 1. */
+    unsigned char leaf[4096] = {4, [4] = 1, [6] = 2, [18] = 1};
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 2 &&
+        isam_io_write_exact(ops, fd, 8192, leaf, sizeof leaf) &&
+        isam_idx_set_root(ops, fd, 2, id), "publish index 2");
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 3 &&
+        isam_idx_page_release(ops, fd, id), "prepare free head");
+    struct isam_idx_header h;
+    uint64_t pages;
+    check(isam_idx_read_metadata(ops, fd, &h, &pages) &&
+        h.free_page_head == 3 && h.roots[1] == 2, "head before reuse");
+    leaf[6] = 64;
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 3 &&
+        isam_io_write_exact(ops, fd, 12288, leaf, sizeof leaf),
+        "reuse free head for index 64");
+
+    struct isam_io_ops fault = *ops;
+    fault.read_at = fail_header_read;
+    check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EIO,
+        "root read failure");
+    fault = *ops;
+    fault.get_size = fail_idx_size;
+    check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EACCES,
+        "root geometry failure");
+    struct insert_fixture writer = { .max_write = 41 };
+    fault = *ops;
+    fault.context = &writer;
+    fault.write_at = insert_fixture_write;
+    check(!isam_idx_set_root(&fault, fd, 64, id) && errno == ENOSPC,
+        "root write failure");
+    writer.budget = 4096;
+    check(isam_idx_set_root(&fault, fd, 64, id) && !writer.budget &&
+        close(fd) == 0, "publish last root with short writes");
+    check(isam_idx_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd, &h, &pages) &&
+        pages == 4 && !h.free_page_head && h.free_record_head == 1 &&
+        h.roots[1] == 2 && h.roots[63] == 3 &&
+        isam_check_pair(ops, base, &error), "roots after head reuse and reopen");
+    check_pair_io(base);
+    check_list_damage(base, idx, 544, 4, 0, 0);
+    check_list_damage(base, idx, 544, 1, 0, 0);
+    check_list_damage(base, idx, 544, 2, 0, 0);
+    check_list_damage(base, idx, 544, 0, 0, 0);
+    check_list_damage(base, idx, 12288 + 6, 2, 3, 0);
+    check_list_damage(base, idx, 8192 + 18, 3, 2, 0);
+
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 4 &&
+        !isam_check_pair(ops, base, &error) && errno == EIO &&
+        error.page == 4, "orphan after two trees");
+    struct isam_file *file = isam_file_new();
+    check(file && pwrite(fd, "\004", 1, 40) == 1 &&
+        !isam_file_open(file, env, "data") && errno == EIO &&
+        !isam_check_pair(ops, base, &error) && errno == EIO &&
+        pwrite(fd, "\000", 1, 40) == 1, "root without definition");
+    check(isam_idx_page_release(ops, fd, id) &&
+        isam_file_open(file, env, "data") && isam_file_close(file) &&
+        isam_check_pair(ops, base, &error), "trees and both lists");
+    isam_file_free(file);
+    check_list_damage(base, idx, 544, 4, 0, 0);
+    check(isam_idx_set_root(ops, fd, 64, 0) &&
+        isam_idx_page_release(ops, fd, 3) &&
+        isam_idx_read_metadata(ops, fd, &h, &pages) &&
+        !h.roots[63] && h.roots[1] == 2 && h.free_page_head == 4 &&
+        h.free_record_head == 1, "detach root before release");
+    /* A damaged root refers to a listed page, not the head. */
+    check(pwrite(fd, "\003", 1, 544) == 1 &&
+        !isam_check_pair(ops, base, &error) && errno == EIO &&
+        error.page == 3, "root already owned by the free list");
+    id = 999;
+    check(!isam_idx_page_alloc(ops, fd, &id) && errno == EIO && id == 999,
+        "never allocate a listed root");
+    check(pwrite(fd, "\000", 1, 544) == 1, "restore detached root");
+    writer.budget = 49;
+    check(!isam_idx_set_root(&fault, fd, 2, 0) && errno == ENOSPC &&
+        !writer.budget, "partial dictionary write reports failure");
+    check(close(fd) == 0, "discard damaged dictionary");
+    puts("ISAM persistent roots, allocator reuse and paired tree checks: OK");
+}
+
 static void check_stored_definitions(const char *program)
 {
     assert(program != NULL && *program != '\0');
@@ -3804,6 +3921,7 @@ static void check_stored_definitions(const char *program)
     check(close(fd) == 0 && isam_check_pair(&ops, base, &error),
         "check schema with gaps");
     run_persistence_process(program, "--schema-sparse", dir);
+    check_roots(base, dat, idx, env);
     check(unlink(dat) == 0 && unlink(idx) == 0, "remove sparse schema");
     puts("ISAM schema discovery across exec, full and sparse: OK");
 

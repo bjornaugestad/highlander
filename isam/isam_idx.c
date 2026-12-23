@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 
-/* IDX-DICT-1 in DESIGN.md. */
+/* IDX-DICT-2 in DESIGN.md. */
 enum {
     MAGIC_LEN = 8,
     VERSION_OFFSET = 8,
@@ -11,13 +11,15 @@ enum {
     RECORD_LEN_OFFSET = 16,
     FREE_RECORD_HEAD_OFFSET = 24,
     FREE_PAGE_HEAD_OFFSET = 32,
-    RESERVED_OFFSET = 40,
-    FORMAT_VERSION = 1
+    ROOTS_OFFSET = 40,
+    RESERVED_OFFSET = ROOTS_OFFSET + ISAM_MAX_INDEXES * 8,
+    FORMAT_VERSION = 2
 };
 
 static const unsigned char magic[] = "HISAMIDX";
 
 _Static_assert(sizeof magic - 1 == MAGIC_LEN, "Invalid index magic length");
+_Static_assert(RESERVED_OFFSET == 552, "Unexpected root array size");
 _Static_assert(RESERVED_OFFSET < ISAM_IDX_PAGE_SIZE, "Invalid dictionary layout");
 
 /* Prove that the entire referenced page fits in off_t. Zero is allowed. */
@@ -28,6 +30,30 @@ static status_t validate_page_id(uint64_t page_id)
     if (__builtin_mul_overflow(page_id, ISAM_IDX_PAGE_SIZE, &offset) ||
         __builtin_add_overflow(offset, ISAM_IDX_PAGE_SIZE, &end))
         return fail(EOVERFLOW);
+
+    return success;
+}
+
+static status_t validate_roots(const struct isam_idx_header *header)
+{
+    assert(header != NULL);
+
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+        uint64_t root = header->roots[i];
+        if (!root)
+            continue;
+
+        if (!validate_page_id(root))
+            return failure;
+
+        if (root == header->free_record_head || root == header->free_page_head)
+            return fail(EIO);
+
+        for (size_t j = 0; j < i; j++) {
+            if (root == header->roots[j])
+                return fail(EIO);
+        }
+    }
 
     return success;
 }
@@ -51,7 +77,7 @@ status_t isam_idx_header_encode(
 
     if (!isam_validate_record_len(disk_len) ||
         !validate_page_id(header->free_record_head) ||
-        !validate_page_id(header->free_page_head))
+        !validate_page_id(header->free_page_head) || !validate_roots(header))
         return failure;
 
     unsigned char *buf = dest;
@@ -62,6 +88,9 @@ status_t isam_idx_header_encode(
     isam_encode_uint(buf + RECORD_LEN_OFFSET, 8, disk_len);
     isam_encode_uint(buf + FREE_RECORD_HEAD_OFFSET, 8, header->free_record_head);
     isam_encode_uint(buf + FREE_PAGE_HEAD_OFFSET, 8, header->free_page_head);
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
+        isam_encode_uint(buf + ROOTS_OFFSET + 8 * i, 8, header->roots[i]);
+
     return success;
 }
 
@@ -101,9 +130,18 @@ status_t isam_idx_header_decode(
         !validate_page_id(free_page_head))
         return failure;
 
-    out_header->record_len = (size_t)record_len;
-    out_header->free_record_head = free_record_head;
-    out_header->free_page_head = free_page_head;
+    struct isam_idx_header header = {
+        .record_len = (size_t)record_len,
+        .free_record_head = free_record_head,
+        .free_page_head = free_page_head
+    };
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
+        header.roots[i] = isam_decode_uint(buf + ROOTS_OFFSET + 8 * i, 8);
+
+    if (!validate_roots(&header))
+        return failure;
+
+    *out_header = header;
     return success;
 }
 
@@ -173,6 +211,11 @@ status_t isam_idx_read_metadata(
 
     if (header.free_record_head >= npages || header.free_page_head >= npages)
         return fail(EIO);
+
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+        if (header.roots[i] >= npages)
+            return fail(EIO);
+    }
 
     *out_header = header;
     *out_npages = npages;

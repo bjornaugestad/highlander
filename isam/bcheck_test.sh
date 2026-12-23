@@ -46,6 +46,14 @@ check_pair()
     chmod 600 "$dat" "$idx"
 }
 
+# Reject the old dictionary and nonzero reserved bytes.
+printf '\001' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
+check_pair 1 "$@"
+printf '\002' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
+printf '\001' | dd of="$idx" bs=1 seek=552 conv=notrunc 2>/dev/null
+check_pair 1 "$@"
+printf '\000' | dd of="$idx" bs=1 seek=552 conv=notrunc 2>/dev/null
+
 # A torn application counter must fail without modifying either file.
 printf '\001' | dd of="$dat" bs=1 seek=48 conv=notrunc 2>/dev/null
 check_pair 1 "$@"

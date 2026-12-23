@@ -5,16 +5,17 @@ Status: standalone prototype through 0043d (read-only schema discovery).
 0044a2 narrows the design to one owner process per environment.
 Ownership and concurrency are future requirements. Keep serializing
 access externally. 0044b specifies fixed-width B+ tree nodes.
-0044c implements the BTREE-1 codec in memory. No tree roots are
-published in the dictionary yet. 0045 adds single-leaf operations and an
+0044c implements the BTREE-1 codec in memory.
+0045 adds single-leaf operations and an
 independent model. 0046 checks separator order and routes within
 one internal node. 0047 adds private read-only tree lookup with
 a caller-supplied root. 0048 inserts into existing non-full leaves.
 0049a and 0049b split leaves and internal nodes in memory.
 0049c propagates splits one level at a time into caller buffers.
 0049d1 validates a stable tree with a caller-supplied root and
-shared page ownership set. Next is dictionary and bcheck integration
-(0049d2). No split pages are written yet.
+shared page ownership set. 0049d2 stores roots in IDX-DICT-2 and
+checks all trees and both lists together. Recreate old scratch
+files. First-root allocation and split writes follow in 0049e.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -59,7 +60,7 @@ C-ISAM are not promised.
 | Text comparison | Private callback, two byte lengths, context and error propagation |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT v3, 32768-byte prefix, older versions rejected |
-| Index dictionary | 4096-byte HISAMIDX version 1 codec and private file lifecycle, geometry and head bounds |
+| Index dictionary | 4096-byte HISAMIDX v2, 64 root slots, geometry and reference bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
 | Free record IDs | LIFO stack in .idx shared by delete and insert |
 | Data file | Exclusive creation, open/close, geometry validation |
@@ -78,7 +79,8 @@ indexed files reject record mutations with ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions and cursor
 searches remain ENOSYS stubs. isam_check(path) checks one physical
 data file. Run bcheck
-with the base name to verify both files, including free lists.
+with the base name to verify both files, including free lists and
+tree structure. Checking keys against records follows in 0053.
 Exclude writers during either check. No automatic repair.
 
 Slot allocation has no persistent counter. A slot is
@@ -110,9 +112,9 @@ comes from the same backup. Exclude writers and retain both files.
 A clean check cannot prove that a live payload survived a failed
 update. There is no repair or recovery tool yet.
 
-The 0030f checker accounts for every index page after page zero
-as allocation metadata. Any new persistent page kind must extend
-that traversal and its corruption tests in the same milestone.
+The checker accounts for every index page after page zero exactly
+once, as allocation metadata or a tree node. Extend that traversal
+and its corruption tests with each new persistent page kind.
 
 ## First milestone (complete)
 

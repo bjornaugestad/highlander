@@ -259,8 +259,8 @@ bcheck coverage and corruption tests with each persistent structure.
       See isam_split_test.c for cascades, read errors and depth limits.
 - [x] 0049d1: Validate one stable tree, including page ownership,
       exact bounds, leaf order and physical slot bounds.
-- [ ] 0049d2: Review root storage and implement dictionary and bcheck
-      support together before publishing trees.
+- [x] 0049d2: Store 64 roots in IDX-DICT-2. Check page ownership
+      across both lists and all trees in bcheck.
 - [ ] 0049e: Allocate the first root and persist splits and root growth.
 - [ ] 0049f: Exercise multilevel splits, reopen and I/O failures.
       Verify the full tree against the independent model.

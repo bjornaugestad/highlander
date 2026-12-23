@@ -177,13 +177,18 @@ status_t isam_file_open(
         goto discard_schema;
     }
 
+    bool indexed = false;
     for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
-        if (isam_schema_get_index(schema, id) != NULL) {
-            p->indexed = true;
-            break;
+        if (isam_schema_get_index(schema, id) != NULL)
+            indexed = true;
+        else if (header.roots[id - 1]) {
+            (void)isam_io_close(ops, idx_fd);
+            cause = EIO;
+            goto discard_schema;
         }
     }
 
+    p->indexed = indexed;
     p->schema = schema;
     p->env = env;
     p->dat_fd = dat_fd;

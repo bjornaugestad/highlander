@@ -93,20 +93,14 @@ status_t isam_check(const char *path)
     return isam_check_io(isam_io_posix_ops(), path);
 }
 
-static status_t check_components(const struct isam_io_ops *ops,
-    int dat_fd, int idx_fd, struct isam_check_error *error)
+static status_t check_index(const struct isam_io_ops *ops, int dat_fd,
+    int idx_fd, const struct isam_schema *schema, uint64_t nslots,
+    struct isam_check_error *error)
 {
     assert(ops != NULL && dat_fd >= 0 && idx_fd >= 0);
-    assert(error != NULL);
-
-    struct isam_schema *schema;
-    uint64_t nslots;
-    *error = (struct isam_check_error){".dat", "metadata or geometry", 0, 0};
-    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
-        return failure;
+    assert(schema != NULL && error != NULL);
 
     size_t len = isam_schema_get_min_len(schema);
-    isam_schema_free(schema);
 
     struct isam_idx_header header;
     uint64_t npages;
@@ -124,7 +118,7 @@ static status_t check_components(const struct isam_io_ops *ops,
     if (records == NULL)
         return failure;
 
-    status_t result = isam_check_lists(ops, idx_fd, &header, npages,
+    status_t result = isam_check_pages(ops, idx_fd, schema, &header, npages,
         nslots, records, error);
     if (result) {
         *error = (struct isam_check_error){".dat", "slot geometry", 0, 0};
@@ -133,6 +127,27 @@ static status_t check_components(const struct isam_io_ops *ops,
 
     int cause = errno;
     isam_bitset_free(records);
+    if (!result)
+        return fail(cause);
+
+    return success;
+}
+
+static status_t check_components(const struct isam_io_ops *ops,
+    int dat_fd, int idx_fd, struct isam_check_error *error)
+{
+    assert(ops != NULL && dat_fd >= 0 && idx_fd >= 0);
+    assert(error != NULL);
+
+    struct isam_schema *schema;
+    uint64_t nslots;
+    *error = (struct isam_check_error){".dat", "metadata or geometry", 0, 0};
+    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
+        return failure;
+
+    status_t result = check_index(ops, dat_fd, idx_fd, schema, nslots, error);
+    int cause = errno;
+    isam_schema_free(schema);
     if (!result)
         return fail(cause);
 

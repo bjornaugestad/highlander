@@ -120,10 +120,10 @@ short and failed I/O and checker consistency.
 ### HI-IDX-001
 
 Source: Maintainer approval of 4096-byte pages and dictionary design;
-DESIGN.md, IDX-DICT-1.
-Rule: Encode/decode the version 1 dictionary independently of disk
+DESIGN.md, IDX-DICT-2.
+Rule: Encode/decode the version 2 dictionary independently of disk
 I/O, with explicit little-endian fields and reserved bytes zero.
-Given: A valid dictionary with two independent list heads.
+Given: A valid dictionary with two independent list heads and 64 root slots.
 When: Encode and decode it.
 Expect: Exactly 4096 encoded bytes and identical logical values.
 Given: A short or invalid dictionary, an unsupported version, or
@@ -137,6 +137,9 @@ exclusive creation persists the dictionary and that opening checks
 page geometry and list-head bounds, with no change to the format.
 Pairing by base name was added in 0030e. Shared identity
 and recovery remain open.
+Test (0049d2): Reuse the free-list head and publish one root.
+Reopen and verify both heads and all other roots. Reject roots
+without definitions, missing trees, collisions and unreachable pages.
 
 ### HI-IDX-002
 
@@ -542,7 +545,7 @@ Given: Two index roots and a free page from an earlier drop.
 When: Force one node allocation and reopen.
 Expect: Reuse leaves file length unchanged. Each tree keeps its own
 references.
-Decision: Existing page reuse covers allocation only. See
+Decision: Share the checker page set across trees and lists. See
 CIS72-FREE-NODE.
 Test: Extend allocator checks to prove reachability and disjointness of
 both trees, metadata, free pages and record-stack pages.

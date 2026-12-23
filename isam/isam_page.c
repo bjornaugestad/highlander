@@ -1,4 +1,5 @@
 #include "isam_idx.h"
+#include "isam_node.h"
 #include "isam_bitset.h"
 #include "isam_check_internal.h"
 #include "isam_codec.h"
@@ -40,6 +41,37 @@ static status_t write_dictionary(const struct isam_io_ops *ops, int fd,
         return failure;
 
     return isam_io_write_exact(ops, fd, 0, buf, sizeof buf);
+}
+
+status_t isam_idx_set_root(const struct isam_io_ops *ops, int fd,
+    uint32_t index_id, uint64_t root)
+{
+    assert(ops != NULL && fd >= 0);
+    assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
+
+    /* Allocation may have consumed a list head. */
+    struct isam_idx_header header;
+    uint64_t npages;
+    if (!isam_idx_read_metadata(ops, fd, &header, &npages))
+        return failure;
+
+    if (root >= npages)
+        return fail(EIO);
+
+    header.roots[index_id - 1] = root;
+    return write_dictionary(ops, fd, &header);
+}
+
+static bool is_root(const struct isam_idx_header *header, uint64_t id)
+{
+    assert(header != NULL && id > 0);
+
+    for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
+        if (header->roots[i] == id)
+            return true;
+    }
+
+    return false;
 }
 
 static status_t read_list(const struct isam_io_ops *ops, int fd,
@@ -136,6 +168,9 @@ status_t isam_idx_page_alloc(const struct isam_io_ops *ops, int fd,
             count--;
             unsigned char *entry = buf + IDS + count * 8;
             id = isam_decode_uint(entry, 8);
+            if (is_root(&header, id))
+                return fail(EIO);
+
             if (!check_marker(ops, fd, id, head, count))
                 return failure;
 
@@ -167,7 +202,8 @@ status_t isam_idx_page_release(const struct isam_io_ops *ops, int fd,
         return failure;
 
     uint64_t head = header.free_page_head;
-    if (id >= npages || id == head || id == header.free_record_head)
+    if (id >= npages || id == head || id == header.free_record_head ||
+        is_root(&header, id))
         return fail(EIO);
 
     unsigned char page[ISAM_IDX_PAGE_SIZE];
@@ -390,18 +426,20 @@ status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
     return read_top(ops, fd, nslots, out_id, 1);
 }
 
-/* Both walks share one set of page IDs. A second visit is either
+/* All lists and trees share one set of page IDs. A second visit is either
  * a cycle or a page with more than one owner.
  */
-static status_t walk_lists(const struct isam_io_ops *ops, int fd,
+static status_t walk_pages(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema,
     const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
     struct isam_bitset *records, struct isam_bitset *pages,
     struct isam_check_error *error)
 {
     assert(ops != NULL && fd >= 0 && header != NULL && npages > 0);
-    assert(records != NULL && pages != NULL && error != NULL);
+    assert(schema != NULL && records != NULL && pages != NULL && error != NULL);
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    uint64_t nfree = 0;
     uint64_t id = header->free_record_head;
     while (id != 0) {
         error->page = id;
@@ -419,6 +457,8 @@ static status_t walk_lists(const struct isam_io_ops *ops, int fd,
             error->reason = "duplicate free record";
             if (!isam_bitset_mark(records, error->record))
                 return failure;
+
+            nfree++;
         }
 
         error->record = 0;
@@ -452,6 +492,27 @@ static status_t walk_lists(const struct isam_io_ops *ops, int fd,
         id = isam_decode_uint(buf + NEXT, 8);
     }
 
+    /* Each free ID was marked once. check_slots verifies the list
+     * against the data file before the pair can pass. */
+    assert(nfree <= nslots);
+
+    for (uint32_t index = 1; index <= ISAM_MAX_INDEXES; index++) {
+        uint64_t root = header->roots[index - 1];
+        bool defined = isam_schema_get_index(schema, index) != NULL;
+        error->page = root;
+        error->reason = "root inconsistent with schema or record count";
+        if ((root != 0) != (defined && nfree < nslots))
+            return fail(EIO);
+
+        if (!root)
+            continue;
+
+        struct isam_tree tree = {ops, fd, schema, index, npages, root};
+        error->reason = "check tree at root";
+        if (!isam_tree_check(&tree, nslots, pages))
+            return failure;
+    }
+
     for (id = 1; id < npages; id++) {
         if (!isam_bitset_has(pages, id)) {
             error->page = id;
@@ -463,19 +524,20 @@ static status_t walk_lists(const struct isam_io_ops *ops, int fd,
     return success;
 }
 
-status_t isam_check_lists(const struct isam_io_ops *ops, int fd,
+status_t isam_check_pages(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema,
     const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
     struct isam_bitset *records, struct isam_check_error *error)
 {
     assert(ops != NULL && fd >= 0 && header != NULL && npages > 0);
-    assert(records != NULL && error != NULL);
+    assert(schema != NULL && records != NULL && error != NULL);
 
     error->reason = "allocate page bitset";
     struct isam_bitset *pages = isam_bitset_new(npages - 1);
     if (pages == NULL)
         return failure;
 
-    status_t result = walk_lists(ops, fd, header, npages, nslots,
+    status_t result = walk_pages(ops, fd, schema, header, npages, nslots,
         records, pages, error);
     int cause = errno;
     isam_bitset_free(pages);

@@ -21,7 +21,7 @@ Highlander decisions.
 ### Free-space allocation
 
 0030a through 0030f implement the reviewed fixed-slot policy.
-See IDX-DICT-1, IDX-FREE-1, IDX-RECORD-1 and the final two 0030
+See IDX-DICT-2, IDX-FREE-1, IDX-RECORD-1 and the final two 0030
 sections for the current contracts. Earlier descriptions of
 append-only insertion and single-file operation are historical.
 Slot state determines liveness. The persistent record list must
@@ -798,7 +798,7 @@ identifiers and 4096-byte pages rather than the original documented
 512/1024-byte nodes. Derive the next append position from file
 geometry rather than duplicating the next-page counter on disk.
 
-### IDX-DICT-1
+### IDX-DICT-1 (superseded by IDX-DICT-2)
 
 | Offset | Width | Encoding | Field |
 | ------ | ----- | -------- | ----- |
@@ -1811,3 +1811,39 @@ levels, out-of-range IDs, incorrect separators and overlapping
 leaf ranges. Exercise short reads and fail each read in turn.
 Dictionary integration and orphan detection belong to 0049d2.
 Record liveness, coverage and key extraction belong to 0053.
+
+### IDX-DICT-2 (0049d2)
+
+C-ISAM 7.2 points from the dictionary to key descriptions (D-2)
+and stores a four-byte root number per key there (D-4). A root
+split creates a new root (2-18/19, Figure 2-10). Keeping the
+pointer with its description likely simplified locating each tree.
+The manual does not specify a root update protocol or empty sentinel.
+
+Keep movable roots. DEF-1 in .dat is authoritative for rebuild.
+Root IDs are derived state and belong in .idx. With 64 fixed slots
+they fit on page zero without an extra read or description pages.
+
+| Offset | Bytes | Contents |
+| ------ | ----- | -------- |
+| 0 | 8 | HISAMIDX |
+| 8 | 4 | Version 2 |
+| 12 | 28 | Page size, record length and both heads as in IDX-DICT-1 |
+| 40 | 512 | 64 unsigned LE 64-bit root page IDs |
+| 552 | 3544 | Reserved, zero |
+
+Index i uses offset 40 + 8 * (i - 1). No physical selector slot.
+Zero means no tree. Unused slots must be zero. Nonzero roots
+must be distinct, in range and different from both list heads.
+Reject version 1 with ENOTSUP. Recreate development fixtures.
+
+Under exclusive access, reread the current dictionary after
+allocation before changing one root. Reusing a list page can
+change the head. Writing a stale copy could free a live page.
+The caller supplies an owned, initialized tree or zero. No atomic
+publication or recovery guarantee. Automatic growth follows in 0049e.
+
+As in bcheck -i (A-3), check the pair read-only. Share one page
+set across both lists and all trees before rejecting orphans.
+For each definition require a tree exactly when live slots exist.
+Full key and record correspondence remains scheduled for 0053.
