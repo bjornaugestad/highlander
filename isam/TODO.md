@@ -90,8 +90,8 @@ For adaptations, keep the source rule and link the new contract.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
       Design .var allocation. Define multi-file commit durability.
-- [ ] Decide read isolation, promotion and cross-process
-      locking. Specify WAL ordering and the recovery boundary. List
+- [ ] Decide read isolation, promotion and environment ownership
+      enforcement. Specify WAL ordering and the recovery boundary. List
       each departure from C-ISAM with its reason in `DESIGN.md`.
 
 ## ISAM-04  Build and test the standalone library
@@ -234,10 +234,14 @@ bcheck coverage and corruption tests with each persistent structure.
       before introducing operations that change the stored schema.
 - [x] 0044a: Record the concurrency and administration contract in
       HI-CON-001 through HI-CON-005. Documentation only.
-- [ ] 0044b: Compare latch crabbing and B-link trees. Review split
-      publication, page reuse and WAL implications before deciding
-      node layout and capacity. Allow for future compression and
-      defer its implementation.
+- [x] 0044a2: Narrow ownership to one process per environment.
+      Record the first recovery strategy and the read-only contract.
+- [ ] 0044b: Specify leaf and internal layouts and capacity from
+      C-ISAM 2-14 to 2-22 and D-6. Work through separator equality,
+      duplicate runs, deletion and reuse. No concurrency code.
+- [ ] 0044c: Write failing node codec tests before implementation.
+      Check literal bytes, capacity boundaries, corrupt fields,
+      unused space and unaligned buffers in debug and release.
 - [ ] 0045: Leaf entries and record references. Start an independent
       sorted in-memory model for randomized checks.
 - [ ] 0046: Internal nodes with inclusive upper bounds and the
@@ -256,11 +260,19 @@ bcheck coverage and corruption tests with each persistent structure.
       and undo information before wiping. Remove only the matching
       duplicate ID. Carry rollback cases into transaction testing.
 
+For each step list valid transitions, observable failures and a
+reproducible test for each. Inject faults at each relevant I/O
+boundary. Distinguish detection today from future rollback guarantees.
+
 From 0045 onward, use repeatable seeds and log failing operations.
 Compare every supported operation against the model in batches,
 including reopen, slot reuse, index mutations and later updates.
 Check the complete ordered sequence of keys and IDs, failed lookups
 and counts. Avoid sharing the tree's comparison implementation.
+
+After 0053, review the B+ tree before adding concurrency. Try
+alternatives on separate Git branches only when needed. Reuse the
+same model, workload, seeds, fault cases and durability assumptions.
 
 ### Standalone utilities (0040a backlog)
 
@@ -307,13 +319,13 @@ contracts before implementation. Keep index logic in libisam.
 
 - [ ] Add memory, transactional and other test backends as needed.
 - [ ] Test variable-length growth, shrinkage and reuse across reopen.
-- [ ] Force B+ tree splits, merges and root changes with tiny pages.
+- [ ] Force splits, empty-page removal and root changes at low capacity.
       Compare lookups and scans with a sorted reference after each
       change. Test duplicate rejection in a secondary index.
 - [ ] Build the checker alongside the tree. Verify page ownership,
       free lists, record references and index contents both ways.
       Inject damage. Confirm check mode leaves every file unchanged.
-- [ ] If indexes are rebuildable, remove the index on a test copy.
+- [ ] Remove the index on a test copy.
       Rebuild and compare all records, variable bytes and ordered
       scans with the original. Include duplicate secondary keys.
 
@@ -335,15 +347,23 @@ contracts before implementation. Keep index logic in libisam.
       transaction, preserving keys until all dependent deletes are
       identified. Inject failures and verify rollback/recovery of the
       entire cascade, including every affected index (DESIGN.md 0029a).
-- [ ] Run HI-CON-003/004 across threads and processes. Test owner
-      death with and without a held mutex and repeat recovery.
+- [ ] Test HI-CON-003 with independent worker threads. Test HI-CON-004
+      with competing openers and owner restart. Time full index rebuild
+      separately from recovery of authoritative data.
 - [ ] Run HI-CON-005 during multi-file commits. Restore a snapshot,
       compare records and indexes and test maintenance exclusion.
-      Test replication restart at a known commit.
+- [ ] Later, test replication restart at a known commit.
+- [ ] Test HI-CON-006 across handles. Keep authorization outside ISAM.
 - [ ] Run debug, release and sanitizer tests. Measure throughput and
       commit latency under documented durability settings.
 
 ## ISAM-06  Integrate with Beep
+
+- [ ] Use Beep schema fixtures, then bdb_client against beepdbd.
+      Verify vote counters against committed votes under contention.
+      Keep the schema and migration code in Beep. Test
+      schema mismatches even when record sizes match. Keep the old
+      environment read-only until the new copy passes verification.
 
 - [ ] Exercise parallel `user_add()` and `user_get()` through the
       existing service API. Plan migration and rollback separately.

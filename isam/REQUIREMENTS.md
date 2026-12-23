@@ -994,7 +994,7 @@ record bounds, all IDs, gaps, flags, part order, offsets, lengths,
 types, direction and resolved byte order. Also verify the schema
 after a failed open followed by a successful retry.
 
-## ISAM-03: Concurrency and administration (0044a)
+## ISAM-03: Concurrency and administration (0044a2)
 
 ### C-ISAM 7.2 reference (October 2001, 000-7897B)
 
@@ -1014,12 +1014,16 @@ after a failed open followed by a successful retry.
    These passages do not specify an online snapshot algorithm or
    the internal protocol used during a concurrent tree split.
 
+4. Pages 4-8 to 4-9 and 8-44. isopen with ISINPUT opens one file
+   for reading. ISEXCLLOCK requests exclusive use. Manual islock
+   allows other programs to read while preventing their updates.
+   HI-CON-006 adds a coordinated environment-wide transition.
+
 ### Highlander acceptance cases
 
-Accepted targets, unimplemented. Run the concurrency cases with
-threads and with independent processes. Coordinate interleavings
-with barriers. Use a watchdog to detect hangs, not timing to infer
-that two operations overlapped.
+Accepted targets, unimplemented. Coordinate worker threads with
+barriers. Use a second process to test ownership and restart. A
+watchdog detects hangs. Timing alone cannot establish overlap.
 
 #### HI-CON-001 Independent writers
 
@@ -1043,7 +1047,7 @@ writing executable tests.
 #### HI-CON-003 Atomic multi-file transactions
 
 Provide ACID transactions across files within one environment.
-Use an application-managed user and comment deletion. Coordinate a
+Use a synthetic user and comment cascade. Coordinate a
 concurrent comment insert on the same user so that no committed
 orphan remains. A different user's independent transaction must be
 able to commit. Inject failure between files and during index
@@ -1054,11 +1058,13 @@ their isolation and cursor visibility before implementation.
 
 #### HI-CON-004 Owner death and recovery
 
-Terminate a writer while holding an internal mutex and separately
-after releasing it while retaining transaction locks. Recover twice.
-Check for orphaned locks, partially published data, stale page
-references and lost acknowledged commits. A survivor must never
-use inconsistent state as though recovery had succeeded.
+While one process owns the environment, a second process must fail
+to open it directly without changing its files. Verify handover
+after close. Kill the owner during an uncommitted change and again
+after an acknowledged commit. Recover under exclusive ownership.
+Interrupt a rebuild, restart and repeat recovery. Compare live
+records, ID state, free slots and ordered indexes with the committed
+reference state. Check that a new owner can resume writes safely.
 
 #### HI-CON-005 Online backup and checking
 
@@ -1071,3 +1077,12 @@ Reject a mixed pre-commit and post-commit pair. Verify that bcheck
 reports a deliberately damaged index in a disposable snapshot
 without altering it. Separate repair and rebuild may exclude other
 access to the affected files for the duration of maintenance.
+
+#### HI-CON-006 Read-only transition
+
+Pause a writer and request read-only mode. Reject new writes while
+the existing writer drains. Test both commit and rollback. Report
+success only once no writer remains. Reads must continue. Verify
+that record changes, ID reservations and schema changes fail with
+EROFS on existing and new handles while frozen. Verify normal writes
+after an authorized return to read/write mode.

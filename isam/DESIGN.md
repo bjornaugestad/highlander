@@ -468,21 +468,22 @@ transactional operations. Ordinary reads must not need a caller
 transaction. An explicit transaction spans multiple files within
 one environment. No such transaction is implemented yet.
 
-### Concurrency and administration (0044a)
+### Concurrency and administration (0044a2)
 
-Accepted direction for future work. This supersedes the earlier
-permission to serialize all writers. The current prototype still
-requires external serialization, including exclusion of writers
-during bcheck. No code or file format changes in 0044a.
+This revises 0044a. One process owns a live environment. Other
+processes can use the application service or a separate snapshot.
+This deliberately limits the direct multi-program access described
+in C-ISAM 7.2 (4-11 to 4-12). The Beep design routes requests through
+beepdbd. A single owner lets its workers share ordinary process-local
+state and lets recovery start with fresh state after process death.
+Enforce ownership across processes before recovery or normal use.
+The prototype still requires external serialization.
 
-**Scope.** Use one locking model and one recovery model for threads
-and processes sharing an environment. Independent writes must be
-able to progress in parallel, including within one file. Ordinary
-CRUD must not take a table lock, escalate to one or hold a global
-writer mutex for a transaction. Conflicting operations may wait or
-fail under the eventual conflict policy. Brief synchronization of
-a shared page, allocator or log position is compatible with this
-decision. See HI-CON-001 through HI-CON-005.
+Independent writer threads must make progress within the same file.
+Ownership lasts for the environment lifetime. It gives no worker
+exclusive use of the tables. Ordinary CRUD must never take a table
+lock, escalate to one or hold a global writer mutex for a transaction.
+Brief synchronization of a page, allocator or log position is allowed.
 
 **Rationale.** C-ISAM 7.2 illustrates the cost of file locking with
 updates to unrelated records (4-12). A short page latch protects a
@@ -493,16 +494,7 @@ A saved cursor path can become stale after a split or page reuse.
 Before reusing it, protect or revalidate the position under the
 chosen isolation rules.
 
-**Starting point.** Use PTHREAD_PROCESS_SHARED and
-PTHREAD_MUTEX_ROBUST in shared memory for internal mutexes. Treat
-EOWNERDEAD as ownership of possibly inconsistent state. Repair and
-validate it before calling pthread_mutex_consistent, or fail closed.
-An owner can also die after releasing the mutex while its transaction
-still holds logical locks. Recovery must handle both cases. The
-mutex attributes alone provide neither logical lock cleanup nor
-transaction rollback.
-
-**Promotion.** Only the owner may request an upgrade. A successful
+**Promotion.** Only the lock holder may request an upgrade. A successful
 upgrade retains protection continuously. Two readers that both wait
 for the other to release can deadlock. Define a conflict outcome
 before implementing promotion. Update locks, wait policy, deadlock
@@ -510,35 +502,42 @@ handling and the mapping of owners to threads and transactions
 remain open. Keep promotion on one resource distinct from escalation
 to a larger resource.
 
-**Administration.** Online backup and read-only bcheck need a
-consistent committed view across the files they inspect. A checker
-may use a snapshot of the actual index pages. Checking a newly
-rebuilt index alone cannot diagnose damage in the original index.
-Repair and rebuild may require exclusive access to affected files.
-The application coordinates related operations such as deleting a
-user and the user's comments. ISAM supplies the transaction boundary.
+**Administration.** The application decides who may request a mode
+change. To freeze an environment, stop admitting writes, drain
+existing writers through commit or rollback and keep serving reads.
+Apply the freeze to every caller, including the administrator.
+The application can serve reads from this environment while it
+migrates a copy. It supplies the expected tables and record versions.
+Equal record sizes alone cannot establish schema compatibility.
+Online backup and read-only bcheck still require a consistent view.
+Check original index pages to detect index damage. Repair or
+rebuild may require exclusive maintenance access to affected files.
 
-**Next review.** Before fixing the node layout in 0044b, compare
-latch crabbing and B-link trees against C-ISAM. Trace a reader
-crossing a split, a failed writer before parent publication, page
-reuse and rollback after another writer commits on the new page.
-Determine which fields, if any, are needed for navigation and WAL
-recovery. No sibling links, high keys, page log positions, capacity
-limits or snapshot algorithm are selected here.
+**Recovery.** After an unclean stop, recover the committed state
+of all authoritative files together, including schema and ID state.
+Initially rebuild all derived indexes and free lists before serving
+clients. Rebuild cannot correct an incomplete data transaction.
+A clean restart may reuse verified indexes. Decide how to detect a
+clean stop and handle interrupted recovery before implementing WAL.
+Measure rebuild time before considering selective or incremental
+recovery. Live rollback still has to preserve other committed writes.
+
+**First tree.** Follow 2-14 to 2-22 and D-6 for tree semantics.
+Use fixed-width entries per index and node type. Start without
+compression or sibling links. The manual does not establish the
+internal locking algorithm. Keep the initial tree tests serialized.
+Fixed entries make offsets and capacity directly testable. A search
+path suffices for traversal without maintaining extra links during
+splits and deletion. Revisit this choice if tests show a need.
+Before choosing synchronization, trace splits, stale paths, page
+reuse and rollback after another writer commits on a split page.
+Only try another algorithm to resolve a failing case or a measured
+bottleneck. Compare branches with the same tests and guarantees.
 
 Keep file operations independent of WAL or transaction policy.
 io_ops is the boundary for byte-level reads and writes; a future
 transactional backend may use it to stage or log byte modifications.
 No transactional backend, lock or checkpoint thread exists today.
-
-Physical rollback/redo must account for data and index changes,
-including B+ splits and allocation changes. An ordered logical
-change stream can carry complete before/after record images as
-required by undo, forward replay, replication or index rebuilding.
-These purposes need different guarantees. Rebuilding an index
-requires the live record set and key/collation definitions, not
-necessarily replaying a physical log backwards. Per-thread WAL
-sequencing, commit order and durability protocol remain open.
 
 ## ISAM-04: Record retrieval (0024)
 
