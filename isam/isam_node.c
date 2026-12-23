@@ -298,24 +298,30 @@ status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
 
 /* One buffer suffices because no key pointer survives a page read. */
 static status_t read_node(const struct isam_tree *p, uint64_t page,
-    unsigned char *buf, struct isam_node *node)
+    int level, unsigned char *buf, struct isam_node *node, off_t *offset)
 {
     assert(p != NULL && p->ops != NULL && p->fd >= 0);
     assert(p->schema != NULL && p->npages > 0);
     assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
-    assert(buf != NULL && node != NULL);
+    assert(level >= -1 && level < UINT8_MAX);
+    assert(buf != NULL && node != NULL && offset != NULL);
 
     if (!page || page >= p->npages)
         return fail(EIO);
 
-    off_t offset;
-    if (__builtin_mul_overflow(page, ISAM_IDX_PAGE_SIZE, &offset))
+    if (__builtin_mul_overflow(page, ISAM_IDX_PAGE_SIZE, offset))
         return fail(EOVERFLOW);
 
-    if (!isam_io_read_exact(p->ops, p->fd, offset, buf, ISAM_IDX_PAGE_SIZE))
+    if (!isam_io_read_exact(p->ops, p->fd, *offset, buf, ISAM_IDX_PAGE_SIZE))
         return failure;
 
-    return isam_node_decode(p->schema, p->index_id, buf, ISAM_IDX_PAGE_SIZE, node);
+    if (!isam_node_decode(p->schema, p->index_id, buf, ISAM_IDX_PAGE_SIZE, node))
+        return failure;
+
+    if (level < 0 ? !node->count : node->level != level)
+        return fail(EIO);
+
+    return isam_node_check_order(node, isam_schema_get_index(p->schema, p->index_id));
 }
 
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
@@ -347,13 +353,8 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     int level = -1, previous_level = -1;
     bool rightmost = false;
     for (;;) {
-        if (!read_node(p, page, buf, &node))
-            return failure;
-
-        if (level < 0 ? !node.count : node.level != level)
-            return fail(EIO);
-
-        if (!isam_node_check_order(&node, def))
+        off_t offset;
+        if (!read_node(p, page, level, buf, &node, &offset))
             return failure;
 
         size_t pos = node.count;
@@ -401,4 +402,52 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
         *out_record_id = node.entries[pos].record_id;
         return success;
     }
+}
+
+status_t isam_tree_insert(const struct isam_tree *p, const unsigned char *key,
+    uint64_t record_id)
+{
+    assert(p != NULL && p->ops != NULL);
+    assert(p->ops->read_at != NULL && p->ops->write_at != NULL);
+    assert(p->fd >= 0 && p->npages > 0);
+    assert(p->schema != NULL);
+    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && record_id != 0);
+
+    const struct isam_index_def *def = isam_schema_get_index(p->schema, p->index_id);
+    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
+
+    if (isam_index_def_get_key_len(def) > 240)
+        return fail(E2BIG);
+
+    if (!p->root)
+        return fail(ENOTSUP);
+
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    struct isam_node node;
+    uint64_t page = p->root;
+    int level = -1;
+    off_t offset;
+    for (;;) {
+        if (!read_node(p, page, level, buf, &node, &offset))
+            return failure;
+
+        if (!node.level)
+            break;
+
+        if (!isam_node_route(&node, def, key, ISAM_BOUND_PAIR, record_id, &page))
+            return failure;
+
+        level = node.level - 1;
+    }
+
+    if (!isam_leaf_insert(&node, def, key, record_id))
+        return failure;
+
+    /* The decoded entries still borrow keys from buf. */
+    unsigned char dest[ISAM_IDX_PAGE_SIZE];
+    if (!isam_node_encode(p->schema, p->index_id, &node, dest, sizeof dest))
+        return failure;
+
+    return isam_io_write_exact(p->ops, p->fd, offset, dest, sizeof dest);
 }

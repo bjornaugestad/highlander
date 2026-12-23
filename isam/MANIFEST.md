@@ -5,11 +5,12 @@ Status: standalone prototype through 0043d (read-only schema discovery).
 0044a2 narrows the design to one owner process per environment.
 Ownership and concurrency are future requirements. Keep serializing
 access externally. 0044b specifies fixed-width B+ tree nodes.
-0044c implements the BTREE-1 codec in memory. No tree pages are
-written to files yet. 0045 adds single-leaf operations and an
+0044c implements the BTREE-1 codec in memory. No tree roots are
+published in the dictionary yet. 0045 adds single-leaf operations and an
 independent model. 0046 checks separator order and routes within
 one internal node. 0047 adds private read-only tree lookup with
-a caller-supplied root. Next are tree inserts (0048). HI-IDX-004
+a caller-supplied root. 0048 inserts into existing non-full leaves.
+Root allocation and splits are next (0049). HI-IDX-004
 requires automatic index maintenance when CRUD is integrated.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

@@ -70,4 +70,11 @@ struct isam_tree {
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     enum isam_seek seek, uint64_t *out_record_id);
 
+/* Insert a full extracted key into an existing tree under exclusive
+ * caller control. ENOTSUP for no root, EEXIST for a collision and
+ * ENOSPC for a required split. A failed write may be partial.
+ */
+status_t isam_tree_insert(const struct isam_tree *p, const unsigned char *key,
+    uint64_t record_id);
+
 #endif

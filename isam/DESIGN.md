@@ -1684,3 +1684,28 @@ An internal root needs a separator. These path checks cannot prove
 global ownership, exact maxima or record liveness. Test malformed
 pages and inject failures on both descents. Only success publishes
 a record ID. ENOENT means no match, including an empty tree.
+
+### Insert into an existing non-full leaf (0048)
+
+C-ISAM 7.2 pp. 2-15 to 2-19, Figures 2-9 and 2-10, places
+record references at level zero and promotes a boundary on split.
+See CIS72-IDX-008 through 010 and HI-KEY-008. The following write
+set follows from BTREE-1, not a claim about Informix I/O.
+
+In a valid tree, routing into a bounded child implies the new entry
+is at most its existing maximum. Its maximum cannot change. Only a
+final child can grow past the local bounds, and it has no separator.
+This holds at each level. Without a split only the leaf needs writing.
+
+Use pair routing and the same path checks as lookup. Encode into
+a second buffer because decoded keys borrow the first page. Check
+for a collision before reporting a full leaf. No write on either
+error. Root zero needs allocation (ENOTSUP for now). Leave splitting
+(ENOSPC), allocation and root growth to 0049. No dictionary changes.
+The private operation assumes a stable tree and an unused record
+reference supplied by the caller. It does not sync or roll back.
+A failed write may leave a partial page. Do not publish indexed CRUD.
+
+Compare all leaves with a sorted model after each insert, including
+reused low IDs and descending order. Check unaffected page bytes,
+reopen a disposable page image and inject read and write failures.

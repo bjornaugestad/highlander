@@ -249,8 +249,10 @@ bcheck coverage and corruption tests with each persistent structure.
       greater-than branch. See routing() and routing_model().
 - [x] 0047: Read-only tree lookup, misses and boundary matches.
       See isam_tree_test.c for model and injected read failures.
-- [ ] 0048: Route tree inserts into non-full leaves.
-- [ ] 0049: Median splits, parent propagation and root growth.
+- [x] 0048: Route tree inserts into non-full leaves. See insert_model(),
+      full_leaf(), insert_failures() and reopen_insert().
+- [ ] 0049: First root allocation, median splits, parent propagation
+      and root growth. Review allocation and publication before coding.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
       original leaf and new singleton. Review interior and tie cases.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
