@@ -283,7 +283,7 @@ bcheck coverage and corruption tests with each persistent structure.
       Defer general redistribution and merging until justified.
   - [x] 0051a: Lower bounds and remove children in one internal node.
   - [x] 0051b: Propagate a changed maximum from a surviving leaf.
-  - [ ] 0051c: Remove empty branches and release unlinked pages.
+  - [x] 0051c: Remove empty branches and release unlinked pages.
   - [ ] 0051d: Contract and persist the root, verify page reuse.
   - [ ] 0051e: Model mixed insertion and deletion across reopen.
   - [ ] 0051f: Exercise I/O failures and corruption, review coverage.

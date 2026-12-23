@@ -1026,6 +1026,9 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     struct isam_node_entry sep = {0};
     struct isam_node node;
     uint64_t page = tree.root;
+    uint64_t path[UINT8_MAX + 1];
+    uint8_t detach = 0;
+    size_t child_pos = 0;
     int level = -1;
     size_t pos;
     bool equal;
@@ -1035,8 +1038,14 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
             !locate(&node, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
             return failure;
 
+        path[node.level] = page;
         if (!node.level)
             break;
+
+        if (node.count) {
+            detach = node.level;
+            child_pos = pos;
+        }
 
         level = node.level - 1;
         if (pos == node.count) {
@@ -1062,31 +1071,74 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     if (!equal || node.entries[pos].record_id != record_id)
         return fail(ENOENT);
 
-    if (node.count == 1)
-        return fail(ENOTSUP);
+    unsigned char changed[ISAM_IDX_PAGE_SIZE], branch[ISAM_IDX_PAGE_SIZE];
+    struct isam_node_entry maximum = {0};
+    if (node.count > 1) {
+        remove_at(&node, pos);
+        if (pos == node.count)
+            maximum = node.entries[node.count - 1];
 
-    remove_at(&node, pos);
-    unsigned char leaf[ISAM_IDX_PAGE_SIZE], branch[ISAM_IDX_PAGE_SIZE];
-    if (!isam_node_encode(schema, index_id, &node, leaf, sizeof leaf))
+        detach = 0;
+    } else {
+        /* Every node below the deepest fork loses its only child
+         * or entry. Detach the entire chain with one removal. */
+        if (!detach)
+            return fail(ENOTSUP);
+
+        page = path[detach];
+        off_t offset;
+        if (!read_node(&tree, page, page == tree.root ? -1 : detach,
+            buf, &node, &offset))
+            return failure;
+
+        if (node.level != detach || !node.count || child_pos > node.count ||
+            (child_pos < node.count) != (bound.page == page))
+            return fail(EIO);
+
+        if (page == tree.root && node.count == 1)
+            return fail(ENOTSUP);
+
+        uint64_t child = path[detach - 1];
+        if (!isam_branch_remove(&node, child_pos, child, &maximum))
+            return failure;
+
+        /* A second local link would keep the detached child live. */
+        if (node.final_child == child)
+            return fail(EIO);
+
+        for (size_t i = 0; i < node.count; i++) {
+            if (node.entries[i].child_id == child)
+                return fail(EIO);
+        }
+    }
+
+    if (!isam_node_encode(schema, index_id, &node, changed, sizeof changed))
         return failure;
 
-    if (!bound.page || pos != node.count)
-        return write_node(&tree, page, leaf);
+    /* A new maximum borrows its bytes from buf. Only a final
+     * child can pass a changed maximum to a higher bound. */
+    if (bound.page && maximum.key) {
+        sep.key = maximum.key;
+        if (sep.record_id)
+            sep.record_id = maximum.record_id;
 
-    /* Prepare both images before the first write. The new maximum
-     * borrows its bytes from buf, independent of the saved branch. */
-    last = &node.entries[node.count - 1];
-    sep.key = last->key;
-    if (sep.record_id)
-        sep.record_id = last->record_id;
+        if (!isam_node_decode(schema, index_id, saved, ISAM_IDX_PAGE_SIZE, &node) ||
+            !isam_branch_lower(&node, def, bound.pos, sep) ||
+            !isam_node_encode(schema, index_id, &node, branch, sizeof branch))
+            return failure;
+    }
 
-    if (!isam_node_decode(schema, index_id, saved, ISAM_IDX_PAGE_SIZE, &node) ||
-        !isam_branch_lower(&node, def, bound.pos, sep) ||
-        !isam_node_encode(schema, index_id, &node, branch, sizeof branch))
+    if (!write_node(&tree, page, changed))
         return failure;
 
-    if (!write_node(&tree, page, leaf))
+    if (bound.page && maximum.key && !write_node(&tree, bound.page, branch))
         return failure;
 
-    return write_node(&tree, bound.page, branch);
+    while (detach) {
+        detach--;
+        if (!isam_idx_page_release(ops, fd, path[detach]))
+            return failure;
+    }
+
+    return success;
 }

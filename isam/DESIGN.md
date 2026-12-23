@@ -2014,3 +2014,25 @@ write can leave a stale separator. No rollback or sync yet.
 Test nested bounds, intervening final children, the global maximum,
 duplicate ties, descending order, short transfers and reopen. Check
 the exact pages changed and detect a stale bound after write failure.
+
+### Detaching empty subtrees (0051c)
+
+C-ISAM 7.2 pp. 2-22 and 2-24 return empty nodes to the free list.
+The manual leaves the write order open. Under exclusive access,
+save page IDs by level and the last branch with two or more
+children. If the leaf empties, every intervening branch loses
+its only child. Remove the whole chain with one parent edit.
+Keep a non-root parent with one child. Until 0051d, return ENOTSUP
+before any write if the root would disappear or need contraction.
+
+Reread the surviving parent and verify the saved edge. Removing
+its final child transfers the predecessor's maximum to the nearest
+higher bound, if any. Prepare both images before writing. Write
+the parent, then any changed ancestor. Only then release detached
+pages from the top down through IDX-FREE-1. A failed write can
+leave a stale bound or orphaned pages. There is no crash guarantee.
+Local checks cannot prove exclusive ownership across subtrees.
+
+Check write order, failures, cleared bytes and duplicate ties.
+Reopen a 256-level tree after retiring a chain of 255 pages and
+check both neighboring keys and ownership of every page.

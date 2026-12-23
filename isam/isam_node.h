@@ -164,8 +164,8 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     const unsigned char *key, uint64_t record_id);
 
 /* Same exclusion and failure rules as insert. Remove the exact pair.
- * A missing pair returns ENOENT. Until page retirement is supported,
- * removing the last entry of a leaf returns ENOTSUP without writes.
+ * A missing pair returns ENOENT. Removing or contracting the root
+ * still returns ENOTSUP without writes.
  */
 status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     const struct isam_schema *schema, uint32_t index_id,
