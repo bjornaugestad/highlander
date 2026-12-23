@@ -60,6 +60,22 @@ status_t isam_branch_split(struct isam_node *p, const struct isam_index_def *def
     size_t pos, struct isam_node_entry sep, uint64_t new_child,
     struct isam_node *right, struct isam_node_entry *promoted);
 
+/* Lower a checked branch's non-final bound in index order.
+ * sep borrows the new maximum and identifies the original child.
+ * As for insert, omit the record ID for unique indexes.
+ */
+status_t isam_branch_lower(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep);
+
+/* Remove child_id at pos from a checked branch. Use a separate output.
+ * Removing the final child returns the new subtree maximum (borrowed,
+ * without a child ID) if any children survive. Otherwise return a zero
+ * entry. A childless branch has final_child zero and cannot be encoded.
+ * Both operations leave all outputs unchanged on failure.
+ */
+status_t isam_branch_remove(struct isam_node *p, size_t pos, uint64_t child_id,
+    struct isam_node_entry *out_max);
+
 /* Insert and remove require a checked or newly initialized leaf.
  * Supply a full extracted key. Insert borrows its bytes.
  * Failure leaves p unchanged.

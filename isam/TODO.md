@@ -281,6 +281,12 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0050g: Exercise allocation and POSIX failures in isam_wrap_test.c.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
+  - [x] 0051a: Lower bounds and remove children in one internal node.
+  - [ ] 0051b: Propagate a changed maximum from a surviving leaf.
+  - [ ] 0051c: Remove empty branches and release unlinked pages.
+  - [ ] 0051d: Contract and persist the root, verify page reuse.
+  - [ ] 0051e: Model mixed insertion and deletion across reopen.
+  - [ ] 0051f: Exercise I/O failures and corruption, review coverage.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
 - [ ] Before public indexed mutations, enforce HI-IDX-005 across handles.

@@ -355,6 +355,117 @@ static void check_entries(const struct isam_node *p,
     CHECK(p->final_child == expected[count].child_id);
 }
 
+/* Remove each child of a full branch against the original sequence. */
+static void remove_positions(const struct isam_schema *s,
+    const struct isam_node_entry *expected, size_t count, size_t stride)
+{
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    struct isam_node original = {
+        .level = 2, .count = count, .final_child = expected[count].child_id
+    };
+    memcpy(original.entries, expected, count * sizeof *expected);
+    for (size_t pos = 0; pos <= count; pos++) {
+        struct isam_node p = original;
+        struct isam_node_entry up = expected[0];
+        CHECK(isam_branch_remove(&p, pos, expected[pos].child_id, &up));
+        CHECK(p.level == 2 && p.count == count - 1);
+        for (size_t i = 0; i < count; i++) {
+            const struct isam_node_entry *e = &expected[i < pos ? i : i + 1];
+            if (i == p.count) {
+                CHECK(p.final_child == e->child_id);
+                break;
+            }
+
+            CHECK(p.entries[i].key == e->key);
+            CHECK(p.entries[i].record_id == e->record_id);
+            CHECK(p.entries[i].child_id == e->child_id);
+        }
+
+        CHECK(!up.child_id);
+        if (pos == count) {
+            CHECK(up.key == expected[count - 1].key);
+            CHECK(up.record_id == expected[count - 1].record_id);
+        } else {
+            CHECK(!up.key && !up.record_id);
+        }
+
+        const struct isam_node_entry *slot = &p.entries[p.count];
+        CHECK(!slot->key && !slot->record_id && !slot->child_id);
+        CHECK(isam_node_check_order(&p, d));
+        unsigned char page[PAGE];
+        memset(page, 0xa5, PAGE);
+        CHECK(isam_node_encode(s, 1, &p, page, PAGE));
+        for (size_t i = 16 + p.count * stride; i < PAGE; i++)
+            CHECK(page[i] == 0);
+
+        /* The removed bound now fits strictly before its successor. */
+        if (pos < p.count) {
+            struct isam_node_entry sep = expected[pos];
+            sep.child_id = expected[pos + 1].child_id;
+            CHECK(isam_branch_lower(&p, d, pos, sep));
+            CHECK(p.entries[pos].key == sep.key);
+            CHECK(p.entries[pos].record_id == sep.record_id);
+            CHECK(p.entries[pos].child_id == sep.child_id);
+            CHECK(isam_node_check_order(&p, d));
+        }
+    }
+}
+
+static void branch_deletion(void)
+{
+    struct isam_schema *s = fixture(1);
+    const struct isam_index_def *d = isam_schema_get_index(s, 64);
+    const unsigned char key = 42;
+    struct isam_node p = {
+        .level = 1, .count = 2, .final_child = 13,
+        .entries = { { &key, 4, 11 }, { &key, 9, 12 } }
+    };
+    struct isam_node_entry up = { &key, 7, 12 };
+    unsigned char before[sizeof p];
+    memcpy(before, &p, sizeof p);
+    for (size_t i = 0; i <= p.count; i++) {
+        CHECK(!isam_branch_remove(&p, i, 99, &up) && errno == EIO);
+        CHECK(!memcmp(before, &p, sizeof p));
+        CHECK(up.key == &key && up.record_id == 7 && up.child_id == 12);
+    }
+
+    struct isam_node_entry bad[] = {
+        { &key, 7, 11 }, { &key, 4, 12 }, { &key, 9, 12 }, { &key, 10, 12 }
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(!isam_branch_lower(&p, d, 1, bad[i]) && errno == EIO);
+        CHECK(!memcmp(before, &p, sizeof p));
+    }
+
+    CHECK(isam_branch_lower(&p, d, 1, up));
+    route(&p, d, &key, ISAM_BOUND_PAIR, 7, 12);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 8, 13);
+    CHECK(isam_branch_remove(&p, 2, 13, &up));
+    CHECK(up.key == &key && up.record_id == 7 && !up.child_id);
+    CHECK(p.count == 1 && p.final_child == 12);
+    CHECK(isam_branch_remove(&p, 0, 11, &up));
+    CHECK(!p.count && p.final_child == 12 && !up.key);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 1, 12);
+    unsigned char page[PAGE];
+    CHECK(isam_node_encode(s, 64, &p, page, PAGE));
+    CHECK(isam_branch_remove(&p, 0, 12, &up));
+    CHECK(!p.count && !p.final_child && !up.key && !up.record_id && !up.child_id);
+    reject_input(s, 64, &p, PAGE, EINVAL);
+
+    const unsigned char keys[] = { 10, 20 };
+    d = isam_schema_get_index(s, 1);
+    p.count = 1;
+    p.final_child = 15;
+    p.entries[0] = (struct isam_node_entry){ keys + 1, 0, 14 };
+    up = (struct isam_node_entry){ keys, 0, 14 };
+    CHECK(isam_branch_lower(&p, d, 0, up));
+    route(&p, d, keys, ISAM_BOUND_PAIR, 1, 14);
+    route(&p, d, keys + 1, ISAM_BOUND_PAIR, 1, 15);
+    CHECK(isam_node_encode(s, 1, &p, page, PAGE));
+    CHECK(page[16] == 10);
+    isam_schema_free(s);
+}
+
 /* Omit each separator and its right child from a known sequence.
  * Unique keys decrease in a DESC index. Duplicate keys all tie. */
 static void branch_positions(size_t width, bool unique)
@@ -380,6 +491,9 @@ static void branch_positions(size_t width, bool unique)
     }
 
     expected[capacity + 1].child_id = 1001;
+    if (width == (unique ? 2 : 1))
+        remove_positions(s, expected, capacity, width + (unique ? 8 : 16));
+
     struct isam_node p = { .level = 2 };
     for (size_t n = capacity - 1; n <= capacity; n++) {
         for (size_t pos = 0; pos <= n; pos++) {
@@ -438,6 +552,8 @@ int main(void)
     }
 
     puts("ISAM internal insert, split and promotion: OK");
+    branch_deletion();
+    puts("ISAM internal separator changes and child removal: OK");
     routing();
     routing_model();
     puts("ISAM internal node order and routing: OK");

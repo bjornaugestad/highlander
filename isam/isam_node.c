@@ -291,7 +291,7 @@ static void split_at(struct isam_node *p, size_t pos,
 }
 
 /* Validate the saved path against the parent before changing it. */
-static status_t check_promotion(const struct isam_node *p,
+static status_t check_separator(const struct isam_node *p,
     const struct isam_index_def *def, size_t pos, struct isam_node_entry sep)
 {
     assert(p != NULL && p->level && p->final_child);
@@ -324,6 +324,59 @@ static status_t check_promotion(const struct isam_node *p,
     return success;
 }
 
+status_t isam_branch_lower(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos < p->count && p->count <= PAYLOAD / 9);
+    assert(def != NULL && sep.key != NULL && sep.child_id);
+
+    if (!check_separator(p, def, pos, sep))
+        return failure;
+
+    p->entries[pos] = sep;
+    return success;
+}
+
+static void remove_at(struct isam_node *p, size_t pos)
+{
+    assert(p != NULL && pos < p->count && p->count <= PAYLOAD / 9);
+
+    struct isam_node_entry *e = &p->entries[pos];
+    p->count--;
+    if (pos < p->count)
+        memmove(e, e + 1, (p->count - pos) * sizeof *e);
+
+    p->entries[p->count] = (struct isam_node_entry){0};
+}
+
+status_t isam_branch_remove(struct isam_node *p, size_t pos, uint64_t child_id,
+    struct isam_node_entry *out_max)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos <= p->count && p->count <= PAYLOAD / 9);
+    assert(child_id && out_max != NULL);
+
+    uint64_t old = pos == p->count ? p->final_child : p->entries[pos].child_id;
+    if (old != child_id)
+        return fail(EIO);
+
+    *out_max = (struct isam_node_entry){0};
+    if (pos < p->count) {
+        remove_at(p, pos);
+    } else if (pos) {
+        /* The predecessor loses its bound when it becomes final. */
+        *out_max = p->entries[pos - 1];
+        p->final_child = out_max->child_id;
+        out_max->child_id = 0;
+        remove_at(p, pos - 1);
+    } else {
+        p->final_child = 0;
+    }
+
+    return success;
+}
+
 /* The right child inherits the old bound or the final position. */
 static void replace_child(struct isam_node *p, size_t pos, uint64_t new_child)
 {
@@ -345,7 +398,7 @@ status_t isam_branch_insert(struct isam_node *p, const struct isam_index_def *de
     assert(new_child && new_child != sep.child_id);
 
     struct layout l;
-    if (!layout(def, p->level, &l) || !check_promotion(p, def, pos, sep))
+    if (!layout(def, p->level, &l) || !check_separator(p, def, pos, sep))
         return failure;
 
     if (p->count >= PAYLOAD / l.stride)
@@ -368,7 +421,7 @@ status_t isam_branch_split(struct isam_node *p, const struct isam_index_def *def
     assert(isam_index_def_get_key_len(def) > 0);
     assert(isam_index_def_get_key_len(def) <= 240);
 
-    if (!check_promotion(p, def, pos, sep))
+    if (!check_separator(p, def, pos, sep))
         return failure;
 
     replace_child(p, pos, new_child);
@@ -454,12 +507,7 @@ status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
     if (!equal || p->entries[pos].record_id != record_id)
         return fail(ENOENT);
 
-    struct isam_node_entry *e = &p->entries[pos];
-    p->count--;
-    if (pos < p->count)
-        memmove(e, e + 1, (p->count - pos) * sizeof *e);
-
-    p->entries[p->count] = (struct isam_node_entry){0};
+    remove_at(p, pos);
     return success;
 }
 
@@ -802,7 +850,7 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
         }
 
         if (p->sequential) {
-            if (!check_promotion(&node, def, step.pos, sep))
+            if (!check_separator(&node, def, step.pos, sep))
                 return failure;
 
             /* The old final child still defines the subtree maximum. */

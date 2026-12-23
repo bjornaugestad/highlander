@@ -1972,3 +1972,22 @@ transfers. A changed node needs one page, an unchanged node none.
 Check failed attempts too for writes to preserved append pages.
 Reopen ordered and shuffled trees and compare both indexes and
 all five seek modes with the independent model.
+
+### Internal deletion in memory (0051a)
+
+C-ISAM 7.2 pp. 2-22 and 2-24 describe node reuse but leave parent
+repair unspecified (CIS72-IDX-012). A surviving bounded child can
+only lower its maximum after deletion. Check the saved child ID and
+the same strict interval as for a split, including duplicate IDs.
+A final child has no local bound to change.
+
+Removing a bounded child leaves the subtree maximum unchanged.
+Removing the final child exposes its predecessor's bound as the
+new maximum. Return that borrowed key and optional record ID before
+clearing the slot. The caller must supply the parent-level page ID
+and copy the key before reusing its source buffer. With no children
+left, final_child is zero and the branch cannot be encoded.
+
+Test every removal position in full descending and duplicate
+branches. Check routing, cleared slots, encoded slack, unchanged
+outputs on failure and the transition from one child to none.

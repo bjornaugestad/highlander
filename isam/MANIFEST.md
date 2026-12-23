@@ -22,6 +22,8 @@ reopen and injects faults throughout cascading splits. 0050a keeps
 the original leaf full on append. 0050b propagates the leaf decision
 through full ancestors. 0050c skips writes of the original leaf
 and full ancestors on sequential splits.
+0051a lowers bounds and removes children in one in-memory branch.
+Tree deletion and page retirement are pending.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
