@@ -1,4 +1,90 @@
-# ISAM-03 coverage review (0050e)
+# ISAM-03 coverage review
+
+## 0050f4: results after the focused tests
+
+Run `make coverage` from isam/ and inspect .build/gcc/coverage/*.gcov.
+These measurements use GCC/gcov 14.2 on 64-bit Linux, -O0 and NDEBUG.
+They cover the library C files and bcheck. Test programs and header
+copies are outside the totals. No branches are excluded by policy.
+
+| Revision | Lines hit | Functions called | Outcomes taken |
+| --- | ---: | ---: | ---: |
+| 0050d (7bc42f27e9e0) | 1709/1803 | 155/162 | 1122/1239 |
+| 0050f3 (f75bdd302bfb) | 1735/1803 | 155/162 | 1170/1239 |
+
+0050f1 through 0050f3 added coverage of 26 lines and 48 outcomes.
+All seven uncalled functions are in isam_tx.c. The marker padding
+test also reached the previously missed copy of isam_all_zero in
+isam_codec.h. The original component notes below refer to 0050d.
+
+### Remaining gaps in the normal run
+
+| Reason | Missed lines | Untaken branches |
+| --- | ---: | ---: |
+| Allocation and path construction failures | 17 | 18 |
+| POSIX call failures below io_ops | 5 | 4 |
+| Consistency checks across reads | 5 | 12 |
+| Comparison error propagation | 9 | 13 |
+| Other guards and target limits | 18 | 22 |
+| Transaction stubs | 14 | 0 |
+| Total | 68 | 69 |
+
+The first two rows are reachable error paths. The next three are
+a code review assessment under the current contracts. Do not turn
+that assessment into a coverage adjustment or remove the checks.
+
+1. Allocation failures include object creation, schema decoding,
+   bitsets and paths. An allocation and its caller can both report
+   the same failure. The six outcomes in isam_file.c include cleanup
+   after one component has already been acquired.
+2. In isam_io_posix.c, open-time fstat, size-query fstat, close and
+   fsync can fail. Replacing an io_ops callback tests its caller
+   without exercising the system call wrapper. A negative size for
+   an ordinary file is counted separately under target limits.
+3. Under exclusive access, repeated reads see the same tree during
+   validation and split planning. See isam_node.c 555, 781-783 and
+   818. Allocation must preserve the record head and return a page
+   distinct from the list heads (isam_page.c 338-339). Peek and pop
+   must agree (isam_record.c 70). Revisit these assumptions if the
+   access model changes. A changed image between reads is a distinct
+   fault model from a single damaged but stable file.
+4. The 13 comparison outcomes in isam_node.c share one cause.
+   Both lengths supplied by entry_compare equal the validated key
+   length. The current tree comparator cannot report a length error
+   on this path. Recheck if tree comparisons can fail for valid keys.
+5. The remaining guards cover arithmetic bounds, impossible integer
+   widths, zero child IDs, repeated layout checks and encoding of
+   internally constructed nodes. Revisit on ABI or format changes.
+6. Test transactions with real handles when implemented. Keep the
+   seven stubs visible in the meantime.
+
+### Separate reachability check
+
+A one-off diagnostic used a second coverage build of 0050f3 and
+GNU ld --wrap. It injected 20 failures, one per operation, with no
+changes to library sources. The diagnostic is outside the patch
+and the normal test suite. To repeat the experiment, start with
+an empty directory and a four-byte schema with one primary key.
+
+1. Fail calloc in environment, file and schema construction and
+   in primary and secondary index creation. Fail strdup on opening
+   the environment. Retry construction normally after each failure.
+2. Fail the first and second asprintf separately in each of file
+   creation, open and paired checking. Check for leftover files
+   after failed creation. Fail malloc during definition decode on
+   open. Fail each of the first three calloc calls in a paired
+   check (schema, record bitset, page bitset). Expect ENOMEM.
+3. Fail each fstat site and fsync with EIO. For close, consume the
+   descriptor before returning EIO. Verify unchanged outputs on
+   failed open and size queries and recheck the pair afterwards.
+
+The additional run reached exactly the first two rows above,
+leaving 46 lines and 47 outcomes unexercised. A separate debug
+run under Valgrind reported no leaks or extra open descriptors.
+Use the normal run for comparisons. No allocator hooks, score
+thresholds or new build dependencies were added.
+
+## 0050e: original baseline and component notes
 
 Snapshot of 0050d, commit 7bc42f27e9e0. Run `make coverage` from
 isam/ and inspect .build/gcc/coverage/*.gcov. The counts below use
@@ -37,7 +123,7 @@ line 44 ran in four copies of isam_all_zero and missed in one.
 Check the nonzero marker tail in isam_page.c before concluding
 that all callers handle nonzero input.
 
-## Test priorities for 0050f
+## Original test priorities for 0050f
 
 1. Check list corruption and page ownership before 0051 starts
    releasing tree pages. Use disposable images. Change one field
@@ -54,13 +140,13 @@ errors, POSIX access modes and close error precedence in isam_test.c.
 See check_reuse_reads(), check_physical_cursors(), check_unique_ids(),
 check_posix_lifecycle(), check_file_lifecycle() and check_pair_io().
 
-The notes below distinguish corruption
-and I/O failures from guards that depend on a prior validation,
-the target ABI or the stable-tree contract. Keep those guards.
+The notes below distinguish corruption and I/O failures from guards
+that depend on prior validation, the target ABI or the stable-tree
+contract. Keep those guards.
 Do not manufacture invalid arguments or introduce allocation hooks
 just to reach a percentage.
 
-## Component notes
+## Component notes at 0050d
 
 ### bcheck.c and isam_io.c
 
