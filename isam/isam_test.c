@@ -1607,6 +1607,97 @@ static void check_list_damage(const char *base, const char *path,
         "restore damaged fixture");
 }
 
+/* The candidate is detached. Damage one reference to claim it, then
+ * require rejection before the first write. */
+static void check_release_claims(int fd)
+{
+    assert(fd >= 0);
+
+    const uint64_t candidate = 1025;
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    struct isam_io_ops guarded = *ops;
+    guarded.write_at = fail_header_write;
+    const off_t head = 1023 * ISAM_IDX_PAGE_SIZE;
+    const off_t claims[] = {
+        24, 32, 40,     /* Record head, page head and first root. */
+        head + 8, head + 16  /* Successor and first listed page. */
+    };
+    unsigned char id[8], saved[8];
+    isam_encode_uint(id, sizeof id, candidate);
+    for (size_t i = 0; i < sizeof claims / sizeof claims[0]; i++) {
+        off_t pos = claims[i];
+        check(isam_io_read_exact(ops, fd, pos, saved, sizeof saved) &&
+            memcmp(id, saved, sizeof id) != 0, "save ownership field");
+        check(isam_io_write_exact(ops, fd, pos, id, sizeof id) == success,
+            "claim detached page");
+        check(!isam_idx_page_release(&guarded, fd, candidate) && errno == EIO,
+            "reject conflicting owner before write");
+        check(isam_io_write_exact(ops, fd, pos, saved, sizeof saved) == success,
+            "restore ownership field");
+    }
+}
+
+static void check_list_links(const char *base, int fd)
+{
+    assert(base != NULL && *base && fd >= 0);
+
+    /* Page chain 1023 -> 512 -> 1 and record chain 1028 -> 1027
+     * -> 1026. Page 1023 lists 1024 and 1025 in that order. */
+    const char *list = "invalid free-list page or link";
+    const char *records = "invalid record-list page or link";
+    const char *marker = "invalid free page marker, slot or owner";
+    const struct {
+        off_t page;
+        off_t field;
+        uint64_t value;
+        uint64_t reported;
+        const char *reason;
+    } cases[] = {
+        {1, 8, 512, 512, "repeated free-list page"},
+        {1026, 8, 1027, 1027, "repeated record-list page"},
+        {512, 8, 1023, 512, list},
+        {1023, 8, 1028, 1023, list},
+        {1028, 8, 1023, 1028, records},
+        /* Zero, past EOF, self, head, successor and record head. */
+        {512, 16, 0, 512, list},
+        {512, 16, 1029, 512, list},
+        {512, 16, 512, 512, list},
+        {512, 16, 1023, 512, list},
+        {512, 16, 1, 512, list},
+        {512, 16, 1028, 512, list},
+        {1023, 24, 1024, 1024, "duplicate free page"},
+        {1024, 0, 0, 1024, marker}, /* Type, slot zero unchanged. */
+        {1024, ISAM_IDX_PAGE_SIZE - 8, 1, 1024, marker}
+    };
+
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    struct isam_check_error e;
+    check(isam_check_pair(ops, base, &e) == success, "valid allocation lists");
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        off_t pos = cases[i].page * ISAM_IDX_PAGE_SIZE + cases[i].field;
+        unsigned char saved[8], damage[8], actual[8];
+        isam_encode_uint(damage, sizeof damage, cases[i].value);
+        check(isam_io_read_exact(ops, fd, pos, saved, sizeof saved) &&
+            memcmp(saved, damage, sizeof saved) != 0, "save list field");
+        check(isam_io_write_exact(ops, fd, pos, damage, sizeof damage) == success,
+            "damage list field");
+        if (isam_check_pair(ops, base, &e) || errno != EIO ||
+            strcmp(e.suffix, ".idx") || e.page != cases[i].reported ||
+            e.record || strcmp(e.reason, cases[i].reason)) {
+            fprintf(stderr, "List case %zu: %s page %ju: %s\n",
+                i, e.suffix, (uintmax_t)e.page, e.reason);
+            exit(EXIT_FAILURE);
+        }
+
+        check(isam_io_read_exact(ops, fd, pos, actual, sizeof actual) &&
+            !memcmp(actual, damage, sizeof actual), "checker changed list field");
+        check(isam_io_write_exact(ops, fd, pos, saved, sizeof saved) == success,
+            "restore list field");
+    }
+
+    check(isam_check_pair(ops, base, &e) == success, "restored allocation lists");
+}
+
 static void check_page_cycle(void)
 {
     char dir[] = "./isam-cycle-XXXXXX";
@@ -1630,23 +1721,30 @@ static void check_page_cycle(void)
     int fd;
     check(isam_io_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "open cycle fixture");
-    for (uint64_t i = 1; i <= 1023; i++) {
+    for (uint64_t i = 1; i <= 1025; i++) {
         uint64_t id;
         check(isam_idx_page_alloc(ops, fd, &id) && id == i, "seed cycle pages");
     }
 
-    for (uint64_t i = 1; i <= 1023; i++)
-        check(isam_idx_page_release(ops, fd, i) == success, "build cycle chain");
+    /* A deleted four-byte record occupies five zero bytes. Build
+     * three record-list pages before releasing any index pages. */
+    check(truncate(dat, ISAM_DAT_PREFIX_LEN + 1021 * 5) == 0,
+        "seed deleted slots");
+    for (uint64_t i = 1; i <= 1021; i++)
+        check(isam_idx_record_push(ops, fd, 1021, i) == success,
+            "build record chain");
+
+    for (uint64_t i = 1; i <= 1024; i++)
+        check(isam_idx_page_release(ops, fd, i) == success, "build page chain");
+
+    check_release_claims(fd);
+    check(isam_idx_page_release(ops, fd, 1025) == success, "release after restore");
+    check_list_links(base, fd);
 
     check(isam_io_close(ops, fd) == success, "close cycle fixture");
-    struct isam_check_error e;
-    check(isam_check_pair(ops, base, &e) == success, "valid three-page chain");
-    /* Turn 1023 -> 512 -> 1 -> 0 into 1023 -> 512 -> 1 -> 512. */
-    check_list_damage(base, idx, 4096 + 9, 2, 512, 0);
-    check(isam_check_pair(ops, base, &e) == success, "restored page chain");
     check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
         "remove cycle pair");
-    puts("ISAM indirect free-page cycle detection: OK");
+    puts("ISAM free-list cycles, links, markers and page ownership: OK");
 }
 
 static void check_pair_io(const char *base);

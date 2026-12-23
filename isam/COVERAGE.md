@@ -171,6 +171,10 @@ counts say nothing about untested failures inside their callees.
 
 ### isam_page.c
 
+0050f1 exercises the list and ownership cases below in
+check_page_cycle() and check_damage(). See CIS72-ALLOC-003 and
+CIS72-ALLOC-004. Keep the original counts above for comparison.
+
 - 537-538. Page bitset allocation failure.
 - 484-485 and 447-448. Duplicate a free page after its first
   valid marker. For repeated record-list pages use a cycle below

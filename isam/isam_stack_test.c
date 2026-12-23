@@ -169,6 +169,18 @@ static void check_model(void)
 
 static void check_damage(void)
 {
+    /* Two entries, one physical slot. Both IDs are in range.
+     * Peek must reject the count before returning the top ID. */
+    reset();
+    push(1);
+    push(2);
+    operation = "count exceeds slots";
+    const unsigned char one = 1;
+    CHECK(isam_io_write_exact(io, fd, PAGE + 24, &one, 1));
+    uint64_t top = UINT64_MAX;
+    CHECK(!isam_idx_record_peek(io, fd, 1, &top) && errno == EIO);
+    CHECK(top == UINT64_MAX);
+
     reset();
     for (uint64_t i = 1; i <= 511; i++)
         push(i);
