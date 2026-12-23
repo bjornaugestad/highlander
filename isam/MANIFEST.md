@@ -26,7 +26,8 @@ and full ancestors on sequential splits.
 0051b removes a pair from a persisted tree when the leaf survives.
 0051c detaches empty leaves and childless branches before page reuse.
 0051d contracts or removes the persistent root and reuses pages.
-Mixed deletion models and extended fault tests are pending.
+0051e compares mixed mutations with live slots across reopen.
+Extended fault tests are pending.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

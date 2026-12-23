@@ -2058,3 +2058,21 @@ of an internal node and collapse of a 256-level tree to a leaf.
 Reopen after contraction, emptying and reinsertion. Split, empty
 and regrow a duplicate index beside an unchanged primary root
 without increasing the file size.
+
+### Mixed tree model (0051e)
+
+Exercise CIS72-IDX-012 and HI-KEY-008 on two trees in one file.
+Use 320 physical IDs, two possible primary values per ID and
+seven duplicate groups. Fill, toggle slots with a fixed seed,
+drain completely and refill in reverse slot order. Retry each
+insert and removal to check EEXIST and ENOENT respectively.
+
+Every 80 steps close and reopen. Rebuild the expected sequences
+from the live slots independently of the tree and its history.
+Check all leaf entries, exact separators, the five seek modes
+and ownership across both trees and the free list. For the
+empty state, check zero roots and unsuccessful lookups.
+
+This is an index-only fixture. The slot limit bounds record IDs
+and is zero when empty. It does not model a data file or automatic
+index maintenance. Keep the routine run reproducible with seed 51.

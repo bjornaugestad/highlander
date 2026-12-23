@@ -1,5 +1,6 @@
 #include "isam_node.h"
 #include "isam_bitset.h"
+#include "isam_check_internal.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,14 +17,14 @@ struct item {
 
 static struct item model[2][COUNT];
 static uint32_t seed, index_id;
-static size_t count, probe, visited;
+static size_t count, probe, visited, operation;
 static enum isam_seek seek;
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
         fprintf(stderr, "%s:%d seed=%" PRIu32 " index=%" PRIu32 \
-            " count=%zu probe=%zu visited=%zu seek=%d errno=%d: %s\n", \
-            __func__, __LINE__, seed, index_id, count, probe, visited, \
+            " operation=%zu count=%zu probe=%zu visited=%zu seek=%d errno=%d: %s\n", \
+            __func__, __LINE__, seed, index_id, operation, count, probe, visited, \
             seek, errno, #expr); \
         exit(EXIT_FAILURE); \
     } \
@@ -100,11 +101,13 @@ static void lookup(const struct isam_tree *p, enum isam_seek mode, size_t pos)
 
 static void verify(const struct isam_tree *p)
 {
-    CHECK(p && count);
+    CHECK(p && (p->root != 0) == (count != 0));
     struct item *items = model[index_id - 1];
     qsort(items, count, sizeof *items, compare);
     visited = 0;
-    walk(p, p->root, -1);
+    if (p->root)
+        walk(p, p->root, -1);
+
     CHECK(visited == count);
 
     /* Stored values are even. Also try gaps and both outer ranges. */
@@ -243,6 +246,129 @@ static void regrow(const struct isam_schema *schema)
     CHECK(isam_io_unlink(ops, path) && !rmdir(dir));
 }
 
+/* Zero means absent. Each physical slot can hold either of two
+ * distinct primary values. Both map into seven duplicate groups. */
+enum { SLOTS = COUNT / 2 };
+
+static size_t mixed_key(size_t value, uint32_t index)
+{
+    CHECK(value && value <= COUNT && (index == 1 || index == 2));
+    return index == 1 ? 2 * value : 2 * (1 + value % 7);
+}
+
+static int reopen_mixed(const struct isam_schema *schema, const char *path,
+    int fd, const size_t *slots)
+{
+    CHECK(schema && path && fd >= 0 && slots);
+    index_id = 0; /* Shared dictionary and page ownership. */
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    CHECK(isam_io_close(ops, fd));
+    struct isam_idx_header h;
+    uint64_t npages;
+    CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
+
+    /* Rebuild both sorted models from the live slots alone. */
+    size_t n = 0;
+    for (size_t i = 0; i < SLOTS; i++) {
+        if (!slots[i])
+            continue;
+
+        for (uint32_t j = 1; j <= 2; j++)
+            model[j - 1][n] = (struct item){ mixed_key(slots[i], j), i + 1 };
+
+        n++;
+    }
+
+    CHECK(n == count && !h.free_record_head);
+    uint64_t limit = count ? SLOTS : 0;
+    struct isam_check_error error;
+    struct isam_bitset *records = isam_bitset_new(limit);
+    CHECK(records && isam_check_pages(ops, fd, schema, &h, npages,
+        limit, records, &error));
+    isam_bitset_free(records);
+    for (index_id = 1; index_id <= 2; index_id++) {
+        struct isam_tree t = {
+            ops, fd, schema, index_id, npages, h.roots[index_id - 1]
+        };
+        verify(&t);
+    }
+
+    return fd;
+}
+
+static void toggle(const struct isam_schema *schema, int fd,
+    size_t *slots, size_t i, size_t value)
+{
+    CHECK(schema && fd >= 0 && slots && i < SLOTS);
+    CHECK(value == i + 1 || value == i + 1 + SLOTS);
+    bool remove = slots[i] != 0;
+    uint64_t id = i + 1;
+    for (index_id = 1; index_id <= 2; index_id++) {
+        unsigned char key[WIDTH];
+        probe = mixed_key(remove ? slots[i] : value, index_id);
+        make_key(probe, key);
+        const struct isam_io_ops *ops = isam_io_posix_ops();
+        if (remove) {
+            CHECK(isam_tree_remove(ops, fd, schema, index_id, key, id));
+            CHECK(!isam_tree_remove(ops, fd, schema, index_id, key, id));
+            CHECK(errno == ENOENT);
+        } else {
+            CHECK(isam_tree_insert(ops, fd, schema, index_id, key, id));
+            CHECK(!isam_tree_insert(ops, fd, schema, index_id, key, id));
+            CHECK(errno == EEXIST);
+        }
+    }
+
+    if (remove) {
+        slots[i] = 0;
+        count--;
+    } else {
+        slots[i] = value;
+        count++;
+    }
+}
+
+static void mixed(const struct isam_schema *schema, uint32_t initial)
+{
+    CHECK(schema);
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    char dir[] = "./isam-mixed-XXXXXX";
+    char path[sizeof dir + sizeof "/data.idx"];
+    CHECK(mkdtemp(dir));
+    CHECK(snprintf(path, sizeof path, "%s/data.idx", dir) > 0);
+    CHECK(isam_idx_create(ops, path, 2 * WIDTH));
+    int fd;
+    CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd));
+
+    size_t slots[SLOTS] = {0};
+    seed = initial;
+    uint32_t state = seed;
+    count = 0;
+    /* Fill, toggle random slots, drain, then refill in reverse. */
+    for (operation = 0; operation < 7 * SLOTS; operation++) {
+        state = state * UINT32_C(1664525) + UINT32_C(1013904223);
+        size_t i = operation % SLOTS;
+        if (operation >= SLOTS && operation < 5 * SLOTS)
+            i = (state >> 8) % SLOTS;
+        else if (operation >= 6 * SLOTS)
+            i = SLOTS - 1 - i;
+
+        bool drain = operation >= 5 * SLOTS && operation < 6 * SLOTS;
+        if (!drain || slots[i])
+            toggle(schema, fd, slots, i, i + 1 + (state >> 31) * SLOTS);
+
+        if ((operation + 1) % 80 == 0)
+            fd = reopen_mixed(schema, path, fd, slots);
+
+        if (operation + 1 == 6 * SLOTS)
+            CHECK(!count);
+
+    }
+
+    CHECK(count == SLOTS && isam_io_close(ops, fd));
+    CHECK(isam_io_unlink(ops, path) && !rmdir(dir));
+}
+
 int main(void)
 {
     struct isam_schema *schema = isam_schema_new(2 * WIDTH, 2 * WIDTH);
@@ -262,8 +388,10 @@ int main(void)
     run(schema, 0);
     run(schema, 49);
     run(schema, UINT32_C(0xdeadbeef));
-    isam_schema_free(schema);
     puts("ISAM ordered and shuffled inserts, two reopened trees and five seek modes: OK");
+    mixed(schema, 51);
+    puts("ISAM mixed insert, delete, slot reuse and reopen: OK");
+    isam_schema_free(schema);
     return EXIT_SUCCESS;
 }
 #endif

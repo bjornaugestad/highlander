@@ -285,7 +285,7 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051b: Propagate a changed maximum from a surviving leaf.
   - [x] 0051c: Remove empty branches and release unlinked pages.
   - [x] 0051d: Contract and persist the root, verify page reuse.
-  - [ ] 0051e: Model mixed insertion and deletion across reopen.
+  - [x] 0051e: Model mixed insertion and deletion across reopen.
   - [ ] 0051f: Exercise I/O failures and corruption, review coverage.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.

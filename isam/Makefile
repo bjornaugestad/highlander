@@ -62,7 +62,7 @@ $(out)/isam_tree_test: isam_tree_test.c isam_node.h isam_check_internal.h isam_b
 $(out)/isam_split_test: isam_split_test.c isam_node.h isam_bitset.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_bitset.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
+$(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_check_internal.h isam_bitset.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 $(out)/isam_wrap_test: isam_wrap_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
