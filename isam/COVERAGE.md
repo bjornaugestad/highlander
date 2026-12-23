@@ -140,6 +140,12 @@ counts say nothing about untested failures inside their callees.
 
 ### isam_node.c
 
+0050f2 checks 241-byte keys, mismatched record lengths and a
+promoted median equal to the parent separator. See insert_failures()
+in isam_tree_test.c and failures() in isam_split_test.c. The same
+patch covers slot arithmetic, dictionary encoding and root publication
+in isam_test.c.
+
 - 896-897. Supply a valid dictionary and a schema with a different
   fixed record length. Expect EIO before the first allocation.
 - 868, 826-828 and 795-797. The root and split encoders receive

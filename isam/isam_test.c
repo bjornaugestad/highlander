@@ -1131,6 +1131,31 @@ static void check_bad_header(const unsigned char *src, size_t srclen,
     check(record_len == 123, "decode changed output on failure");
 }
 
+static void check_slot_limits(void)
+{
+    /* A one-byte record has a two-byte stride. The state byte
+     * of the last slot with a representable start is at INT64_MAX - 1. */
+    const uint64_t last = (INT64_MAX - ISAM_DAT_PREFIX_LEN) / 2 + 1;
+    off_t pos;
+    check(isam_dat_slot_offset(last, 1, &pos) && pos == INT64_MAX - 1,
+        "last representable slot offset");
+    pos = -1;
+    check(!isam_dat_slot_offset(last + 1, 1, &pos) &&
+        errno == EOVERFLOW && pos == -1, "prefix addition overflow");
+    check(!isam_dat_slot_offset(INT64_MAX / 2 + 2, 1, &pos) &&
+        errno == EOVERFLOW && pos == -1, "slot multiplication overflow");
+
+    if (SSIZE_MAX == INT64_MAX) {
+        uint64_t count = 42;
+        check(!isam_dat_slot_offset(1, SSIZE_MAX, &pos) &&
+            errno == EOVERFLOW && pos == -1, "slot stride overflow");
+        check(!isam_dat_slot_count(ISAM_DAT_PREFIX_LEN, SSIZE_MAX, &count) &&
+            errno == EOVERFLOW && count == 42, "slot count stride overflow");
+    }
+
+    puts("ISAM slot stride, product and prefix boundaries: OK");
+}
+
 static void check_dat_header(void)
 {
     const unsigned char expected[128] = {
@@ -1338,6 +1363,24 @@ static void check_idx_header(void)
         "index encode page offset overflow");
     check(memcmp(buf, expected, sizeof expected) == 0,
         "index encode changed destination on page failure");
+
+    /* The page start fits off_t, but its exclusive end does not. */
+    const uint64_t partial = INT64_MAX / ISAM_IDX_PAGE_SIZE;
+    header = (struct isam_idx_header){
+        .record_len = 4, .free_page_head = partial
+    };
+    check(!isam_idx_header_encode(buf, sizeof expected, &header) &&
+        errno == EOVERFLOW && !memcmp(buf, expected, sizeof expected),
+        "reject partial final page without changing dictionary");
+    header.free_page_head = 0;
+    header.roots[0] = header.roots[63] = 1;
+    check(!isam_idx_header_encode(buf, sizeof expected, &header) &&
+        errno == EIO && !memcmp(buf, expected, sizeof expected),
+        "reject shared root without changing dictionary");
+    header.roots[63] = partial - 1;
+    check(isam_idx_header_encode(buf, sizeof expected, &header) &&
+        isam_idx_header_decode(buf, sizeof expected, &decoded) &&
+        decoded.roots[63] == partial - 1, "last complete index page");
     puts("ISAM index dictionary codec and validation: OK");
 }
 
@@ -1928,6 +1971,16 @@ static void check_file_lifecycle(void)
     check(result == failure && errno == ENOENT, "open missing data file");
     result = isam_file_create(env, "data", varlen);
     check(result == failure && errno == ENOTSUP, "reject varlen create");
+
+    struct isam_schema *empty = isam_schema_new(0, 0);
+    struct isam_schema *huge = isam_schema_new(SSIZE_MAX, SSIZE_MAX);
+    check(empty && huge, "allocate boundary schemas");
+    check(!isam_file_create(env, "data", empty) && errno == ENOTSUP,
+        "reject zero-length records");
+    check(!isam_file_create(env, "data", huge) && errno == EOVERFLOW,
+        "reject oversized slot");
+    isam_schema_free(empty);
+    isam_schema_free(huge);
     check(isam_file_create(env, "data", schema) == success,
         "create ISAM data file");
 
@@ -1963,6 +2016,14 @@ static void check_file_lifecycle(void)
     check(schema != NULL, "allocate primary schema");
     check(isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE) == success,
         "add incomplete primary");
+    /* Exercise the writer directly. File creation rejects this
+     * definition before it opens either component. */
+    FILE *tmp = tmpfile();
+    check(tmp != NULL, "create definition fixture");
+    check(!isam_dat_write_definitions(ops, fileno(tmp), schema) &&
+        errno == EINVAL, "reject incomplete definition in writer");
+    check(isam_io_get_size(ops, fileno(tmp), &size) && !size &&
+        fclose(tmp) == 0, "incomplete definition wrote no bytes");
     result = isam_file_create(env, "indexed", schema);
     check(result == failure && errno == EINVAL, "reject incomplete primary create");
     result = isam_file_open(p, env, "indexed");
@@ -3821,6 +3882,22 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     fault = *ops;
     fault.context = &writer;
     fault.write_at = insert_fixture_write;
+
+    /* Page 3 is ours. Simulate a shorter file or a conflicting
+     * dictionary entry before publishing the initialized leaf. */
+    writer.size_fd = fd;
+    fault.get_size = insert_fixture_size;
+    writer.fake_size = 3 * ISAM_IDX_PAGE_SIZE;
+    check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
+        !writer.writes, "root at EOF");
+    writer.fake_size = ISAM_IDX_PAGE_SIZE - 1;
+    check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
+        !writer.writes, "file shrank after dictionary read");
+    writer.fake_size = 0;
+    check(pwrite(fd, "\003", 1, 48) == 1 &&
+        !isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
+        !writer.writes && pwrite(fd, "\002", 1, 48) == 1,
+        "reject conflicting root before dictionary write");
     check(!isam_idx_set_root(&fault, fd, 64, id) && errno == ENOSPC,
         "root write failure");
     writer.budget = 4096;
@@ -4079,6 +4156,7 @@ int main(int argc, char *argv[])
     check_exact_io();
     check_posix_lifecycle();
     check_dat_header();
+    check_slot_limits();
     check_idx_header();
     check_idx_lifecycle();
     check_idx_pages();

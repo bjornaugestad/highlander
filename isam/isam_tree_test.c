@@ -373,6 +373,14 @@ static void insert_failures(void)
     const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
     build(keys, ids, true);
+    /* Reject a valid dictionary for a different record length
+     * before reading a node or allocating a root. */
+    const struct isam_idx_header other = { .record_len = 2 };
+    CHECK(isam_idx_header_encode(pages[0], PAGE, &other));
+    reads = writes = 0;
+    CHECK(!isam_tree_insert(&io, 3, tree.schema, 1, keys, 7) && errno == EIO);
+    CHECK(reads == 1 && !writes);
+
     tree.root = 0;
     insert(25, 7, ENOSPC);
     CHECK(reads && !writes);
@@ -557,9 +565,17 @@ int main(void)
     tree.schema = wide;
     unsigned char key[241] = {0};
     uint64_t id = 42;
+    reads = writes = 0;
     CHECK(!isam_tree_lookup(&tree, key, ISAM_EQ, &id) && errno == E2BIG);
     CHECK(id == 42);
     CHECK(!isam_tree_insert(&io, 3, wide, 1, key, 1) && errno == E2BIG);
+
+    struct isam_split split;
+    struct isam_node leaf = {0};
+    unsigned char buf[PAGE];
+    CHECK(!isam_insert_start(&split, &tree, key, 1, buf) && errno == E2BIG);
+    CHECK(!isam_leaf_insert(&leaf, isam_schema_get_index(wide, 1), key, 1));
+    CHECK(errno == E2BIG && !leaf.count && !reads && !writes);
     isam_schema_free(wide);
 
     puts("ISAM tree validation, ownership and read failures: OK");

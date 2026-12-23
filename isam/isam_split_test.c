@@ -256,6 +256,16 @@ static void failures(void)
     key_for(17, key);
     pages[2][16 + (unique ? 1 : WIDTH)] = 17;
     CHECK(!isam_insert_start(&s, &tree, key, 17, left) && errno == EIO);
+
+    /* The parent has room, but its damaged upper bound equals
+     * the promoted median. Both pages are locally ordered. */
+    reset(2, 1, 3);
+    key_for(3, key);
+    pages[tree.root][16 + (unique ? 1 : WIDTH)] = 9;
+    CHECK(isam_insert_start(&s, &tree, key, 3, left));
+    CHECK(s.splits == 1 && isam_split_next(&s, used, left, right));
+    CHECK(!isam_split_next(&s, 0, left, NULL) && errno == EIO);
+    CHECK(s.level == 1);
 }
 
 static void limits(void)
