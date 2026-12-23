@@ -28,7 +28,7 @@ static uint64_t inserting;
 static status_t read_page(void *context, int fd, off_t offset, void *dest,
     size_t len, size_t *nread)
 {
-    CHECK(context == NULL && fd == 3 && offset >= PAGE);
+    CHECK(context == NULL && fd == 3 && offset >= 0);
     CHECK(offset < PAGES * PAGE && len <= PAGE);
     CHECK(++reads <= 100);
     if (reads == fail_at)
@@ -48,6 +48,9 @@ static status_t write_page(void *context, int fd, off_t offset,
     const void *src, size_t len, size_t *nwritten)
 {
     CHECK(context == NULL && fd == 3 && offset >= PAGE);
+    if (offset == PAGES * PAGE)
+        return fail(ENOSPC);
+
     CHECK(offset < PAGES * PAGE && len <= PAGE);
     size_t id = (size_t)offset / PAGE;
     size_t pos = (size_t)offset % PAGE;
@@ -63,8 +66,15 @@ static status_t write_page(void *context, int fd, off_t offset,
     return success;
 }
 
+static status_t file_size(void *context, int fd, off_t *size)
+{
+    CHECK(!context && fd == 3 && size);
+    *size = PAGE * PAGES;
+    return success;
+}
+
 static const struct isam_io_ops io = {
-    .read_at = read_page, .write_at = write_page
+    .read_at = read_page, .write_at = write_page, .get_size = file_size
 };
 static struct isam_tree tree = { &io, 3, NULL, 1, PAGES, 1 };
 
@@ -253,9 +263,11 @@ static void insert(unsigned char key, uint64_t id, int error)
     target = key;
     reads = writes = 0;
     inserting = id;
+    struct isam_idx_header h = { .record_len = 1, .roots = {tree.root} };
+    CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
     memcpy(before, pages, sizeof pages);
     errno = 0;
-    status_t rc = isam_tree_insert(&tree, &key, id);
+    status_t rc = isam_tree_insert(&io, 3, tree.schema, 1, &key, id);
     if (error) {
         CHECK(!rc && errno == error);
     } else {
@@ -307,7 +319,7 @@ static void insert_model(bool descending)
         int rank = id % 4 ? 20 : (int)((state >> 16) % 41);
         unsigned char key = (unsigned char)(descending ? 40 - rank : rank);
         insert(key, id, 0);
-        CHECK(reads == 3 && writes == 1);
+        CHECK(reads == 4 && writes == 1);
         items[count++] = (struct item){ rank, id };
         qsort(items, count, sizeof items[0], compare);
 
@@ -346,7 +358,7 @@ static void full_leaf(void)
     encode(4, &leaf);
     tree.root = 4;
     insert(key, 1, 0);
-    CHECK(reads == 1 && writes == 1 && written_page == 4);
+    CHECK(reads == 2 && writes == 1 && written_page == 4);
     insert(key, 453, EEXIST);
     CHECK(!writes);
     insert(key, 454, ENOSPC);
@@ -362,12 +374,12 @@ static void insert_failures(void)
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
     build(keys, ids, true);
     tree.root = 0;
-    insert(25, 7, ENOTSUP);
-    CHECK(!reads && !writes);
+    insert(25, 7, ENOSPC);
+    CHECK(reads && !writes);
     tree.root = 1;
     insert(20, 7, EEXIST);
     CHECK(!writes);
-    for (fail_at = 1; fail_at <= 3; fail_at++) {
+    for (fail_at = 1; fail_at <= 4; fail_at++) {
         insert(25, 7, EACCES);
         CHECK(!writes);
     }
@@ -397,7 +409,7 @@ static void insert_failures(void)
     fail_write = 0;
     limit = write_limit = 777;
     insert(25, 7, 0);
-    CHECK(reads == 18 && writes == 6 && written_page == 5);
+    CHECK(reads == 24 && writes == 6 && written_page == 5);
     limit = write_limit = PAGE;
     expect(25, ISAM_EQ, 7, 0);
     insert(70, 8, 0);
@@ -405,12 +417,14 @@ static void insert_failures(void)
     expect(70, ISAM_EQ, 8, 0);
 }
 
-/* Raw test pages only. No dictionary or public indexed file yet. */
+/* A dictionary and a hand-built tree, without a data file. */
 static void reopen_insert(void)
 {
     const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
     build(keys, ids, true);
+    struct isam_idx_header h = { .record_len = 1, .roots = {1} };
+    CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
     char path[] = "./isam-tree-XXXXXX";
     struct isam_tree file = tree;
     file.ops = isam_io_posix_ops();
@@ -418,7 +432,7 @@ static void reopen_insert(void)
     CHECK(file.fd >= 0);
     CHECK(isam_io_write_exact(file.ops, file.fd, 0, pages, sizeof pages));
     const unsigned char key = 15;
-    CHECK(isam_tree_insert(&file, &key, 9));
+    CHECK(isam_tree_insert(file.ops, file.fd, file.schema, 1, &key, 9));
     CHECK(isam_io_close(file.ops, file.fd));
     CHECK(isam_io_open(file.ops, path, ISAM_IO_OPEN_READONLY, &file.fd));
     uint64_t id;
@@ -545,7 +559,7 @@ int main(void)
     uint64_t id = 42;
     CHECK(!isam_tree_lookup(&tree, key, ISAM_EQ, &id) && errno == E2BIG);
     CHECK(id == 42);
-    CHECK(!isam_tree_insert(&tree, key, 1) && errno == E2BIG);
+    CHECK(!isam_tree_insert(&io, 3, wide, 1, key, 1) && errno == E2BIG);
     isam_schema_free(wide);
 
     puts("ISAM tree validation, ownership and read failures: OK");

@@ -1847,3 +1847,34 @@ As in bcheck -i (A-3), check the pair read-only. Share one page
 set across both lists and all trees before rejecting orphans.
 For each definition require a tree exactly when live slots exist.
 Full key and record correspondence remains scheduled for 0053.
+
+### Persistent insertion (0049e)
+
+C-ISAM 7.2, Figure 2-10 and pp. 2-18/19, keeps the lower half
+in the original page and adds a root when promotion runs past
+the old root. Median splits leave room for random inserts. The
+sequential exception remains 0050. The manual does not specify
+allocation order, page write order or a concurrent split protocol.
+
+Read IDX-DICT-2 for each private insertion under exclusive caller
+control. Use the current root and page count, even on a handle
+opened before a split. Keep buffers and the saved path local to
+the operation. A non-full leaf takes one descent and one leaf
+write. Reject collisions and height overflow before allocation.
+Reserve siblings and any new root before overwriting live nodes.
+This keeps allocation failure from cutting a live tree in half,
+although allocation itself can change free lists and leak pages.
+Write each right sibling before its left half, then the parent.
+Write a new root before changing its dictionary slot. The first
+insertion uses the same publication rule for a single leaf.
+
+This order alone cannot protect a reader following the old root.
+Keep other users out throughout the operation. Future latching
+must also protect shared allocator and dictionary updates across
+indexes and validate saved paths if protection is dropped. No
+shared scratch space, global locks, sync or rollback here. After
+possible partial mutation stop using the file (HI-IDX-005).
+
+Test first allocation, page reuse, an absorbing parent, a second
+root split, duplicate runs, reopen on another descriptor, and
+write errors including ENOSPC. Compare all entries and ownership.

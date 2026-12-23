@@ -116,9 +116,11 @@ struct isam_split {
     uint64_t new_child;
 };
 
-/* Plan a full-leaf split. EINVAL if the leaf still has space. */
-status_t isam_split_start(struct isam_split *p, const struct isam_tree *tree,
-    const unsigned char *key, uint64_t record_id);
+/* Descend once. If splits is zero, leaf receives the updated page.
+ * Otherwise use isam_split_next() to produce the changed pages.
+ */
+status_t isam_insert_start(struct isam_split *p, const struct isam_tree *tree,
+    const unsigned char *key, uint64_t record_id, unsigned char *leaf);
 
 /* Emit one level into separate page buffers without writing the tree.
  * Supply a fresh page ID and right buffer for a split, zero and NULL
@@ -135,11 +137,12 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     enum isam_seek seek, uint64_t *out_record_id);
 
-/* Insert a full extracted key into an existing tree under exclusive
- * caller control. ENOTSUP for no root, EEXIST for a collision and
- * ENOSPC for a required split. A failed write may be partial.
+/* Insert one extracted key. Exclude all other access from dictionary
+ * read through publication. Discard old tree snapshots afterwards.
+ * A failed mutation can require repair. No sync or rollback.
  */
-status_t isam_tree_insert(const struct isam_tree *p, const unsigned char *key,
-    uint64_t record_id);
+status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id,
+    const unsigned char *key, uint64_t record_id);
 
 #endif

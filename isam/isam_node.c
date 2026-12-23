@@ -655,62 +655,14 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     }
 }
 
-status_t isam_tree_insert(const struct isam_tree *p, const unsigned char *key,
-    uint64_t record_id)
-{
-    assert(p != NULL && p->ops != NULL);
-    assert(p->ops->read_at != NULL && p->ops->write_at != NULL);
-    assert(p->fd >= 0 && p->npages > 0);
-    assert(p->schema != NULL);
-    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
-    assert(key != NULL && record_id != 0);
-
-    const struct isam_index_def *def = isam_schema_get_index(p->schema, p->index_id);
-    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
-
-    if (isam_index_def_get_key_len(def) > 240)
-        return fail(E2BIG);
-
-    if (!p->root)
-        return fail(ENOTSUP);
-
-    unsigned char buf[ISAM_IDX_PAGE_SIZE];
-    struct isam_node node;
-    uint64_t page = p->root;
-    int level = -1;
-    off_t offset;
-    for (;;) {
-        if (!read_node(p, page, level, buf, &node, &offset))
-            return failure;
-
-        if (!node.level)
-            break;
-
-        if (!isam_node_route(&node, def, key, ISAM_BOUND_PAIR, record_id, &page))
-            return failure;
-
-        level = node.level - 1;
-    }
-
-    if (!isam_leaf_insert(&node, def, key, record_id))
-        return failure;
-
-    /* The decoded entries still borrow keys from buf. */
-    unsigned char dest[ISAM_IDX_PAGE_SIZE];
-    if (!isam_node_encode(p->schema, p->index_id, &node, dest, sizeof dest))
-        return failure;
-
-    return isam_io_write_exact(p->ops, p->fd, offset, dest, sizeof dest);
-}
-
-status_t isam_split_start(struct isam_split *p, const struct isam_tree *tree,
-    const unsigned char *key, uint64_t record_id)
+status_t isam_insert_start(struct isam_split *p, const struct isam_tree *tree,
+    const unsigned char *key, uint64_t record_id, unsigned char *leaf)
 {
     assert(p != NULL && tree != NULL && tree->ops != NULL);
     assert(tree->ops->read_at != NULL && tree->fd >= 0 && tree->npages > 0);
     assert(tree->schema != NULL);
     assert(tree->index_id >= 1 && tree->index_id <= ISAM_MAX_INDEXES);
-    assert(key != NULL && record_id != 0);
+    assert(key != NULL && record_id != 0 && leaf != NULL);
 
     const struct isam_index_def *def = isam_schema_get_index(tree->schema,
         tree->index_id);
@@ -762,8 +714,12 @@ status_t isam_split_start(struct isam_split *p, const struct isam_tree *tree,
         level = node.level - 1;
     }
 
-    if (!p->splits)
-        return fail(EINVAL);
+    if (!p->splits) {
+        insert_at(&node, p->path[0].pos,
+            (struct isam_node_entry){key, record_id, 0});
+        return isam_node_encode(tree->schema, tree->index_id, &node,
+            leaf, ISAM_IDX_PAGE_SIZE);
+    }
 
     if (p->splits > UINT8_MAX)
         return fail(EOVERFLOW);
@@ -849,4 +805,110 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
     p->new_child = sibling;
     p->level++;
     return success;
+}
+
+/* IDs come from a checked path or a successful page allocation. */
+static status_t write_node(const struct isam_tree *p, uint64_t page,
+    const unsigned char *buf)
+{
+    assert(p != NULL && p->ops != NULL && p->fd >= 0);
+    assert(page && buf != NULL);
+
+    off_t offset;
+    if (__builtin_mul_overflow(page, ISAM_IDX_PAGE_SIZE, &offset))
+        return fail(EOVERFLOW);
+
+    return isam_io_write_exact(p->ops, p->fd, offset, buf, ISAM_IDX_PAGE_SIZE);
+}
+
+/* A first leaf and a new internal root both start with one entry. */
+static status_t publish_root(const struct isam_tree *p, uint64_t page,
+    uint8_t level, const unsigned char *key, uint64_t record_id,
+    uint64_t right)
+{
+    assert(p != NULL && p->schema != NULL && p->ops != NULL && p->fd >= 0);
+    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
+    assert(page && key != NULL && page != p->root && page != right);
+    assert((level != 0) == (p->root != 0) && (level != 0) == (right != 0));
+    assert(level || record_id);
+
+    struct isam_node root = {
+        .level = level, .count = 1, .final_child = right,
+        .entries = { {key, record_id, p->root} }
+    };
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    if (!isam_node_encode(p->schema, p->index_id, &root, buf, sizeof buf) ||
+        !write_node(p, page, buf))
+        return failure;
+
+    return isam_idx_set_root(p->ops, p->fd, p->index_id, page);
+}
+
+status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(ops != NULL && ops->read_at != NULL && ops->write_at != NULL);
+    assert(ops->get_size != NULL && fd >= 0 && schema != NULL);
+    assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && record_id);
+
+    const struct isam_index_def *def = isam_schema_get_index(schema, index_id);
+    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
+
+    struct isam_split s;
+    if (isam_index_def_get_key_len(def) > sizeof s.key)
+        return fail(E2BIG);
+
+    struct isam_idx_header header;
+    uint64_t npages;
+    if (!isam_idx_read_metadata(ops, fd, &header, &npages))
+        return failure;
+
+    if (header.record_len != isam_schema_get_min_len(schema))
+        return fail(EIO);
+
+    const struct isam_tree tree = {
+        ops, fd, schema, index_id, npages, header.roots[index_id - 1]
+    };
+    uint64_t root;
+    if (!tree.root) {
+        if (!isam_idx_page_alloc(ops, fd, &root))
+            return failure;
+
+        return publish_root(&tree, root, 0, key, record_id, 0);
+    }
+
+    unsigned char left[ISAM_IDX_PAGE_SIZE], right[ISAM_IDX_PAGE_SIZE];
+    if (!isam_insert_start(&s, &tree, key, record_id, left))
+        return failure;
+
+    if (!s.splits)
+        return write_node(&tree, s.path[0].page, left);
+
+    /* Reserve all new pages before changing any live node. */
+    uint64_t siblings[UINT8_MAX];
+    for (size_t i = 0; i < s.splits; i++) {
+        if (!isam_idx_page_alloc(ops, fd, &siblings[i]))
+            return failure;
+    }
+
+    if (s.splits == s.height && !isam_idx_page_alloc(ops, fd, &root))
+        return failure;
+
+    for (size_t i = 0; i < s.splits; i++) {
+        if (!isam_split_next(&s, siblings[i], left, right) ||
+            !write_node(&tree, siblings[i], right) ||
+            !write_node(&tree, s.path[i].page, left))
+            return failure;
+    }
+
+    if (s.splits == s.height)
+        return publish_root(&tree, root, (uint8_t)s.height, s.key,
+            s.record_id, s.new_child);
+
+    if (!isam_split_next(&s, 0, left, NULL))
+        return failure;
+
+    return write_node(&tree, s.path[s.splits].page, left);
 }

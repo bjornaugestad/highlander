@@ -15,7 +15,9 @@ a caller-supplied root. 0048 inserts into existing non-full leaves.
 0049d1 validates a stable tree with a caller-supplied root and
 shared page ownership set. 0049d2 stores roots in IDX-DICT-2 and
 checks all trees and both lists together. Recreate old scratch
-files. First-root allocation and split writes follow in 0049e.
+files. 0049e inserts into one persisted tree, including the first
+leaf, parent updates and root growth. Keep access exclusive.
+The next step is broader model and fault testing (0049f).
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

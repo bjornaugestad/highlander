@@ -261,7 +261,7 @@ bcheck coverage and corruption tests with each persistent structure.
       exact bounds, leaf order and physical slot bounds.
 - [x] 0049d2: Store 64 roots in IDX-DICT-2. Check page ownership
       across both lists and all trees in bcheck.
-- [ ] 0049e: Allocate the first root and persist splits and root growth.
+- [x] 0049e: Allocate the first root and persist splits and root growth.
 - [ ] 0049f: Exercise multilevel splits, reopen and I/O failures.
       Verify the full tree against the independent model.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
