@@ -11,12 +11,13 @@ enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 512 };
 static unsigned char pages[MAX_PAGES][PAGE];
 static size_t used, reads, fail_at, missing, depth;
 static bool unique;
+static size_t fault_step;
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
-        fprintf(stderr, "%s:%d unique=%d depth=%zu missing=%zu read=%zu " \
+        fprintf(stderr, "%s:%d unique=%d depth=%zu missing=%zu read=%zu fault=%zu " \
             "errno=%d: %s\n", __func__, __LINE__, unique, depth, missing, \
-            reads, errno, #expr); \
+            reads, fault_step, errno, #expr); \
         exit(EXIT_FAILURE); \
     } \
 } while (0)
@@ -294,6 +295,136 @@ static void deepest_tree(void)
     check_pages(2);
 }
 
+struct cascade_fault {
+    size_t calls;
+    size_t stop;
+    size_t writes;
+    int error;
+};
+
+static status_t inject(struct cascade_fault *p, int error)
+{
+    CHECK(p && p->calls < p->stop);
+    if (++p->calls == p->stop) {
+        p->error = error;
+        return fail(error);
+    }
+
+    return success;
+}
+
+static status_t short_read(void *context, int fd, off_t offset,
+    void *dest, size_t len, size_t *done)
+{
+    CHECK(fd >= 0 && offset >= 0 && dest && len && done);
+    if (!inject(context, EACCES))
+        return failure;
+
+    return isam_io_read_at(isam_io_posix_ops(), fd, offset, dest,
+        len > 2000 ? 2000 : len, done);
+}
+
+static status_t short_write(void *context, int fd, off_t offset,
+    const void *src, size_t len, size_t *done)
+{
+    CHECK(fd >= 0 && offset >= 0 && src && len && done);
+    struct cascade_fault *p = context;
+    if (!inject(p, ENOSPC))
+        return failure;
+
+    p->writes++;
+    return isam_io_write_at(isam_io_posix_ops(), fd, offset, src,
+        len > 2000 ? 2000 : len, done);
+}
+
+static status_t file_size(void *context, int fd, off_t *size)
+{
+    CHECK(fd >= 0 && size);
+    if (!inject(context, EBADF))
+        return failure;
+
+    return isam_io_get_size(isam_io_posix_ops(), fd, size);
+}
+
+/* Start from the same three-level tree for every failed callback.
+ * The root either absorbs a promotion or splits into a fourth level.
+ */
+static size_t cascade_failures(size_t levels)
+{
+    CHECK(levels == 2 || levels == 3);
+    reset(3, levels, levels == 2 ? 151 : 1913);
+    size_t total = rank + 1;
+    unsigned char key[WIDTH];
+    key_for(missing, key);
+    struct isam_idx_header h = { .record_len = WIDTH, .roots = {tree.root} };
+    CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
+    FILE *fp = tmpfile();
+    CHECK(fp);
+    int fd = fileno(fp);
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    CHECK(isam_io_write_exact(ops, fd, 0, pages, used * PAGE));
+
+    /* Recycle a listed page and its head before appending. */
+    for (size_t i = 0; i < 2; i++) {
+        uint64_t page;
+        CHECK(isam_idx_page_alloc(ops, fd, &page) && page == used + i);
+    }
+
+    CHECK(isam_idx_page_release(ops, fd, used));
+    CHECK(isam_idx_page_release(ops, fd, used + 1));
+
+    off_t size;
+    CHECK(used + 2 <= MAX_PAGES);
+    CHECK(isam_io_get_size(ops, fd, &size) && size == (off_t)(used + 2) * PAGE);
+    CHECK(isam_io_read_exact(ops, fd, 0, pages, (size_t)size));
+    unsigned char *after = malloc((size_t)size);
+    CHECK(after);
+    struct cascade_fault fault;
+    const struct isam_io_ops backend = {
+        .context = &fault, .read_at = short_read, .write_at = short_write,
+        .get_size = file_size
+    };
+    size_t step;
+    for (step = 1; step < 256; step++) {
+        fault_step = step;
+        fault = (struct cascade_fault){ .stop = step };
+        CHECK(ftruncate(fd, size) == 0);
+        CHECK(isam_io_write_exact(ops, fd, 0, pages, (size_t)size));
+        status_t result = isam_tree_insert(&backend, fd, tree.schema, 1, key, missing);
+        if (fault.calls < step) {
+            CHECK(result && fault.writes);
+            break;
+        }
+
+        CHECK(!result && fault.error && errno == fault.error);
+        if (!fault.writes) {
+            off_t bytes;
+            CHECK(isam_io_get_size(ops, fd, &bytes) && bytes == size);
+            CHECK(isam_io_read_exact(ops, fd, 0, after, (size_t)size));
+            CHECK(!memcmp(after, pages, (size_t)size));
+        }
+    }
+
+    free(after);
+    CHECK(step < 256);
+    CHECK(isam_idx_read_metadata(ops, fd, &h, &tree.npages));
+    CHECK(!h.free_page_head && !h.free_record_head);
+    CHECK(tree.npages == used + (levels == 3 ? 4 : 2));
+    CHECK((tree.root != h.roots[0]) == (levels == 3));
+    tree.root = h.roots[0];
+    used = tree.npages;
+    CHECK(used <= MAX_PAGES);
+    CHECK(isam_io_read_exact(ops, fd, 0, pages, used * PAGE));
+    CHECK(fclose(fp) == 0);
+    memset(seen, 0, sizeof seen);
+    rank = 0;
+    verify(tree.root, levels);
+    CHECK(rank == total);
+    check_pages(total);
+    fault_step = 0;
+    return step - 1;
+}
+
 struct write_fault {
     size_t calls;
     size_t stop;
@@ -422,6 +553,7 @@ static void grow(void)
 
 int main(void)
 {
+    size_t injected = 0;
     for (size_t i = 0; i < 2; i++) {
         unique = i == 0;
         struct isam_schema *schema = isam_schema_new(WIDTH, WIDTH);
@@ -448,9 +580,13 @@ int main(void)
         limits();
         deepest_tree();
         grow();
+        injected += cascade_failures(2);
+        injected += cascade_failures(3);
         isam_schema_free(schema);
     }
 
+    printf("ISAM cascading splits, short transfers and %zu I/O failures: OK\n",
+        injected);
     puts("ISAM persistent insertion, root growth and reopen: OK");
     puts("ISAM tree validation after splits and at 256 levels: OK");
     puts("ISAM split propagation, child ownership and read failures: OK");

@@ -17,7 +17,9 @@ shared page ownership set. 0049d2 stores roots in IDX-DICT-2 and
 checks all trees and both lists together. Recreate old scratch
 files. 0049e inserts into one persisted tree, including the first
 leaf, parent updates and root growth. Keep access exclusive.
-The next step is broader model and fault testing (0049f).
+0049f checks both trees against independent sorted arrays across
+reopen and injects faults throughout cascading splits. Next is the
+sequential split policy (0050).
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

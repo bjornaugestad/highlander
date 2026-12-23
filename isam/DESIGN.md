@@ -1878,3 +1878,20 @@ possible partial mutation stop using the file (HI-IDX-005).
 Test first allocation, page reuse, an absorbing parent, a second
 root split, duplicate runs, reopen on another descriptor, and
 write errors including ENOSPC. Compare all entries and ownership.
+
+### Persistent tree tests (0049f)
+
+C-ISAM 7.2, Figures 2-9 and 2-10 (2-14 through 2-19), describes
+routing and root growth. Test the resulting order independently
+of the split positions. Apply the Highlander tie rule HI-KEY-008.
+After each batch reopen both indexes, compare every leaf entry and
+every keyed child maximum with a sorted array, check ownership,
+and compare the five full-key seeks with array positions. Include
+gaps, misses, duplicate runs, conflicting inserts and mixed order.
+
+Repeat a cascade from the same image, injecting an error at each
+read, size query and write, including short transfers. Before any
+successful write require an unchanged image. Later failures must
+stop immediately with the original error. Discard damaged copies.
+The successful run must match the model. This tests error handling,
+not rollback or crash recovery.

@@ -262,8 +262,8 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0049d2: Store 64 roots in IDX-DICT-2. Check page ownership
       across both lists and all trees in bcheck.
 - [x] 0049e: Allocate the first root and persist splits and root growth.
-- [ ] 0049f: Exercise multilevel splits, reopen and I/O failures.
-      Verify the full tree against the independent model.
+- [x] 0049f: Exercise multilevel splits, reopen and I/O failures.
+      See isam_growth_test.c and cascade_failures() in isam_split_test.c.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
       original leaf and new singleton. Review interior and tie cases.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
