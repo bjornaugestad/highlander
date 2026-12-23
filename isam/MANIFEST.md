@@ -228,6 +228,14 @@ UBSan and Valgrind for one toolchain (GCC by default). Use make
 toolcheck TOOLCHAIN=clang for Clang alone. The optional make
 fullcheck runs both toolchains and stops on failure.
 
+Run make coverage separately with GCC, matching gcov and awk. Each
+run replaces .build/gcc/coverage/ and runs check with -O0 and NDEBUG.
+See summary.txt there for production C files and *.gcov for annotated
+sources, including headers. Lines marked ##### were never executed.
+Function coverage counts functions called, branch coverage counts
+outcomes taken. A dash means no applicable sites. Missing counter
+data is expected for unlinked objects such as the isam_tx.c stubs.
+
 Each run includes the C suites and bcheck_test.sh. Individual
 targets remain available, including make check BUILD=release,
 make sanitize and make valgrind. To rerun the stack tests after

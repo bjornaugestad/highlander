@@ -269,6 +269,9 @@ bcheck coverage and corruption tests with each persistent structure.
       A median leaf split stays median even at the final child.
 - [x] 0050c: Skip writes of unchanged pages. Verify write sets,
       faults, reopen and results against the ordered model.
+- [x] 0050d: Report GCC line, function and branch coverage (ISAM-03).
+- [ ] 0050e: Review and explain coverage gaps by component.
+- [ ] 0050f: Add focused tests for reachable gaps.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both

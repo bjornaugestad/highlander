@@ -12,6 +12,10 @@ else ifeq ($(BUILD),sanitize)
 CFLAGS += -Og -g -fno-omit-frame-pointer -fsanitize=address,undefined \
     -fno-sanitize-recover=all
 LDFLAGS += -fsanitize=address,undefined
+else ifeq ($(BUILD),coverage)
+CPPFLAGS += -DNDEBUG
+CFLAGS += -O0 -g --coverage -fprofile-abs-path
+LDFLAGS += --coverage
 else ifeq ($(BUILD),debug)
 CFLAGS += -Og -g
 else
@@ -78,6 +82,16 @@ toolcheck:
 	$(MAKE) check BUILD=release
 	$(MAKE) sanitize
 	$(MAKE) valgrind
+
+.PHONY: coverage
+coverage:
+	rm -rf .build/gcc/coverage
+	$(MAKE) check TOOLCHAIN=gcc BUILD=coverage
+	cd .build/gcc/coverage && LC_ALL=C gcov -bcr -s "$(CURDIR)" \
+	    $(sources:.c=.gcno) bcheck*.gcno > gcov.txt
+	cd .build/gcc/coverage && LC_ALL=C awk -f ../../../coverage.awk \
+	    $(sources:=.gcov) bcheck.c.gcov > summary.txt
+	cat .build/gcc/coverage/summary.txt
 
 fullcheck:
 	$(MAKE) toolcheck TOOLCHAIN=gcc

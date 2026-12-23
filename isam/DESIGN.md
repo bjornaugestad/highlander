@@ -98,9 +98,21 @@ injection for storage and transaction failure points.
 **Reason:** Correctness includes behavior under failure and across
 reopen/recovery, not only successful calls in a single process.
 
-**Still to decide:** Per-component coverage targets and the exact test
-matrix. Keep tests within Highlander's embedded `CHECK_*` convention,
-inspect test output, and run the affected checks sequentially.
+**Coverage (0050d):** Aim to exercise every implemented function and
+every reachable line and branch. Review and explain gaps. Keep stubs
+visible. Do not violate preconditions or change production code to
+raise a score. There is no percentage gate.
+
+Measure an unoptimized GCC build with NDEBUG so assertion failures
+are outside the branch count. Retain debug tests separately. Report
+production C files, including bcheck. Keep header annotations separate
+because gcov can emit several copies of one inline function. Count a
+branch only if taken, even when its condition was evaluated. Coverage
+does not establish that the tests checked the right results.
+
+Check that repeated runs start fresh, a failed test stops reporting,
+unlinked objects remain visible and test sources are absent. Compare
+the summary with gcov counts and inspect the annotated sources.
 
 ## ISAM-03: Correctness before performance
 
