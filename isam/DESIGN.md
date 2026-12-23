@@ -1709,3 +1709,29 @@ A failed write may leave a partial page. Do not publish indexed CRUD.
 Compare all leaves with a sorted model after each insert, including
 reused low IDs and descending order. Check unaffected page bytes,
 reopen a disposable page image and inject read and write failures.
+
+### Median leaf split (0049a)
+
+C-ISAM 7.2 pp. 2-18 to 2-19, Figure 2-10, includes the incoming
+entry when choosing the median. The original leaf retains the lower
+entries including the promoted key. A balanced split leaves room on
+both sides for random inserts. Sequential splitting belongs to 0050.
+
+The caller decides when to split. The private operation accepts a
+checked nonempty leaf so the four-entry example needs no alternate
+page format. For n old entries keep ceil((n + 1) / 2) on the left.
+The last left entry supplies the inclusive separator. Its record
+stays in the leaf. Use its ID in the parent only for duplicate keys.
+
+Locate the new pair before changing either output. Move the upper
+suffix to the right leaf, allowing for the incoming entry's side.
+Insert into that side at the known position. No temporary overflow
+slot or third node is needed. Both leaves borrow their key bytes
+from the original storage and the incoming key. Keep these bytes
+alive until both pages and the separator have been copied.
+
+Test every insertion position at physical capacity, including runs
+of equal keys. A one-byte unique key runs out of distinct values
+before filling a page. Check collision rejection without mutation,
+the two encoded pages and the exact 89 boundary in Figure 2-10.
+Tree insertion still returns ENOSPC when a split is needed.

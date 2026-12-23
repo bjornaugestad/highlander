@@ -179,6 +179,20 @@ Test: Repeat after reopen and slot reuse. Compare every ordered
 sequence with live records and run bcheck. See HI-KEY-008.
 Status: Required for 0053. Indexed mutations still return ENOTSUP.
 
+### HI-IDX-005 — stop ordinary access after possible corruption
+
+Source: Highlander maintainer review before 0049a, HI-CON-004.
+Rule: A detected corrupt tree or a failed operation that may have
+left partial changes takes the entire affected ISAM file out of
+service. Preserve the original error. Allow administrative checks
+and recovery. Do not repair automatically on ordinary access.
+Test: Inject a partial write, a later failure after a successful
+mutation and a failed sync. Verify that no ordinary handle can
+continue using the file. A rejected key before mutation must leave
+the file usable. Recover authoritative data before rebuilding indexes.
+Status: Required before public indexed mutations. No runtime change
+in the in-memory split.
+
 ### HI-ALLOC-004
 
 Source: C-ISAM 7.2 pp. 1-14/15, 1-37, 8-45 and maintainer review.
@@ -481,8 +495,8 @@ Given: A four-entry leaf root containing 18, 89, 143, 414.
 When: Insert 44.
 Expect: Leaves contain [18, 44, 89] and [143,414]. A new level routes
 equality with 89 left.
-Decision: Proposed for review. Four is an illustration, not a page
-limit.
+Decision: Adopt the leaf split in 0049a. Four is an illustrative
+capacity. Parent propagation and root growth remain pending.
 Test: Look up all five after reopen. Force a second root split and
 check every level.
 

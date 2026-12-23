@@ -241,6 +241,21 @@ status_t isam_node_route(const struct isam_node *p,
     return success;
 }
 
+static void leaf_insert_at(struct isam_node *p, size_t pos,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(pos <= p->count && p->count < PAYLOAD / 9);
+    assert(key != NULL && record_id != 0);
+
+    struct isam_node_entry *e = &p->entries[pos];
+    if (pos < p->count)
+        memmove(e + 1, e, (p->count - pos) * sizeof *e);
+
+    *e = (struct isam_node_entry){ .key = key, .record_id = record_id };
+    p->count++;
+}
+
 status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id)
 {
@@ -263,12 +278,46 @@ status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
     if (p->count >= PAYLOAD / l.stride)
         return fail(ENOSPC);
 
-    struct isam_node_entry *e = &p->entries[pos];
-    if (pos < p->count)
-        memmove(e + 1, e, (p->count - pos) * sizeof *e);
+    leaf_insert_at(p, pos, key, record_id);
+    return success;
+}
 
-    *e = (struct isam_node_entry){ .key = key, .record_id = record_id };
-    p->count++;
+status_t isam_leaf_split(struct isam_node *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t record_id, struct isam_node *right)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(p->count > 0 && p->count <= PAYLOAD / 9);
+    assert(def != NULL && key != NULL && record_id != 0);
+    assert(right != NULL && right != p);
+    assert(isam_index_def_get_key_len(def) > 0);
+    assert(isam_index_def_get_key_len(def) <= 240);
+    assert(p->count <= PAYLOAD / (isam_index_def_get_key_len(def) + 8));
+
+    size_t pos;
+    bool equal;
+    if (!locate(p, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
+        return failure;
+
+    if (equal)
+        return fail(EEXIST);
+
+    /* Count the incoming entry before deciding which old entries move. */
+    size_t left_count = p->count / 2 + 1;
+    size_t keep = pos < left_count ? left_count - 1 : left_count;
+    right->level = 0;
+    right->final_child = 0;
+    right->count = p->count - keep;
+    size_t bytes = right->count * sizeof p->entries[0];
+    memcpy(right->entries, p->entries + keep, bytes);
+    memset(p->entries + keep, 0, bytes);
+    p->count = keep;
+    if (pos < left_count)
+        leaf_insert_at(p, pos, key, record_id);
+    else
+        leaf_insert_at(right, pos - keep, key, record_id);
+
+    assert(p->count == left_count);
+    assert(right->count && right->count <= left_count);
     return success;
 }
 

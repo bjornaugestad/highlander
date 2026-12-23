@@ -208,6 +208,115 @@ static void model(uint32_t flags, uint32_t initial)
     isam_schema_free(s);
 }
 
+/* C-ISAM 7.2 Figure 2-10. The median remains in the left leaf. */
+static void manual_split(void)
+{
+    struct isam_schema *s = isam_schema_new(2, 2);
+    CHECK(s != NULL && isam_schema_add_primary(s, ISAM_INDEX_UNIQUE));
+    CHECK(isam_schema_add_index_part(s, 1, 0, 2,
+        ISAM_KEY_UINT | ISAM_KEY_LITTLE_ENDIAN));
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    const unsigned char keys[][2] = {
+        {18, 0}, {143, 0}, {158, 1}, {89, 0}, {44, 0}
+    };
+    struct isam_node left = {0}, right;
+    for (size_t i = 0; i < 4; i++)
+        CHECK(isam_leaf_insert(&left, d, keys[i], i + 1));
+
+    CHECK(isam_leaf_split(&left, d, keys[4], 5, &right));
+    CHECK(left.count == 3 && right.count == 2);
+    CHECK(left.entries[0].record_id == 1 && left.entries[1].record_id == 5);
+    CHECK(left.entries[2].record_id == 4 && left.entries[2].key == keys[3]);
+    CHECK(right.entries[0].record_id == 2 && right.entries[1].record_id == 3);
+    CHECK(isam_node_check_order(&left, d) && isam_node_check_order(&right, d));
+    isam_schema_free(s);
+}
+
+static void reject_split(const struct isam_index_def *d,
+    struct isam_node *left, uint64_t id)
+{
+    struct isam_node right;
+    memset(&right, 0xa5, sizeof right);
+    unsigned char a[sizeof *left], b[sizeof right];
+    memcpy(a, left, sizeof a);
+    memcpy(b, &right, sizeof b);
+    CHECK(!isam_leaf_split(left, d, left->entries[0].key, id, &right));
+    CHECK(errno == EEXIST);
+    CHECK(!memcmp(a, left, sizeof a) && !memcmp(b, &right, sizeof b));
+}
+
+static void check_half(const struct isam_schema *s, const struct isam_node *p,
+    const unsigned char *keys, size_t width, size_t first, size_t count)
+{
+    CHECK(p->count == count && !p->level && !p->final_child);
+    for (size_t i = 0; i < count; i++) {
+        const struct isam_node_entry *e = &p->entries[i];
+        CHECK(e->key == keys + (first + i) * width);
+        CHECK(e->record_id == first + i + 1 && !e->child_id);
+    }
+
+    /* Check encoding at the ends and on both sides of the median. */
+    size_t n = 4080 / (width + 8);
+    if (slot && slot != n && slot != n / 2 && slot != n / 2 + 1)
+        return;
+
+    unsigned char page[4096];
+    memset(page, 0xa5, sizeof page);
+    CHECK(isam_node_encode(s, 1, p, page, sizeof page));
+    for (size_t i = 0; i < count; i++)
+        CHECK(!memcmp(page + 16 + i * (width + 8), p->entries[i].key, width));
+
+    for (size_t i = 16 + count * (width + 8); i < sizeof page; i++)
+        CHECK(page[i] == 0);
+}
+
+/* Start with the expected order and omit one entry at a time.
+ * Duplicate runs use identical bytes and ascending physical IDs.
+ * Unique keys use decreasing two-byte prefixes in a DESC index. */
+static void splits(size_t width, bool unique)
+{
+    operation = unique ? "unique split" : "duplicate split";
+    step = width;
+    struct isam_schema *s = isam_schema_new(width, width);
+    CHECK(s != NULL && isam_schema_add_primary(s,
+        unique ? ISAM_INDEX_UNIQUE : ISAM_INDEX_DUPLICATES));
+    CHECK(isam_schema_add_index_part(s, 1, 0, width,
+        unique ? ISAM_KEY_BYTES | ISAM_KEY_DESCENDING : ISAM_KEY_BYTES));
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    size_t n = 4080 / (width + 8);
+    unsigned char keys[4080 + 240];
+    memset(keys, 0x55, sizeof keys);
+    if (unique) {
+        for (size_t i = 0; i <= n; i++) {
+            keys[i * width] = (unsigned char)((n - i) / 256);
+            keys[i * width + 1] = (unsigned char)((n - i) % 256);
+        }
+    }
+
+    struct isam_node left = {0}, right;
+    for (slot = 0; slot <= n; slot++) {
+        left.count = n;
+        for (size_t i = 0; i < n; i++) {
+            size_t j = i < slot ? i : i + 1;
+            left.entries[i] = (struct isam_node_entry){
+                keys + j * width, j + 1, 0
+            };
+        }
+
+        if (!slot)
+            reject_split(d, &left, unique ? UINT64_MAX : 2);
+
+        CHECK(isam_leaf_split(&left, d, keys + slot * width, slot + 1, &right));
+        size_t split = (n + 2) / 2;
+        check_half(s, &left, keys, width, 0, split);
+        check_half(s, &right, keys, width, split, n + 1 - split);
+        for (size_t i = split; i < n; i++)
+            CHECK(!left.entries[i].key && !left.entries[i].record_id);
+    }
+
+    isam_schema_free(s);
+}
+
 int main(void)
 {
     duplicates();
@@ -215,6 +324,17 @@ int main(void)
     model(ISAM_INDEX_UNIQUE, 45);
     model(ISAM_INDEX_DUPLICATES, 46);
     puts("ISAM single leaf order, removal, reuse and model: OK");
+    operation = "Figure 2-10";
+    seed = 0;
+    step = slot = 0;
+    manual_split();
+    for (size_t k = 1; k <= 240; k++) {
+        splits(k, false);
+        if (k > 1)
+            splits(k, true);
+    }
+
+    puts("ISAM median leaf splits, all positions and collisions: OK");
     return EXIT_SUCCESS;
 }
 #endif

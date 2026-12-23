@@ -54,6 +54,14 @@ status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
 status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id);
 
+/* Split a checked nonempty leaf including the new entry. The caller
+ * decides when to split. Both leaves borrow the original and new key
+ * bytes. The last left entry supplies the separator. The nodes must
+ * be distinct. Failure leaves both unchanged.
+ */
+status_t isam_leaf_split(struct isam_node *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t record_id, struct isam_node *right);
+
 /* Borrowed inputs for one stable tree. npages includes the dictionary. */
 struct isam_tree {
     const struct isam_io_ops *ops;

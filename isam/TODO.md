@@ -251,14 +251,22 @@ bcheck coverage and corruption tests with each persistent structure.
       See isam_tree_test.c for model and injected read failures.
 - [x] 0048: Route tree inserts into non-full leaves. See insert_model(),
       full_leaf(), insert_failures() and reopen_insert().
-- [ ] 0049: First root allocation, median splits, parent propagation
-      and root growth. Review allocation and publication before coding.
+- [x] 0049a: Median leaf split in memory. See manual_split() and
+      splits() in isam_leaf_test.c.
+- [ ] 0049b: Insert separators and split internal nodes in memory.
+- [ ] 0049c: Track the path and propagate splits to ancestors.
+- [ ] 0049d: Review root storage and implement dictionary and bcheck
+      support together before publishing trees.
+- [ ] 0049e: Allocate the first root and persist splits and root growth.
+- [ ] 0049f: Exercise multilevel splits, reopen and I/O failures.
+      Verify the full tree against the independent model.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
       original leaf and new singleton. Review interior and tie cases.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
+- [ ] Before public indexed mutations, enforce HI-IDX-005 across handles.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
