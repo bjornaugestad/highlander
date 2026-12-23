@@ -371,8 +371,8 @@ unselected suffixes.
 When: Insert both under each uniqueness policy.
 Expect: Unique rejects the second. Duplicate-enabled permits both.
 Equal first parts alone do not imply a collision.
-Decision: Existing limit is 16 parts. Aggregate byte limit and
-duplicate tie order were open at review. See HI-KEY-008 for ties.
+Decision: Keep 16 parts. For tree construction, 0044b proposes a
+240-byte maximum. DEF-1 stays unchanged. See HI-KEY-008 for ties.
 Test: Vary only the final selected byte. Check collisions on insert and
 update, including unchanged data after rejection.
 
@@ -450,8 +450,8 @@ Given: Upper bounds 10 and 20 with an overflow child and distinct keys.
 When: Seek 10, 11, 20, 21 and a missing value inside an interval.
 Expect: Equality goes to the bounded child. Larger values proceed to
 the next interval. A leaf miss stays a miss.
-Decision: Proposed routing. Duplicate boundaries and missing final
-links require design.
+Decision: Use exact child maxima and a mandatory final child. See
+BTREE-1 in DESIGN.md for duplicate boundaries (0044b).
 Test: Trace each descent. Repeat in mixed key order. Check that an
 internal match alone never returns a record.
 
@@ -495,7 +495,8 @@ Given: Two records with equal keys plus a neighboring leaf.
 When: Delete one record, then empty a non-root leaf and allocate again.
 Expect: The other matching record survives the first delete. No
 reachable pointer leads to a freed page. Reuse precedes growth.
-Decision: Removal and reuse required. Repair strategy pending.
+Decision: Remove childless nodes. Keep a single child below the root
+to preserve leaf depth. See BTREE-1 for root contraction and reuse.
 Test: Delete the largest key of a bounded child. Check searches on both
 sides, then delete through an empty tree and reinsert.
 

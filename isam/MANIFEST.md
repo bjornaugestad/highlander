@@ -4,7 +4,8 @@ Working name: isam. Module: highlander/isam.
 Status: standalone prototype through 0043d (read-only schema discovery).
 0044a2 narrows the design to one owner process per environment.
 Ownership and concurrency are future requirements. Keep serializing
-access externally. Next is the fixed-width B+ tree layout (0044b).
+access externally. 0044b specifies fixed-width B+ tree nodes.
+Next are failing node codec tests (0044c). No tree pages exist yet.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.

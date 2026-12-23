@@ -1274,8 +1274,8 @@ With inclusive child maxima, descend to the first maximum >= target
 for L and > target for U, comparing logical keys only. Consider the
 unkeyed final child if no bound qualifies. Confirm at the leaf.
 Allow predecessor and successor steps to cross a page or subtree
-boundary. A separator alone cannot establish equality. Leave the
-encoding of separators and navigation between leaves to 0044–0047.
+boundary. A separator alone cannot establish equality. See
+BTREE-1 for separator encoding.
 
 ### Acceptance cases for HI-KEY-008
 
@@ -1494,3 +1494,110 @@ counts and tree statistics are outside this interface.
 The open handle owns the schema and its nested definitions and
 parts. EBUSY on close keeps them valid. Any close that leaves the
 handle closed ends all borrows, including on a backend close error.
+
+## BTREE-1 — fixed-width index nodes (0044b)
+
+Design only. No change to existing files, DEF-1 or the public API.
+Tree pages are derived from live records and their definitions.
+Introduce root storage and checker support before publishing any
+such pages. No conversion of earlier development formats is planned.
+
+C-ISAM 7.2, Figure 2-9 and pp. 2-14 to 2-17, describes inclusive
+bounds and an optional final child. D-6 gives the tree number and
+level but leaves internal pointer encoding unclear. See
+CIS72-BTREE-NODE for the original fields. Compression likely helped
+fit more keys per block. Fixed widths give direct entry offsets and
+a single capacity per level type without decoding adjacent keys.
+
+### Page layout
+
+Use a 4096-byte .idx page. All integer fields are little-endian.
+Copy extracted keys verbatim. Fields may be unaligned.
+
+| Offset | Bytes | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Page kind 4 (1 to 3 are allocator pages) |
+| 4 | 2 | Entry count n |
+| 6 | 1 | Schema index ID, 1 through 64 |
+| 7 | 1 | Level, zero for a leaf |
+| 8 | 8 | Final child page ID, zero on leaves only |
+| 16 | 4080 | n packed entries followed by zero bytes |
+
+Let k be the sum of the part lengths in the definition. Each row
+below starts at offset 16 + i * stride for 0 <= i < n. Every ID
+occupies eight bytes and is nonzero. Child IDs address .idx pages.
+Record IDs address physical slots.
+
+| Node | Fields in order | Stride |
+| --- | --- | ---: |
+| Leaf, either policy | key, record ID | k + 8 |
+| Internal, unique | key, child ID | k + 8 |
+| Internal, duplicates | key, record ID of maximum, child ID | k + 16 |
+
+Capacity is floor(4080 / stride). An internal node has n + 1
+children. Omitting the redundant record ID for unique separators
+keeps 256 children for an eight-byte key instead of 171.
+
+| k | Leaf entries | Unique children | Duplicate children |
+| ---: | ---: | ---: | ---: |
+| 8 | 255 | 256 | 171 |
+| 32 | 102 | 103 | 86 |
+| 120 | 31 | 32 | 31 |
+| 240 | 16 | 17 | 16 |
+
+The proposed tree limit is 1 through 240 bytes.
+The AF251 variant on F-3
+pairs 240 bytes with our existing 16-part limit (CIS72-IDX-004).
+Even the widest duplicate node can branch 16 ways. Check k before
+adding field widths. Reject larger keys before building any tree
+or modifying files. Never truncate. A longer DEF-1 description
+alone does not indicate corruption.
+
+### Routing and removal
+
+1. Each separator is an exact copy of the maximum of its child
+   subtree in index order. The final child has no separator. Making
+   it mandatory gives every internal node the same pointer rule.
+   A split promotes the left subtree maximum. Its leaf entry stays
+   in place. In an internal split the last child on the left becomes
+   unkeyed there, with its bound now in the parent.
+2. Compare keys by definition. Break duplicate ties by ascending
+   record ID (HI-KEY-008). Descend to the first bound at least as
+   large as the search pair, otherwise take the final child. For
+   unique indexes compare keys alone. For logical seeks use L and U
+   from Full-key seeks above, ignoring separator IDs.
+3. For leaves [(10,8), (20,2)], [(20,5), (20,9)], [(20,12), (30,4)]
+   the bounds are (20,2) and (20,9). EQ 20 starts in the first leaf,
+   GT 20 in the third. Delete (20,9) in the second leaf and replace
+   its bound with (20,5). Delete (20,5) and remove that child and
+   bound. The final leaf still contains (20,12).
+4. Whenever a subtree maximum changes, follow final-child edges
+   upward until the first bounded edge. Replace that bound, even
+   if the logical key still compares equal. Stop at the root if
+   there is no such edge. This also removes stale key bytes.
+5. Remove an empty leaf. When removing the final child, make its
+   predecessor the new final child and drop its old bound.
+   Remove a childless parent recursively. With one child and zero
+   bounds, retain a non-root parent to keep all leaves at equal
+   depth. Contract a one-child root repeatedly. Root ID zero means
+   an empty tree. No minimum fill or general merge (2-22, 2-24).
+6. Zero vacated bytes on every rewrite. Unlink retired pages before
+   returning them to IDX-FREE-1. Preserve only allocator metadata
+   and reuse free pages before growing the file (HI-ERASE-001).
+
+### Acceptance cases
+
+1. In 0044c compare literal bytes for all three entry layouts at
+   aligned and unaligned addresses. Include odd k, 240 and 241,
+   exact capacity and one too many. Reject short buffers, wrong
+   kind or index, invalid count, zero entry IDs, inconsistent final
+   child and dirty slack in release as well as debug. Accept a
+   one-child internal page locally. Reject an empty stored leaf.
+2. At tree integration check root shape, child levels and ownership,
+   strict ordering, exact maxima, record references and allocation
+   independently in bcheck. Corrupt one property per disposable copy.
+   A page alone cannot prove any child's maximum.
+3. Repeat the duplicate example across subtrees. Remove the final
+   child of a three-child parent, then a second child. Exercise both
+   root and non-root cases. Delete through an empty tree, reopen,
+   inspect erased bytes and verify page reuse on reinsertion.

@@ -236,7 +236,7 @@ bcheck coverage and corruption tests with each persistent structure.
       HI-CON-001 through HI-CON-005. Documentation only.
 - [x] 0044a2: Narrow ownership to one process per environment.
       Record the first recovery strategy and the read-only contract.
-- [ ] 0044b: Specify leaf and internal layouts and capacity from
+- [x] 0044b: Specify leaf and internal layouts and capacity from
       C-ISAM 2-14 to 2-22 and D-6. Work through separator equality,
       duplicate runs, deletion and reuse. No concurrency code.
 - [ ] 0044c: Write failing node codec tests before implementation.
