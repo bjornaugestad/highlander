@@ -1003,17 +1003,23 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     return write_node(&tree, s.path[s.splits].page, left);
 }
 
-static bool has_child(const struct isam_node *p, uint64_t child)
+/* Check the links retained after removal or root contraction.
+ * The surviving siblings need not have been read on descent. */
+static status_t check_children(const struct isam_tree *p, uint64_t page,
+    const struct isam_node *node, uint64_t retired)
 {
-    assert(p != NULL && p->level && p->final_child && child);
-    assert(p->count <= PAYLOAD / 9);
+    assert(p != NULL && page && page < p->npages);
+    assert(node != NULL && node->level && node->final_child);
+    assert(node->count <= PAYLOAD / 9 && retired && retired < p->npages);
 
-    for (size_t i = 0; i < p->count; i++) {
-        if (p->entries[i].child_id == child)
-            return true;
+    for (size_t i = 0; i <= node->count; i++) {
+        uint64_t id = i == node->count ? node->final_child
+            : node->entries[i].child_id;
+        if (id >= p->npages || id == page || id == p->root || id == retired)
+            return fail(EIO);
     }
 
-    return p->final_child == child;
+    return success;
 }
 
 /* The old root has lost its last entry or its last separator.
@@ -1042,8 +1048,8 @@ static status_t contract_root(const struct isam_tree *p, const uint64_t *path,
         if (!read_node(p, root, level, buf, node, &offset))
             return failure;
 
-        if (node->level && has_child(node, path[level - 1]))
-            return fail(EIO);
+        if (node->level && !check_children(p, root, node, path[level - 1]))
+            return failure;
 
         if (node->count)
             break;
@@ -1167,9 +1173,8 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
         if (!isam_branch_remove(&node, child_pos, child, &maximum))
             return failure;
 
-        /* A second local link would keep the detached child live. */
-        if (has_child(&node, child))
-            return fail(EIO);
+        if (!check_children(&tree, page, &node, child))
+            return failure;
 
         if (page == tree.root && !node.count)
             return contract_root(&tree, path, &node, buf);

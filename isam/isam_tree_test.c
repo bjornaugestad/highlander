@@ -12,6 +12,7 @@
 enum { PAGE = 4096, PAGES = 7 };
 static unsigned char pages[PAGES][PAGE];
 static size_t reads, fail_at, limit = PAGE;
+static size_t stop, calls;
 static unsigned int target;
 static enum isam_seek mode;
 static uint32_t seed;
@@ -20,8 +21,8 @@ static uint64_t inserting;
 #define CHECK(expr) do { \
     if (!(expr)) { \
         fprintf(stderr, "%s:%d seed=%" PRIu32 " key=%u seek=%d read=%zu " \
-            "insert_id=%" PRIu64 " errno=%d: %s\n", __func__, __LINE__, \
-            seed, target, mode, reads, inserting, errno, #expr); \
+            "fault=%zu insert_id=%" PRIu64 " errno=%d: %s\n", __func__, __LINE__, \
+            seed, target, mode, reads, stop, inserting, errno, #expr); \
         exit(EXIT_FAILURE); \
     } \
 } while (0)
@@ -624,6 +625,24 @@ static void replace_root(unsigned char key, uint64_t id, uint64_t expected)
     retiring = false;
 }
 
+static void move_middle_leaf(const unsigned char *keys, const uint64_t *ids, bool unique)
+{
+    CHECK(keys && ids);
+    struct isam_node branch = {
+        .level = 1, .count = 1, .final_child = 5,
+        .entries = { { keys + 1, unique ? 0 : ids[1], 4 } }
+    };
+    encode(2, &branch);
+    branch.level = 2;
+    branch.entries[0] = (struct isam_node_entry){ keys + 3, unique ? 0 : ids[3], 2 };
+    branch.final_child = 3;
+    encode(1, &branch);
+    branch.level = 1;
+    branch.count = 0;
+    branch.final_child = 6;
+    encode(3, &branch);
+}
+
 static void deletions(bool unique, bool descending)
 {
     const unsigned char asc[] = {10, 20, 30, 40, 50, 60};
@@ -673,19 +692,7 @@ static void deletions(bool unique, bool descending)
     /* Move leaf 5 under page 2. Both root and parent now bound
      * the path to leaf 4. Only the deeper bound may change. */
     build(keys, ids, unique);
-    struct isam_node branch = {
-        .level = 1, .count = 1, .final_child = 5,
-        .entries = { { keys + 1, unique ? 0 : ids[1], 4 } }
-    };
-    encode(2, &branch);
-    branch.level = 2;
-    branch.entries[0] = (struct isam_node_entry){ keys + 3, unique ? 0 : ids[3], 2 };
-    branch.final_child = 3;
-    encode(1, &branch);
-    branch.level = 1;
-    branch.count = 0;
-    branch.final_child = 6;
-    encode(3, &branch);
+    move_middle_leaf(keys, ids, unique);
     check_tree(12, 0, 0);
     delete_entry(keys[1], ids[1], 0, 4, 2);
     check_tree(12, 0, 0);
@@ -864,8 +871,158 @@ static void deep_removal(void)
     CHECK(isam_io_unlink(ops, path));
 }
 
+/* A damaged sibling can become the final child without being
+ * followed during descent. Reject it before retiring the good leaf. */
+static void damaged_deletion(void)
+{
+    const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
+    const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
+    const unsigned char bad[] = {PAGES, 3, 1, 6};
+    build(keys, ids, true);
+    delete_entry(60, 6, 0, 6, 0);
+    retiring = true;
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        pages[3][17] = bad[i];
+        delete_entry(50, 5, EIO, 0, 0);
+        CHECK(!writes);
+    }
+
+    retiring = false;
+
+    /* Three leaves under one root. The middle leaf is locally
+     * sorted but lowering its bound to 15 would cross 20. */
+    build(keys, ids, true);
+    struct isam_node root = {
+        .level = 1, .count = 2, .final_child = 6,
+        .entries = { { keys + 1, 0, 4 }, { keys + 3, 0, 5 } }
+    };
+    encode(1, &root);
+    pages[5][16] = 15;
+    delete_entry(40, 4, EIO, 0, 0);
+    CHECK(!writes);
+}
+
+/* Retry each deletion from the same image. Failing callback n
+ * must leave exactly the writes completed before callback n. */
+enum { CHUNK = 2000 };
+static unsigned char expected_image[PAGES][PAGE];
+static int injected;
+
+static status_t interrupt_io(int error)
+{
+    CHECK(stop && calls < stop);
+    if (++calls == stop) {
+        injected = error;
+        return fail(error);
+    }
+
+    return success;
+}
+
+static status_t short_read(void *context, int fd, off_t offset, void *dest,
+    size_t len, size_t *done)
+{
+    if (!interrupt_io(EACCES))
+        return failure;
+
+    return read_page(context, fd, offset, dest, len, done);
+}
+
+static status_t short_write(void *context, int fd, off_t offset,
+    const void *src, size_t len, size_t *done)
+{
+    CHECK(!context && fd == 3 && offset >= 0 && offset < PAGES * PAGE);
+    size_t page = (size_t)offset / PAGE;
+    size_t pos = (size_t)offset % PAGE;
+    CHECK(src && done && len && len <= PAGE - pos);
+    size_t bytes = len < CHUNK ? len : CHUNK;
+    if (!interrupt_io(ENOSPC)) {
+        CHECK(!memcmp(pages, expected_image, sizeof pages));
+        /* On the next run this transfer will have completed. */
+        memcpy(expected_image[page] + pos, src, bytes);
+        return failure;
+    }
+
+    memcpy(pages[page] + pos, src, bytes);
+    *done = bytes;
+    return success;
+}
+
+static status_t fault_size(void *context, int fd, off_t *size)
+{
+    if (!interrupt_io(EBADF))
+        return failure;
+
+    return file_size(context, fd, size);
+}
+
+static size_t removal_failures(unsigned char key, uint64_t id, uint64_t root)
+{
+    const struct isam_io_ops backend = {
+        .read_at = short_read, .write_at = short_write, .get_size = fault_size
+    };
+    target = key;
+    memcpy(before, pages, sizeof pages);
+    memcpy(expected_image, pages, sizeof pages);
+    limit = CHUNK;
+    for (stop = 1; stop < 256; stop++) {
+        memcpy(pages, before, sizeof pages);
+        calls = reads = 0;
+        injected = errno = 0;
+        status_t rc = isam_tree_remove(&backend, 3, tree.schema, 1, &key, id);
+        if (calls < stop) {
+            CHECK(rc && !injected);
+            break;
+        }
+
+        CHECK(!rc && injected && errno == injected);
+        if (injected != ENOSPC)
+            CHECK(!memcmp(pages, expected_image, sizeof pages));
+
+    }
+
+    CHECK(stop < 256 && !memcmp(pages, expected_image, sizeof pages));
+    limit = PAGE;
+    reads = 0;
+    struct isam_idx_header h;
+    CHECK(isam_idx_header_decode(pages[0], PAGE, &h) && h.roots[0] == root);
+    if (h.free_page_head)
+        check_ownership(&io, 3, root);
+    else
+        check_tree(12, 0, 0);
+
+    return stop - 1;
+}
+
+static size_t deletion_faults(bool unique)
+{
+    const unsigned char asc[] = {10, 20, 30, 40, 50, 60};
+    const unsigned char ties[] = {10, 20, 20, 20, 20, 30};
+    const unsigned char *keys = unique ? asc : ties;
+    const uint64_t ids[] = {8, 2, 5, 9, 12, 4};
+    /* Empty leaf 5, then remove the entire left chain. The right
+     * branch now has one child, so leaf 6 becomes the root. */
+    const size_t order[] = {3, 2, 1, 0, 4, 5};
+    const uint64_t roots[] = {1, 1, 1, 6, 6, 0};
+    struct isam_idx_header h = { .record_len = 1, .roots = {1} };
+    CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
+    build(keys, ids, unique);
+    if (unique)
+        move_middle_leaf(keys, ids, unique); /* Repair the higher bound. */
+
+    size_t total = 0;
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; i++) {
+        size_t pos = order[i];
+        total += removal_failures(keys[pos], ids[pos], roots[i]);
+    }
+
+    stop = 0;
+    return total;
+}
+
 int main(void)
 {
+    size_t faults = 0;
     for (size_t i = 0; i < 3; i++) {
         struct isam_schema *s = isam_schema_new(1, 1);
         CHECK(s != NULL);
@@ -876,6 +1033,9 @@ int main(void)
         tree.schema = s;
         deletions(i == 2, i == 1);
         validate(i == 2, i == 1);
+        if (i != 1)
+            faults += deletion_faults(i == 2);
+
         if (!i)
             boundaries();
 
@@ -884,6 +1044,7 @@ int main(void)
             insert_failures();
             reopen_insert();
             deep_removal();
+            damaged_deletion();
         } else {
             model(i == 1);
             insert_model(i == 1);
@@ -913,6 +1074,7 @@ int main(void)
     CHECK(errno == E2BIG && !leaf.count && !reads && !writes);
     isam_schema_free(wide);
 
+    printf("ISAM deletion, short transfers and %zu I/O failures: OK\n", faults);
     puts("ISAM tree validation, ownership and read failures: OK");
     puts("ISAM tree insert, page writes, model and reopen: OK");
     puts("ISAM tree deletion, surviving leaves and exact ancestor bounds: OK");

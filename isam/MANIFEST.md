@@ -27,7 +27,7 @@ and full ancestors on sequential splits.
 0051c detaches empty leaves and childless branches before page reuse.
 0051d contracts or removes the persistent root and reuses pages.
 0051e compares mixed mutations with live slots across reopen.
-Extended fault tests are pending.
+0051f checks retained child links and exercises deletion I/O failures.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -244,7 +244,7 @@ sources, including headers. Lines marked ##### were never executed.
 Function coverage counts functions called, branch coverage counts
 outcomes taken. A dash means no applicable sites. Missing counter
 data is expected for unlinked objects such as the isam_tx.c stubs.
-See [COVERAGE.md](COVERAGE.md) for the 0050g results and earlier reviews.
+See [COVERAGE.md](COVERAGE.md) for the 0051f results and earlier reviews.
 
 Each run includes the C suites and bcheck_test.sh. Individual
 targets remain available, including make check BUILD=release,

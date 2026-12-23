@@ -1,5 +1,28 @@
 # ISAM-03 coverage review
 
+## 0051f: deletion failures
+
+GCC/gcov 14.2, same measurement rules as 0050g below.
+
+| Revision | Lines hit | Functions called | Outcomes taken |
+| --- | ---: | ---: | ---: |
+| 0051e (290591bfddb6) | 1887/1939 | 162/169 | 1297/1357 |
+| 0051f | 1892/1941 | 162/169 | 1308/1365 |
+
+isam_tree_test.c injects 385 failures across two six-entry
+deletion sequences with transfers capped at 2000 bytes. They
+cover unique and duplicate indexes, a higher bound change,
+root contraction, free-list updates and the last deletion.
+Check the successful write prefix at interrupted reads, writes
+and size queries. The count describes these fixtures only.
+
+The previously missed release failure on a bypassed branch now
+runs. A locally sorted but overlapping leaf exercises rejection
+of a replacement separator. Remaining unexecuted returns in
+isam_tree_remove concern a changed branch or child on reread and
+failure to encode a valid shortened node. Revisit when exclusive
+access changes. No coverage exclusions or score threshold.
+
 ## 0050g: results with permanent failure tests
 
 Run `make coverage` from isam/ and inspect .build/gcc/coverage/*.gcov.

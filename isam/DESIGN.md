@@ -2076,3 +2076,21 @@ empty state, check zero roots and unsuccessful lookups.
 This is an index-only fixture. The slot limit bounds record IDs
 and is zero when empty. It does not model a data file or automatic
 index maintenance. Keep the routine run reproducible with seed 51.
+
+### Deletion failures and retained links (0051f)
+
+CIS72-IDX-012 requires a detached page before reuse. When the
+final child is removed, its predecessor can become final without
+a read of that subtree. In 0051e a damaged predecessor outside
+the file could survive this change and deletion returned success.
+Check all direct child IDs retained by the edited parent and each
+branch examined during root contraction. Reject out-of-range IDs,
+the node itself, the old root and the retiring child at that level
+with EIO before writing. This local check does not prove global
+ownership or validate the contents of unvisited siblings.
+
+Replay short transfers with a failure at each callback. Require
+the original error and no further I/O. A failure before the first
+completed transfer to disk leaves the fixture unchanged. Later
+failures can leave partial pages, stale separators or orphaned
+pages. Discard the failed image before the next test (HI-IDX-005).
