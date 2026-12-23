@@ -426,7 +426,16 @@ status_t isam_leaf_split(struct isam_node *p, const struct isam_index_def *def,
     if (equal)
         return fail(EEXIST);
 
-    split_at(p, pos, (struct isam_node_entry){ key, record_id, 0 }, right);
+    struct isam_node_entry entry = {key, record_id, 0};
+    if (pos == p->count) {
+        right->level = 0;
+        right->final_child = 0;
+        right->count = 1;
+        right->entries[0] = entry;
+        return success;
+    }
+
+    split_at(p, pos, entry, right);
     return success;
 }
 

@@ -70,7 +70,8 @@ status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id);
 
 /* Split a checked nonempty leaf including the new entry. The caller
- * decides when to split. Both leaves borrow the original and new key
+ * decides when to split. Appending leaves p unchanged and puts just
+ * the new entry in right. Both leaves borrow the original and new key
  * bytes. The last left entry supplies the separator. The nodes must
  * be distinct. Failure leaves both unchanged.
  */

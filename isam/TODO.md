@@ -264,8 +264,11 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0049e: Allocate the first root and persist splits and root growth.
 - [x] 0049f: Exercise multilevel splits, reopen and I/O failures.
       See isam_growth_test.c and cascade_failures() in isam_split_test.c.
-- [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
-      original leaf and new singleton. Review interior and tie cases.
+- [x] 0050a: Sequential leaf splits in index order (CIS72-IDX-011).
+- [ ] 0050b: Propagate the leaf decision through splitting ancestors.
+      A median leaf split stays median even at the final child.
+- [ ] 0050c: Skip writes of unchanged pages. Verify write sets,
+      faults, reopen and results against the ordered model.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
@@ -297,6 +300,14 @@ Highlander CLI proposals. C-ISAM 7.2 describes the library calls
 on 2-8 to 2-13 and the add_indx.c example on 7-6/7. Review the
 contracts before implementation. Keep index logic in libisam.
 
+- [ ] Provide an explicit offline rebuild of .idx from a consistent
+      .dat and its index definitions. Preserve physical record IDs and
+      application ID state. Recreate free-slot metadata. Verify the
+      replacement with bcheck and compare ordered scans before use.
+- [ ] Report per-index page utilization in read-only bcheck. Separate
+      leaves from internal nodes. Show occupied and available entry
+      slots and estimate space recoverable by a compact rebuild.
+      Test empty, sparse and full trees against known page counts.
 - [ ] isam_addindex: Build a secondary index on an existing file.
       Describe uniqueness and ordered parts, including offset, length,
       type, direction and applicable byte order or collation. Test

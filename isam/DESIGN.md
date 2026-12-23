@@ -1895,3 +1895,29 @@ successful write require an unchanged image. Later failures must
 stop immediately with the original error. Discard damaged copies.
 The successful run must match the model. This tests error handling,
 not rollback or crash recovery.
+
+### Sequential leaf split (0050a)
+
+C-ISAM 7.2 pp. 2-19 through 2-22, Figures 2-11 through 2-13,
+leaves a full leaf intact when the incoming key exceeds its
+maximum. Earlier leaves would otherwise stay partly empty during
+ordered growth. The new leaf contains just the incoming entry.
+The original maximum remains the inclusive separator.
+
+Use the position from the existing pair search after rejecting
+collisions. Index order includes descending parts and, for equal
+duplicate keys, ascending record IDs. Exact subtree maxima route
+a new maximum through final children only. No history or sibling
+links are needed. Keep the median rule for all other positions,
+including the first. The manual does not specify how to handle
+ties or whether internal nodes independently select a split type.
+Use the leaf decision throughout a cascade (0050b). Until then
+internal splits still use the median. The existing writer encodes
+and writes both halves, including the unchanged leaf (0050c).
+
+Check the 416/417 boundary and subsequent growth through 426.
+At physical capacity compare both leaves for every position,
+including descending keys and duplicate IDs inserted out of order.
+Check that the original leaf is untouched on append and that the
+new singleton encodes with zero slack. Retain two root splits in
+the persistence test as the leaves become denser.

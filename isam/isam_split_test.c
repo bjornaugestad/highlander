@@ -485,12 +485,14 @@ static void grow(void)
     CHECK(isam_idx_page_alloc(ops, fd[0], &id) && id == 1);
     CHECK(isam_idx_page_release(ops, fd[0], id));
 
-    /* Fill the first leaf, insert its median, then grow to level 2. */
+    /* After inserting the median, sequential splits keep 16 entries
+     * per full leaf. Force root growth even for unique separators. */
+    enum { total = 266 };
     unsigned char key[WIDTH];
     uint64_t root = 0, npages = 0;
     struct isam_idx_header h;
     depth = 0;
-    for (size_t i = 1; i <= 180; i++) {
+    for (size_t i = 1; i <= total; i++) {
         size_t value = i == 17 ? 9 : (i >= 9 && i < 17 ? i + 1 : i);
         key_for(value, key);
         CHECK(isam_tree_insert(ops, fd[i % 2], tree.schema, 1, key, value));
@@ -505,14 +507,17 @@ static void grow(void)
         if (i == 17)
             CHECK(h.roots[0] == 3 && npages == 4);
 
-        if (i == 26)
+        if (i == 26 || i == 41)
             CHECK(h.roots[0] == 3 && npages == 5);
+
+        if (i == 42)
+            CHECK(h.roots[0] == 3 && npages == 6);
 
         if (root && h.roots[0] != root)
             depth++;
 
         root = h.roots[0];
-        if (i == 16 || i == 17 || i == 180) {
+        if (i == 16 || i == 17 || i == total) {
             CHECK(!isam_tree_insert(ops, fd[0], tree.schema, 1, key,
                 unique ? 999 : value) && errno == EEXIST);
             uint64_t after;
@@ -529,7 +534,7 @@ static void grow(void)
     disk.root = h.roots[0];
     CHECK(disk.root == root && disk.npages == npages);
     struct isam_bitset *set = isam_bitset_new(npages - 1);
-    CHECK(set && isam_tree_check(&disk, 180, set));
+    CHECK(set && isam_tree_check(&disk, total, set));
     used = npages;
     for (size_t i = 1; i < used; i++) {
         CHECK(isam_bitset_has(set, i));
@@ -540,7 +545,7 @@ static void grow(void)
     memset(seen, 0, sizeof seen);
     rank = 0;
     verify(root, depth);
-    CHECK(rank == 180);
+    CHECK(rank == total);
     for (size_t i = 1; i <= rank; i++) {
         key_for(i, key);
         CHECK(isam_tree_lookup(&disk, key, ISAM_EQ, &id));

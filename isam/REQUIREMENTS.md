@@ -515,8 +515,11 @@ Given: The previous fixture with 415 and 416 added to the right leaf.
 When: Insert 417.
 Expect: The full leaf [143, 414, 415, 416] survives. A new leaf holds 417.
 Parent bounds are 89 and 416 followed by the greater branch.
-Decision: Candidate rule. The figures illustrate increasing input.
-Scope for interior nodes and ties needs review.
+Decision: Use index order including ascending ID ties (HI-KEY-008).
+Only insertion past the last leaf entry selects a sequential split.
+Propagate that decision up the path. A median leaf split must not
+become sequential solely because a promotion lands at the end.
+The manual leaves ties and internal split policy unspecified.
 Test: Check the illustrated shape and all lookups. Contrast a middle
 insertion and a smaller-than-all insertion. No symmetric optimization
 is assumed.

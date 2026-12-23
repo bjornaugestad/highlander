@@ -229,6 +229,31 @@ static void manual_split(void)
     CHECK(left.entries[2].record_id == 4 && left.entries[2].key == keys[3]);
     CHECK(right.entries[0].record_id == 2 && right.entries[1].record_id == 3);
     CHECK(isam_node_check_order(&left, d) && isam_node_check_order(&right, d));
+
+    /* Figures 2-12 and 2-13. Start with [143, 414] and add 415..426. */
+    operation = "Figures 2-12 and 2-13";
+    unsigned char more[12][2];
+    struct isam_node next = {0};
+    for (size_t i = 0; i < 12; i++) {
+        step = 415 + i;
+        more[i][0] = (unsigned char)(step % 256);
+        more[i][1] = (unsigned char)(step / 256);
+        if (right.count < 4) {
+            CHECK(isam_leaf_insert(&right, d, more[i], 6 + i));
+            continue;
+        }
+
+        CHECK(step == 417 || step == 421 || step == 425);
+        const unsigned char *maximum = more[i - 1];
+        CHECK(isam_leaf_split(&right, d, more[i], 6 + i, &next));
+        CHECK(right.count == 4 && right.entries[3].key == maximum);
+        CHECK(next.count == 1 && next.entries[0].key == more[i]);
+        CHECK(next.entries[0].record_id == 6 + i);
+        right = next;
+    }
+
+    CHECK(right.count == 2 && right.entries[0].key == more[10]);
+    CHECK(right.entries[1].key == more[11]);
     isam_schema_free(s);
 }
 
@@ -306,8 +331,15 @@ static void splits(size_t width, bool unique)
         if (!slot)
             reject_split(d, &left, unique ? UINT64_MAX : 2);
 
+        unsigned char before[sizeof left];
+        if (slot == n)
+            memcpy(before, &left, sizeof before);
+
         CHECK(isam_leaf_split(&left, d, keys + slot * width, slot + 1, &right));
-        size_t split = (n + 2) / 2;
+        if (slot == n)
+            CHECK(!memcmp(before, &left, sizeof before));
+
+        size_t split = slot == n ? n : (n + 2) / 2;
         check_half(s, &left, keys, width, 0, split);
         check_half(s, &right, keys, width, split, n + 1 - split);
         for (size_t i = split; i < n; i++)
@@ -334,7 +366,7 @@ int main(void)
             splits(k, true);
     }
 
-    puts("ISAM median leaf splits, all positions and collisions: OK");
+    puts("ISAM median and sequential leaf splits, all positions and collisions: OK");
     return EXIT_SUCCESS;
 }
 #endif
