@@ -223,7 +223,7 @@ bcheck coverage and corruption tests with each persistent structure.
       See CIS72-DUP-001, HI-KEY-008 and DESIGN.md.
 - [x] Adopt ID tie order, EEXIST and index-relative seek predicates.
 - [x] Exercise the 0042 fixture in one leaf (0045).
-- [ ] Repeat the fixture across leaves in 0047 searches.
+- [x] Repeat the fixture across leaves in 0047 searches.
 - [x] 0043a: DEF-1 slot codec and tests (HI-DEF-001).
 - [x] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
       together. Replace the development format without a legacy reader.
@@ -247,7 +247,8 @@ bcheck coverage and corruption tests with each persistent structure.
       sorted in-memory model for randomized checks.
 - [x] 0046: Internal nodes with inclusive upper bounds and the
       greater-than branch. See routing() and routing_model().
-- [ ] 0047: Tree lookup, misses and boundary matches.
+- [x] 0047: Read-only tree lookup, misses and boundary matches.
+      See isam_tree_test.c for model and injected read failures.
 - [ ] 0048: Route tree inserts into non-full leaves.
 - [ ] 0049: Median splits, parent propagation and root growth.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full

@@ -54,4 +54,20 @@ status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
 status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id);
 
+/* Borrowed inputs for one stable tree. npages includes the dictionary. */
+struct isam_tree {
+    const struct isam_io_ops *ops;
+    int fd;
+    const struct isam_schema *schema;
+    uint32_t index_id;
+    uint64_t npages;
+    uint64_t root;
+};
+
+/* Supply a complete extracted key. Leave out_record_id unchanged on
+ * failure, including ENOENT. The caller verifies the live record.
+ */
+status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
+    enum isam_seek seek, uint64_t *out_record_id);
+
 #endif

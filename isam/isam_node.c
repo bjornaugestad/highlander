@@ -295,3 +295,110 @@ status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
     p->entries[p->count] = (struct isam_node_entry){0};
     return success;
 }
+
+/* One buffer suffices because no key pointer survives a page read. */
+static status_t read_node(const struct isam_tree *p, uint64_t page,
+    unsigned char *buf, struct isam_node *node)
+{
+    assert(p != NULL && p->ops != NULL && p->fd >= 0);
+    assert(p->schema != NULL && p->npages > 0);
+    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
+    assert(buf != NULL && node != NULL);
+
+    if (!page || page >= p->npages)
+        return fail(EIO);
+
+    off_t offset;
+    if (__builtin_mul_overflow(page, ISAM_IDX_PAGE_SIZE, &offset))
+        return fail(EOVERFLOW);
+
+    if (!isam_io_read_exact(p->ops, p->fd, offset, buf, ISAM_IDX_PAGE_SIZE))
+        return failure;
+
+    return isam_node_decode(p->schema, p->index_id, buf, ISAM_IDX_PAGE_SIZE, node);
+}
+
+status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
+    enum isam_seek seek, uint64_t *out_record_id)
+{
+    assert(p != NULL && p->ops != NULL && p->ops->read_at != NULL);
+    assert(p->fd >= 0 && p->npages > 0);
+    assert(p->schema != NULL);
+    assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && out_record_id != NULL);
+    assert(seek == ISAM_EQ || seek == ISAM_GE || seek == ISAM_GT ||
+        seek == ISAM_LT || seek == ISAM_LE);
+
+    const struct isam_index_def *def = isam_schema_get_index(p->schema, p->index_id);
+    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
+
+    if (isam_index_def_get_key_len(def) > 240)
+        return fail(E2BIG);
+
+    if (!p->root)
+        return fail(ENOENT);
+
+    enum isam_bound bound = seek == ISAM_GT || seek == ISAM_LE
+        ? ISAM_BOUND_UPPER : ISAM_BOUND_LOWER;
+    bool predecessor = seek == ISAM_LT || seek == ISAM_LE;
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    struct isam_node node;
+    uint64_t page = p->root, previous = 0;
+    int level = -1, previous_level = -1;
+    bool rightmost = false;
+    for (;;) {
+        if (!read_node(p, page, buf, &node))
+            return failure;
+
+        if (level < 0 ? !node.count : node.level != level)
+            return fail(EIO);
+
+        if (!isam_node_check_order(&node, def))
+            return failure;
+
+        size_t pos = node.count;
+        bool equal;
+        if (!rightmost && !locate(&node, def, key, bound, 0, &pos, &equal))
+            return failure;
+
+        if (node.level) {
+            level = node.level - 1;
+            if (predecessor && !rightmost && pos) {
+                previous = node.entries[pos - 1].child_id;
+                previous_level = level;
+            }
+
+            page = pos == node.count ? node.final_child : node.entries[pos].child_id;
+            continue;
+        }
+
+        if (predecessor && !pos) {
+            if (!previous)
+                return fail(ENOENT);
+
+            /* The closest skipped subtree holds the predecessor. */
+            page = previous;
+            level = previous_level;
+            rightmost = true;
+            continue;
+        }
+
+        if (predecessor)
+            pos--;
+
+        if (pos == node.count)
+            return fail(ENOENT);
+
+        if (seek == ISAM_EQ) {
+            int cmp;
+            if (!entry_compare(def, &node.entries[pos], key, 0, &cmp))
+                return failure;
+
+            if (cmp)
+                return fail(ENOENT);
+        }
+
+        *out_record_id = node.entries[pos].record_id;
+        return success;
+    }
+}

@@ -8,10 +8,11 @@ access externally. 0044b specifies fixed-width B+ tree nodes.
 0044c implements the BTREE-1 codec in memory. No tree pages are
 written to files yet. 0045 adds single-leaf operations and an
 independent model. 0046 checks separator order and routes within
-one internal node. Tree lookup is next (0047). HI-IDX-004
+one internal node. 0047 adds private read-only tree lookup with
+a caller-supplied root. Next are tree inserts (0048). HI-IDX-004
 requires automatic index maintenance when CRUD is integrated.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
-HI-KEY-008 is accepted. Indexed searches remain unimplemented.
+HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
 Documentation checkpoint 0031 covers the 0030f baseline.
 Fixed-length CRUD, slot reuse and paired bcheck are implemented.
 Physical cursors (selector 0) support both directions and live slot reuse.
@@ -208,24 +209,17 @@ implement the smallest change, run and inspect the tests. Use
 assertions for caller bugs, normal failures for external input
 and I/O, and release-active test checks.
 
-From isam/, the normal test matrix is:
+From isam/, use make check for a quick GCC debug run. For patch
+verification use make toolcheck. It runs debug, release, ASan with
+UBSan and Valgrind for one toolchain (GCC by default). Use make
+toolcheck TOOLCHAIN=clang for Clang alone. The optional make
+fullcheck runs both toolchains and stops on failure.
 
-    make check
-    make check BUILD=release
-    make check TOOLCHAIN=clang
-    make check TOOLCHAIN=clang BUILD=release
-
-The C tests in isam_test.c and isam_stack_test.c use CHECK_ISAM.
-Run make check to include both and bcheck_test.sh. To rerun the
-stack tests alone after the build, run .build/gcc/debug/isam_stack_test.
-A failed stack test prints the fixture path and retains it for review.
-The physical cursor suite brought the count to 32 groups in 0033.
-
-Additional checks (0034) run the same suite, including the CLI tests:
-
-    make sanitize
-    make sanitize TOOLCHAIN=clang
-    make valgrind
+Each run includes the C suites and bcheck_test.sh. Individual
+targets remain available, including make check BUILD=release,
+make sanitize and make valgrind. To rerun the stack tests after
+the build, run .build/gcc/debug/isam_stack_test. A failed stack
+test prints the fixture path and retains it for review.
 
 ASan and UBSan use .build/$(TOOLCHAIN)/sanitize and stop on errors.
 Leak detection follows the runtime default. On hosts where ptrace

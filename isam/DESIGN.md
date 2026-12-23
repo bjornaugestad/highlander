@@ -1660,3 +1660,27 @@ Test (20,2) and (20,9) as the two bounds from HI-KEY-008. L(20)
 selects the first child, (20,9) the second and U(20) the final
 child. Compare routing with a linear scan, including repeated
 bounds, descending parts, wide IDs and malformed separator order.
+
+### Read-only tree lookup (0047)
+
+C-ISAM 7.2 pp. 2-15 to 2-17 (Figure 2-9) follows inclusive bounds
+to a leaf. See CIS72-IDX-009, CIS72-DUP-001 and HI-KEY-008 for
+logical seeks. With exact child maxima, L or U leads directly to
+the first qualifying leaf entry if one exists. Confirm EQ there.
+
+For LT and LE take the predecessor of L and U respectively. When
+descending past a child, remember the immediately preceding child
+and its level. A deeper candidate replaces the old one. If the leaf
+position is zero, descend through the remembered subtree's final
+children to its last leaf. This works across parents without sibling
+links, recursion or a stack. Test gaps immediately after a maximum,
+including equal keys in several leaves and a one-child parent.
+
+Use one page buffer and one decoded node. The caller supplies a
+stable schema, root and page count including page zero. No roots
+are published yet. Reject out-of-range references before reading,
+check the index, local order and a one-level decrease on each edge.
+An internal root needs a separator. These path checks cannot prove
+global ownership, exact maxima or record liveness. Test malformed
+pages and inject failures on both descents. Only success publishes
+a record ID. ENOENT means no match, including an empty tree.

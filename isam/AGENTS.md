@@ -169,10 +169,10 @@ layers merely because the manual describes an optional facility.
   check, apply, diff check and test commands grouped in parentheses
   with "|& tee x". Leave the clipboard untouched. Supply a
   separate git add/commit/push command with the patch number.
-- Use make check for debug and make check BUILD=release for release;
-  use TOOLCHAIN=clang for Clang. Report unavailable compilers and
-  sanitizers rather than claiming they were run. Check the actual
-  Makefile for supported targets.
+- Supply make toolcheck for routine verification with one toolchain
+  (GCC by default). Use make check for a quick debug run and make
+  fullcheck for the optional GCC and Clang matrix. Report unavailable
+  compilers and sanitizers rather than claiming they were run.
 - Keep MANIFEST.md as the entry point, TODO.md as the work plan, and
   DESIGN.md as the decision record. Distinguish pending design,
   accepted contracts, working code and actually executed tests.
