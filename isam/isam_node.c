@@ -137,38 +137,40 @@ status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
     return success;
 }
 
-/* HI-KEY-008. A record ID breaks ties only on duplicate indexes. */
-static status_t leaf_compare(const struct isam_index_def *def,
+/* HI-KEY-008. Zero requests logical comparison without an ID tie. */
+static status_t entry_compare(const struct isam_index_def *def,
     const struct isam_node_entry *entry, const unsigned char *key,
     uint64_t record_id, int *result)
 {
     assert(def != NULL);
     assert(entry != NULL && entry->key != NULL);
-    assert(entry->record_id && !entry->child_id);
-    assert(key != NULL && record_id != 0);
+    assert(entry->record_id || entry->child_id);
+    assert(entry->record_id || isam_index_def_get_flags(def) == ISAM_INDEX_UNIQUE);
+    assert(key != NULL);
     assert(result != NULL);
 
     size_t k = isam_index_def_get_key_len(def);
     if (!isam_key_compare(def, entry->key, k, key, k, result))
         return failure;
 
-    if (!*result && isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES)
+    if (!*result && record_id &&
+        isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES)
         *result = (entry->record_id > record_id) - (entry->record_id < record_id);
 
     return success;
 }
 
-status_t isam_leaf_check(const struct isam_node *p,
+status_t isam_node_check_order(const struct isam_node *p,
     const struct isam_index_def *def)
 {
-    assert(p != NULL && !p->level && !p->final_child);
+    assert(p != NULL && (p->level != 0) == (p->final_child != 0));
     assert(p->count <= PAYLOAD / 9);
     assert(def != NULL);
 
     for (size_t i = 1; i < p->count; i++) {
         const struct isam_node_entry *e = &p->entries[i];
         int result;
-        if (!leaf_compare(def, e - 1, e->key, e->record_id, &result))
+        if (!entry_compare(def, e - 1, e->key, e->record_id, &result))
             return failure;
 
         if (result >= 0)
@@ -178,14 +180,18 @@ status_t isam_leaf_check(const struct isam_node *p,
     return success;
 }
 
-/* Locate the first entry at or above the requested key or pair. */
+/* Find the first qualifying separator or leaf entry. Only a pair
+ * search can stop immediately on equality in a duplicate run. */
 static status_t locate(const struct isam_node *p,
     const struct isam_index_def *def, const unsigned char *key,
-    uint64_t record_id, size_t *pos, bool *equal)
+    enum isam_bound bound, uint64_t record_id, size_t *pos, bool *equal)
 {
-    assert(p != NULL && !p->level && !p->final_child);
+    assert(p != NULL && (p->level != 0) == (p->final_child != 0));
     assert(p->count <= PAYLOAD / 9);
-    assert(def != NULL && key != NULL && record_id);
+    assert(def != NULL && key != NULL);
+    assert(bound == ISAM_BOUND_PAIR || bound == ISAM_BOUND_LOWER ||
+        bound == ISAM_BOUND_UPPER);
+    assert((bound == ISAM_BOUND_PAIR) == (record_id != 0));
     assert(pos != NULL && equal != NULL);
 
     size_t lo = 0, hi = p->count;
@@ -193,22 +199,45 @@ static status_t locate(const struct isam_node *p,
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         int result;
-        if (!leaf_compare(def, &p->entries[mid], key, record_id, &result))
+        if (!entry_compare(def, &p->entries[mid], key, record_id, &result))
             return failure;
 
-        if (!result) {
+        if (!result && bound == ISAM_BOUND_PAIR) {
             *equal = true;
             *pos = mid;
             return success;
         }
 
-        if (result < 0)
+        if (result < 0 || (!result && bound == ISAM_BOUND_UPPER))
             lo = mid + 1;
         else
             hi = mid;
     }
 
     *pos = lo;
+    return success;
+}
+
+status_t isam_node_route(const struct isam_node *p,
+    const struct isam_index_def *def, const unsigned char *key,
+    enum isam_bound bound, uint64_t record_id, uint64_t *out_child)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(p->count <= PAYLOAD / 9);
+    assert(def != NULL && key != NULL);
+    assert(bound == ISAM_BOUND_PAIR || bound == ISAM_BOUND_LOWER ||
+        bound == ISAM_BOUND_UPPER);
+    assert((bound == ISAM_BOUND_PAIR) == (record_id != 0));
+    assert(out_child != NULL);
+
+    size_t pos;
+    bool equal;
+    if (!locate(p, def, key, bound, record_id, &pos, &equal))
+        return failure;
+
+    *out_child = pos == p->count ? p->final_child : p->entries[pos].child_id;
+    assert(*out_child != 0);
+
     return success;
 }
 
@@ -225,7 +254,7 @@ status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
 
     size_t pos;
     bool equal;
-    if (!locate(p, def, key, record_id, &pos, &equal))
+    if (!locate(p, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
         return failure;
 
     if (equal)
@@ -252,7 +281,7 @@ status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
 
     size_t pos;
     bool equal;
-    if (!locate(p, def, key, record_id, &pos, &equal))
+    if (!locate(p, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
         return failure;
 
     if (!equal || p->entries[pos].record_id != record_id)

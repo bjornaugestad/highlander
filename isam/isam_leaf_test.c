@@ -40,7 +40,7 @@ static void duplicates(void)
     for (size_t i = 0; i < 6; i++)
         CHECK(isam_leaf_insert(&leaf, d, keys + i, ids[i]));
 
-    CHECK(isam_leaf_check(&leaf, d));
+    CHECK(isam_node_check_order(&leaf, d));
     CHECK(leaf.count == 6);
     for (size_t i = 0; i < 6; i++)
         CHECK(leaf.entries[i].record_id == expected[i]);
@@ -48,7 +48,7 @@ static void duplicates(void)
     unsigned char page[4096], rewritten[4096];
     CHECK(isam_node_encode(s, 1, &leaf, page, sizeof page));
     CHECK(isam_node_decode(s, 1, page, sizeof page, &leaf));
-    CHECK(isam_leaf_check(&leaf, d));
+    CHECK(isam_node_check_order(&leaf, d));
     CHECK(!isam_leaf_insert(&leaf, d, keys, 5) && errno == EEXIST);
     CHECK(!isam_leaf_remove(&leaf, d, keys, 4) && errno == ENOENT);
     CHECK(isam_leaf_remove(&leaf, d, keys, 5));
@@ -70,7 +70,7 @@ static void duplicates(void)
             rewritten[16 + 2 * 9 + 1] = i == 1 ? 2 : 1;
 
         CHECK(isam_node_decode(s, 1, rewritten, sizeof rewritten, &leaf));
-        CHECK(!isam_leaf_check(&leaf, d) && errno == EIO);
+        CHECK(!isam_node_check_order(&leaf, d) && errno == EIO);
     }
 
     isam_schema_free(s);
@@ -103,7 +103,7 @@ static void capacity(void)
     CHECK(isam_leaf_remove(&leaf, d, key, 453));
     CHECK(isam_leaf_insert(&leaf, d, key, UINT64_MAX));
     CHECK(leaf.entries[452].record_id == UINT64_MAX);
-    CHECK(isam_leaf_check(&leaf, d));
+    CHECK(isam_node_check_order(&leaf, d));
     isam_schema_free(s);
 
     s = fixture(ISAM_INDEX_DUPLICATES, 240);
@@ -118,7 +118,7 @@ static void capacity(void)
 
     s = fixture(ISAM_INDEX_UNIQUE, 240);
     d = isam_schema_get_index(s, 1);
-    CHECK(!isam_leaf_check(&leaf, d) && errno == EIO);
+    CHECK(!isam_node_check_order(&leaf, d) && errno == EIO);
     isam_schema_free(s);
 }
 
@@ -196,7 +196,7 @@ static void model(uint32_t flags, uint32_t initial)
         }
 
         qsort(sorted, n, sizeof sorted[0], compare);
-        CHECK(isam_leaf_check(&leaf, d));
+        CHECK(isam_node_check_order(&leaf, d));
         CHECK(leaf.count == n);
         for (size_t i = 0; i < n; i++) {
             const struct isam_node_entry *e = &leaf.entries[i];

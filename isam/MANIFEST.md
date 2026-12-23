@@ -7,7 +7,8 @@ Ownership and concurrency are future requirements. Keep serializing
 access externally. 0044b specifies fixed-width B+ tree nodes.
 0044c implements the BTREE-1 codec in memory. No tree pages are
 written to files yet. 0045 adds single-leaf operations and an
-independent model. Internal routing is next (0046). HI-IDX-004
+independent model. 0046 checks separator order and routes within
+one internal node. Tree lookup is next (0047). HI-IDX-004
 requires automatic index maintenance when CRUD is integrated.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Indexed searches remain unimplemented.
@@ -271,7 +272,7 @@ timed rows and four successful bchecks. Each direction must return
 
 Use small numbered git-apply patches, not autonomous commits.
 Assume the caller is in isam/. Give the test command in a shell
-group piped through "|& tee x", followed by "; xclip", and a
+group piped through "|& tee x" without copying the log, and a
 separate commit command with the patch number. The maintainer
 reviews, applies, tests, commits and pushes.
 

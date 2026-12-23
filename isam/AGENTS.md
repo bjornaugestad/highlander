@@ -167,7 +167,7 @@ layers merely because the manual describes an optional facility.
   validate a git-apply patch against the agreed checkout.
 - Assume the user's current directory is isam/. Supply an apply
   check, apply, diff check and test commands grouped in parentheses
-  with "|& tee x; xclip" (the user's clipboard alias). Supply a
+  with "|& tee x". Leave the clipboard untouched. Supply a
   separate git add/commit/push command with the patch number.
 - Use make check for debug and make check BUILD=release for release;
   use TOOLCHAIN=clang for Clang. Report unavailable compilers and

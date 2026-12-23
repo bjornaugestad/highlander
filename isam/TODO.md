@@ -245,8 +245,8 @@ bcheck coverage and corruption tests with each persistent structure.
       unused space and unaligned buffers in debug and release.
 - [x] 0045: Single-leaf order, insert and removal. Independent
       sorted in-memory model for randomized checks.
-- [ ] 0046: Internal nodes with inclusive upper bounds and the
-      greater-than branch. Check equality at separator keys.
+- [x] 0046: Internal nodes with inclusive upper bounds and the
+      greater-than branch. See routing() and routing_model().
 - [ ] 0047: Tree lookup, misses and boundary matches.
 - [ ] 0048: Route tree inserts into non-full leaves.
 - [ ] 0049: Median splits, parent propagation and root growth.

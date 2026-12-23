@@ -27,12 +27,28 @@ status_t isam_node_encode(const struct isam_schema *schema, uint32_t id,
 status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
     const unsigned char *src, size_t len, struct isam_node *out);
 
-/* Check order on a structurally decoded leaf before use. Insert and
- * remove require a checked or newly initialized leaf. Supply a full
- * extracted key. Insert borrows its bytes. Failure leaves p unchanged.
- */
-status_t isam_leaf_check(const struct isam_node *p,
+/* Check strict order after structural decode and before use. */
+status_t isam_node_check_order(const struct isam_node *p,
     const struct isam_index_def *def);
+
+enum isam_bound {
+    ISAM_BOUND_LOWER, /* First logical key >= target. */
+    ISAM_BOUND_UPPER, /* First logical key > target. */
+    ISAM_BOUND_PAIR   /* Inclusive, with ID on duplicate indexes. */
+};
+
+/* Route a full key in a checked internal node. Supply a nonzero
+ * record ID for PAIR and zero for logical bounds. Failure leaves
+ * out_child unchanged. A child ID does not establish a match.
+ */
+status_t isam_node_route(const struct isam_node *p,
+    const struct isam_index_def *def, const unsigned char *key,
+    enum isam_bound bound, uint64_t record_id, uint64_t *out_child);
+
+/* Insert and remove require a checked or newly initialized leaf.
+ * Supply a full extracted key. Insert borrows its bytes.
+ * Failure leaves p unchanged.
+ */
 status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id);
 status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,

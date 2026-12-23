@@ -1640,3 +1640,23 @@ Test the 0042 sequence in one leaf, delete and reuse a low ID,
 and compare mixed operations with independently sorted records.
 Check malformed order, full leaves, failure preservation and the
 encoded page after deletion. Split boundaries remain tree tests.
+
+### Routing in one internal node (0046)
+
+C-ISAM 7.2, Figure 2-9 and pp. 2-15 to 2-17, sends equality to
+the bounded child (CIS72-IDX-009). This lets a parent direct a
+search without reading its children. BTREE-1 always has a final
+child. Use it when no separator qualifies, even with zero bounds.
+
+Check strict entry order after decoding. Reuse the leaf comparison
+and binary search. For a specific record use the first bound at
+least as large as the pair, ignoring ID for a unique index. For
+logical L and U compare keys alone. Equality can span several
+children, so continue left for L or right for U on an equal key.
+Only a leaf can confirm a match. A local check cannot verify a
+child's actual maximum, ownership or level.
+
+Test (20,2) and (20,9) as the two bounds from HI-KEY-008. L(20)
+selects the first child, (20,9) the second and U(20) the final
+child. Compare routing with a linear scan, including repeated
+bounds, descending parts, wide IDs and malformed separator order.

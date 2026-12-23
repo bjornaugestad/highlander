@@ -1,4 +1,5 @@
 #include "isam_node.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -170,8 +171,125 @@ static void full(size_t k, uint32_t id, uint8_t level, size_t count)
     isam_schema_free(s);
 }
 
+static void route(const struct isam_node *p, const struct isam_index_def *d,
+    const unsigned char *key, enum isam_bound bound, uint64_t id,
+    uint64_t expected)
+{
+    uint64_t child = 0;
+    CHECK(isam_node_route(p, d, key, bound, id, &child));
+    if (child != expected) {
+        fprintf(stderr, "bound=%d first byte=%u id=%" PRIu64
+            " child=%" PRIu64 " expected=%" PRIu64 "\n",
+            bound, (unsigned)key[0], id, child, expected);
+        exit(EXIT_FAILURE);
+    }
+}
+
+static void routing(void)
+{
+    struct isam_schema *s = fixture(1);
+    const struct isam_index_def *d = isam_schema_get_index(s, 64);
+    const unsigned char key = 20;
+    struct isam_node p = {
+        .level = 2, .count = 2, .final_child = 17,
+        .entries = { { &key, 2, 31 }, { &key, 9, 7 } }
+    };
+    unsigned char page[PAGE];
+    CHECK(isam_node_encode(s, 64, &p, page, PAGE));
+    CHECK(isam_node_decode(s, 64, page, PAGE, &p));
+    CHECK(isam_node_check_order(&p, d));
+    route(&p, d, &key, ISAM_BOUND_LOWER, 0, 31);
+    route(&p, d, &key, ISAM_BOUND_UPPER, 0, 17);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 2, 31);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 5, 7);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 9, 7);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 12, 17);
+
+    /* The second ID starts after the header, first entry and key. */
+    for (unsigned char id = 1; id <= 2; id++) {
+        page[16 + 17 + 1] = id;
+        CHECK(isam_node_decode(s, 64, page, PAGE, &p));
+        CHECK(!isam_node_check_order(&p, d) && errno == EIO);
+    }
+
+    d = isam_schema_get_index(s, 1);
+    unsigned char first = 10, second = 20;
+    p.entries[0] = (struct isam_node_entry){ &first, 0, 31 };
+    p.entries[1] = (struct isam_node_entry){ &second, 0, 7 };
+    CHECK(isam_node_check_order(&p, d));
+    for (unsigned char k = 0; k < 32; k++) {
+        uint64_t lower = k <= 10 ? 31 : k <= 20 ? 7 : 17;
+        uint64_t upper = k < 10 ? 31 : k < 20 ? 7 : 17;
+        route(&p, d, &k, ISAM_BOUND_LOWER, 0, lower);
+        route(&p, d, &k, ISAM_BOUND_UPPER, 0, upper);
+        route(&p, d, &k, ISAM_BOUND_PAIR, UINT64_MAX, lower);
+    }
+
+    first = 20;
+    CHECK(!isam_node_check_order(&p, d) && errno == EIO);
+    first = 21;
+    CHECK(!isam_node_check_order(&p, d) && errno == EIO);
+    p.count = 0;
+    CHECK(isam_node_check_order(&p, d));
+    route(&p, d, &key, ISAM_BOUND_LOWER, 0, 17);
+    route(&p, d, &key, ISAM_BOUND_UPPER, 0, 17);
+    route(&p, d, &key, ISAM_BOUND_PAIR, 1, 17);
+    isam_schema_free(s);
+}
+
+/* Linear oracle for a full internal page. Group ASC, score DESC,
+ * four consecutive child maxima per logical key, then ascending ID. */
+static void routing_model(void)
+{
+    struct isam_schema *s = isam_schema_new(2, 2);
+    CHECK(s != NULL && isam_schema_add_primary(s, ISAM_INDEX_DUPLICATES));
+    CHECK(isam_schema_add_index_part(s, 1, 0, 1, ISAM_KEY_BYTES));
+    CHECK(isam_schema_add_index_part(s, 1, 1, 1,
+        ISAM_KEY_UINT | ISAM_KEY_DESCENDING));
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    enum { N = 4080 / 18 };
+    unsigned char keys[N][2];
+    struct isam_node p = { .level = 1, .count = N, .final_child = 999 };
+    for (size_t i = 0; i < N; i++) {
+        keys[i][0] = (unsigned char)(i / 32);
+        keys[i][1] = (unsigned char)(8 - i / 4 % 8);
+        p.entries[i] = (struct isam_node_entry){
+            keys[i], UINT64_C(0x100000000) + 2 * i, 500 - i
+        };
+    }
+
+    unsigned char page[PAGE];
+    CHECK(isam_node_encode(s, 1, &p, page, PAGE));
+    CHECK(isam_node_decode(s, 1, page, PAGE, &p));
+    CHECK(isam_node_check_order(&p, d));
+    for (size_t i = 0; i < N; i++) {
+        size_t first = 0;
+        while (first < N && (keys[first][0] < keys[i][0] ||
+            (keys[first][0] == keys[i][0] && keys[first][1] > keys[i][1])))
+            first++;
+
+        size_t end = first;
+        while (end < N && !memcmp(keys[end], keys[i], 2))
+            end++;
+
+        route(&p, d, keys[i], ISAM_BOUND_LOWER, 0, 500 - first);
+        route(&p, d, keys[i], ISAM_BOUND_UPPER, 0, end == N ? 999 : 500 - end);
+        uint64_t id = UINT64_C(0x100000000) + 2 * i;
+        route(&p, d, keys[i], ISAM_BOUND_PAIR, id, 500 - i);
+        size_t next = i + 1;
+        route(&p, d, keys[i], ISAM_BOUND_PAIR, id + 1,
+            next == N ? 999 : 500 - next);
+    }
+
+    isam_schema_free(s);
+}
+
 int main(void)
 {
+    routing();
+    routing_model();
+    puts("ISAM internal node order and routing: OK");
+
     struct isam_schema *s = fixture(3);
     literal(s, leaf);
     literal(s, branch);
