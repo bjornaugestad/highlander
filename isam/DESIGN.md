@@ -1617,3 +1617,26 @@ reports ENOBUFS for a short destination, ENOSPC for too many entries
 and EINVAL for inconsistent IDs or an empty leaf. Decode reports EIO
 for a short or malformed page. It checks local structure only. Order,
 references, root shape and file geometry require separate checks.
+
+### Single leaf operations (0045)
+
+C-ISAM 7.2 Figure 2-9 and pp. 2-15 to 2-17 put record references
+at level zero. Ordered entries permit binary search. Use HI-KEY-008
+for ties, which the manual leaves open. The library owns index
+maintenance (HI-IDX-004). These helpers are private and work on
+one leaf without I/O or splitting.
+
+Check strict order after structural decode and before using a leaf.
+Insert borrows a full extracted key for the lifetime of the entry.
+Reject an existing unique key or duplicate pair with EEXIST before
+reporting ENOSPC. Delete requires the matching record ID even for
+a unique key. A miss gives ENOENT. Failures leave the leaf intact.
+An empty working leaf is valid in memory only. The caller owns key
+storage and must keep live bytes unchanged until re-encoding.
+The tree and checker must later verify one reference per live slot
+across all leaves. The codec clears vacated page bytes on rewrite.
+
+Test the 0042 sequence in one leaf, delete and reuse a low ID,
+and compare mixed operations with independently sorted records.
+Check malformed order, full leaves, failure preservation and the
+encoded page after deletion. Split boundaries remain tree tests.

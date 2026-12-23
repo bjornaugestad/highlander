@@ -49,6 +49,9 @@ $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/lib
 $(out)/isam_node_test: isam_node_test.c isam_node.h isam_idx.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
+$(out)/isam_leaf_test: isam_leaf_test.c isam_node.h isam_idx.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
 BENCH_RECORDS ?= 10000
 
 benchmark:
@@ -68,10 +71,12 @@ valgrind:
 	$(MAKE) check BUILD=debug runner="valgrind --quiet --trace-children=yes \
 	    --leak-check=full --error-exitcode=99"
 
-check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test
+check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test \
+    $(out)/isam_leaf_test
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
 	$(runner) $(out)/isam_node_test
+	$(runner) $(out)/isam_leaf_test
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

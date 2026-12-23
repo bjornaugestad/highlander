@@ -17,15 +17,11 @@ struct layout {
     bool child;
 };
 
-static status_t layout(const struct isam_schema *schema, uint32_t id,
-    uint8_t level, struct layout *out)
+static status_t layout(const struct isam_index_def *def, uint8_t level,
+    struct layout *out)
 {
-    assert(schema != NULL);
-    assert(id >= 1 && id <= ISAM_MAX_INDEXES);
-    assert(out != NULL);
-
-    const struct isam_index_def *def = isam_schema_get_index(schema, id);
     assert(def != NULL);
+    assert(out != NULL);
 
     size_t k = isam_index_def_get_key_len(def);
     if (k == 0)
@@ -54,7 +50,7 @@ status_t isam_node_encode(const struct isam_schema *schema, uint32_t id,
         return fail(ENOBUFS);
 
     struct layout l;
-    if (!layout(schema, id, p->level, &l))
+    if (!layout(isam_schema_get_index(schema, id), p->level, &l))
         return failure;
 
     if (p->count > PAYLOAD / l.stride)
@@ -106,7 +102,7 @@ status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
         return fail(EIO);
 
     struct layout l;
-    if (!layout(schema, id, src[7], &l))
+    if (!layout(isam_schema_get_index(schema, id), src[7], &l))
         return failure;
 
     size_t count = isam_decode_uint(src + 4, 2);
@@ -138,5 +134,135 @@ status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
         e->child_id = l.child ? isam_decode_uint(pos + l.stride - 8, 8) : 0;
     }
 
+    return success;
+}
+
+/* HI-KEY-008. A record ID breaks ties only on duplicate indexes. */
+static status_t leaf_compare(const struct isam_index_def *def,
+    const struct isam_node_entry *entry, const unsigned char *key,
+    uint64_t record_id, int *result)
+{
+    assert(def != NULL);
+    assert(entry != NULL && entry->key != NULL);
+    assert(entry->record_id && !entry->child_id);
+    assert(key != NULL && record_id != 0);
+    assert(result != NULL);
+
+    size_t k = isam_index_def_get_key_len(def);
+    if (!isam_key_compare(def, entry->key, k, key, k, result))
+        return failure;
+
+    if (!*result && isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES)
+        *result = (entry->record_id > record_id) - (entry->record_id < record_id);
+
+    return success;
+}
+
+status_t isam_leaf_check(const struct isam_node *p,
+    const struct isam_index_def *def)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(p->count <= PAYLOAD / 9);
+    assert(def != NULL);
+
+    for (size_t i = 1; i < p->count; i++) {
+        const struct isam_node_entry *e = &p->entries[i];
+        int result;
+        if (!leaf_compare(def, e - 1, e->key, e->record_id, &result))
+            return failure;
+
+        if (result >= 0)
+            return fail(EIO);
+    }
+
+    return success;
+}
+
+/* Locate the first entry at or above the requested key or pair. */
+static status_t locate(const struct isam_node *p,
+    const struct isam_index_def *def, const unsigned char *key,
+    uint64_t record_id, size_t *pos, bool *equal)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(p->count <= PAYLOAD / 9);
+    assert(def != NULL && key != NULL && record_id);
+    assert(pos != NULL && equal != NULL);
+
+    size_t lo = 0, hi = p->count;
+    *equal = false;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        int result;
+        if (!leaf_compare(def, &p->entries[mid], key, record_id, &result))
+            return failure;
+
+        if (!result) {
+            *equal = true;
+            *pos = mid;
+            return success;
+        }
+
+        if (result < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+
+    *pos = lo;
+    return success;
+}
+
+status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(p->count <= PAYLOAD / 9);
+    assert(def != NULL && key != NULL && record_id);
+
+    struct layout l;
+    if (!layout(def, 0, &l))
+        return failure;
+
+    size_t pos;
+    bool equal;
+    if (!locate(p, def, key, record_id, &pos, &equal))
+        return failure;
+
+    if (equal)
+        return fail(EEXIST);
+
+    if (p->count >= PAYLOAD / l.stride)
+        return fail(ENOSPC);
+
+    struct isam_node_entry *e = &p->entries[pos];
+    if (pos < p->count)
+        memmove(e + 1, e, (p->count - pos) * sizeof *e);
+
+    *e = (struct isam_node_entry){ .key = key, .record_id = record_id };
+    p->count++;
+    return success;
+}
+
+status_t isam_leaf_remove(struct isam_node *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(p != NULL && !p->level && !p->final_child);
+    assert(p->count <= PAYLOAD / 9);
+    assert(def != NULL && key != NULL && record_id);
+
+    size_t pos;
+    bool equal;
+    if (!locate(p, def, key, record_id, &pos, &equal))
+        return failure;
+
+    if (!equal || p->entries[pos].record_id != record_id)
+        return fail(ENOENT);
+
+    struct isam_node_entry *e = &p->entries[pos];
+    p->count--;
+    if (pos < p->count)
+        memmove(e, e + 1, (p->count - pos) * sizeof *e);
+
+    p->entries[p->count] = (struct isam_node_entry){0};
     return success;
 }

@@ -222,7 +222,8 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0042r2: Agree duplicate semantics and seek cases.
       See CIS72-DUP-001, HI-KEY-008 and DESIGN.md.
 - [x] Adopt ID tie order, EEXIST and index-relative seek predicates.
-- [ ] Exercise the 0042 fixture in the 0045 model and 0047 searches.
+- [x] Exercise the 0042 fixture in one leaf (0045).
+- [ ] Repeat the fixture across leaves in 0047 searches.
 - [x] 0043a: DEF-1 slot codec and tests (HI-DEF-001).
 - [x] 0043b: Integrate the 32 KiB .dat prefix, geometry and bcheck
       together. Replace the development format without a legacy reader.
@@ -242,12 +243,12 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0044c: Test and implement the BTREE-1 page codec.
       Check literal bytes, capacity boundaries, corrupt fields,
       unused space and unaligned buffers in debug and release.
-- [ ] 0045: Leaf entries and record references. Start an independent
+- [x] 0045: Single-leaf order, insert and removal. Independent
       sorted in-memory model for randomized checks.
 - [ ] 0046: Internal nodes with inclusive upper bounds and the
       greater-than branch. Check equality at separator keys.
 - [ ] 0047: Tree lookup, misses and boundary matches.
-- [ ] 0048: Insert into non-full nodes.
+- [ ] 0048: Route tree inserts into non-full leaves.
 - [ ] 0049: Median splits, parent propagation and root growth.
 - [ ] 0050: Sequential splits per CIS72-IDX-011. Verify the full
       original leaf and new singleton. Review interior and tie cases.
@@ -255,7 +256,8 @@ bcheck coverage and corruption tests with each persistent structure.
       Defer general redistribution and merging until justified.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
-- [ ] 0053: Integrate CRUD and cross-check data, keys and allocation
+- [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
+      Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
       and undo information before wiping. Remove only the matching
       duplicate ID. Carry rollback cases into transaction testing.

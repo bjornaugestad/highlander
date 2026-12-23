@@ -163,6 +163,22 @@ Reject malformed local metadata before mutation.
 Test: isam_stack_test.c, including independent bytes, multi-page
 reopen, deterministic model comparisons and injected I/O failures.
 
+### HI-IDX-004 — automatic index maintenance
+
+Source: C-ISAM 7.2, 1-10 (Flexibility), 1-26 (isrewcurr and
+isrewrec), 2-30 (index maintenance), maintainer review (0045).
+Rule: Record operations maintain every applicable index automatically.
+The caller defines indexes and selects access paths. It never has
+to extract keys or update index entries to perform CRUD.
+Given: Two files with the same record layout, one with an extra index.
+When: Run identical insert, update and delete calls on both files.
+Expect: After each successful call every index reflects the live
+records, including changes to a primary key addressed by record ID.
+Reject a unique collision on the last index before changing anything.
+Test: Repeat after reopen and slot reuse. Compare every ordered
+sequence with live records and run bcheck. See HI-KEY-008.
+Status: Required for 0053. Indexed mutations still return ENOTSUP.
+
 ### HI-ALLOC-004
 
 Source: C-ISAM 7.2 pp. 1-14/15, 1-37, 8-45 and maintainer review.
