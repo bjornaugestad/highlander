@@ -1099,6 +1099,17 @@ static void check_posix_lifecycle(void)
         "open second handle");
     check(other != fd && other >= 0, "distinct live file handles");
     check(isam_io_close(p, other) == success, "close second handle");
+    check(isam_io_open(p, path, ISAM_IO_OPEN_READONLY, &other) == success,
+        "open read-only descriptor");
+    count = 42;
+    check(!isam_io_write_at(p, other, 0, tail, sizeof tail, &count) &&
+        errno == EBADF && count == 42, "write through read-only descriptor");
+    check(isam_io_close(p, other) == success, "close read-only descriptor");
+    other = open(path, O_WRONLY);
+    check(other >= 0, "open write-only descriptor");
+    check(!isam_io_read_at(p, other, 0, dest, sizeof dest, &count) &&
+        errno == EBADF && count == 42, "read through write-only descriptor");
+    check(isam_io_close(p, other) == success, "close write-only descriptor");
     check(isam_io_close(p, fd) == success, "close created file");
     check(fcntl(fd, F_GETFD) == -1 && errno == EBADF, "descriptor closed");
 
@@ -1115,6 +1126,7 @@ static void check_posix_lifecycle(void)
     check(memcmp(dest, tail, sizeof tail) == 0, "reopened tail bytes");
     check(isam_io_close(p, fd) == success, "close reopened file");
     check(unlink(path) == 0, "remove io test file");
+    check(!isam_io_unlink(p, path) && errno == ENOENT, "unlink missing file");
     check(rmdir(directory) == 0, "remove io test directory");
     puts("ISAM POSIX file lifecycle and positional transfers: OK");
 }
@@ -1462,7 +1474,7 @@ static status_t fail_idx_size(void *context, int fd, off_t *out_size)
     return fail(EACCES);
 }
 
-static status_t track_idx_close(void *context, int fd)
+static status_t track_failed_close(void *context, int fd)
 {
     assert(context != NULL);
     assert(fd >= 0);
@@ -1470,6 +1482,19 @@ static status_t track_idx_close(void *context, int fd)
     size_t *closed = context;
     (*closed)++;
     return fail_file_close(NULL, fd);
+}
+
+/* Both file_close and the paired checker close .idx before .dat.
+ * Consume each descriptor even when reporting a delayed error. */
+static status_t fail_second_close(void *context, int fd)
+{
+    assert(context != NULL && fd >= 0);
+
+    size_t *closed = context;
+    check(*closed < 2, "unexpected close retry");
+    check(isam_io_close(isam_io_posix_ops(), fd) == success, "consume descriptor");
+    (*closed)++;
+    return *closed == 2 ? fail(ENOSPC) : success;
 }
 
 static void check_idx_lifecycle(void)
@@ -1553,7 +1578,7 @@ static void check_idx_lifecycle(void)
     injected.get_size = fail_idx_size;
     size_t closed = 0;
     injected.context = &closed;
-    injected.close = track_idx_close;
+    injected.close = track_failed_close;
     check_bad_idx_open(&injected, path, EACCES);
     check(closed == 1, "failed index open consumed descriptor once");
     check(isam_io_unlink(ops, path) == success, "remove index fixture");
@@ -2041,6 +2066,12 @@ static void check_file_lifecycle(void)
     check(result == failure && errno == ENOSPC, "header write failure");
     result = isam_file_open(p, env, "failed");
     check(result == failure && errno == ENOENT, "failed create cleaned up");
+    size_t closed = 0;
+    injected.context = &closed;
+    injected.close = track_failed_close;
+    check(!isam_file_create(env, "failed", schema) && errno == ENOSPC &&
+        closed == 1, "write error survives failed close");
+    injected.close = ops->close;
     check(isam_env_close(env) == success, "close failing env");
 
     injected.unlink = fail_file_unlink;
@@ -2073,6 +2104,15 @@ static void check_file_lifecycle(void)
     result = isam_file_close(p);
     check(result == failure && errno == EIO, "file close error");
     check(isam_env_close(env) == success, "close env after failed file close");
+
+    closed = 0;
+    injected.context = &closed;
+    injected.close = fail_second_close;
+    check(isam_env_open(env, directory) && isam_file_open(p, env, "data"),
+        "open before data close error");
+    check(!isam_file_close(p) && errno == ENOSPC && closed == 2,
+        "data close error after successful index close");
+    check(isam_env_close(env) == success, "release environment after close error");
 
     isam_env_set_io_ops(env, ops);
     check(isam_env_open(env, directory) == success, "reopen data env");
@@ -2252,7 +2292,25 @@ static void check_unique_ids(void)
     ops.read_at = fail_header_read;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "ID read failure");
+    size_t writes = fixture.writes;
+    check(!isam_set_unique(other, 100) && errno == EIO &&
+        fixture.writes == writes, "failed read must not advance ID floor");
     ops.read_at = isam_io_posix_ops()->read_at;
+
+    /* A valid header can still disagree with the open handle. */
+    unsigned char saved[ISAM_DAT_HEADER_LEN], changed[ISAM_DAT_HEADER_LEN];
+    check(isam_io_read_exact(&ops, other->dat_fd, 0, saved, sizeof saved) &&
+        isam_dat_header_encode(changed, sizeof changed, 8) &&
+        isam_io_write_exact(&ops, other->dat_fd, 0, changed, sizeof changed),
+        "substitute header with different record length");
+    writes = fixture.writes;
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 42 &&
+        fixture.writes == writes, "reject changed record length on ID read");
+    check(!isam_set_unique(other, 100) && errno == EIO &&
+        fixture.writes == writes, "reject changed record length on ID update");
+    check(isam_io_write_exact(&ops, other->dat_fd, 0, saved, sizeof saved) &&
+        isam_unique_id(other, &id) && id == 2, "ID sequence after header restore");
+    id = 42;
     ops.sync = unique_sync_error;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "ID sync failure does not publish");
@@ -2467,6 +2525,7 @@ static void check_record_insert(void)
 }
 
 struct get_fixture {
+    size_t fail_size_at;
     size_t writes;
     int size_error;
     int read_error;
@@ -2483,6 +2542,9 @@ static status_t get_fixture_size(void *context, int fd, off_t *out_size)
     assert(out_size != NULL);
 
     struct get_fixture *p = context;
+    if (p->fail_size_at && --p->fail_size_at == 0)
+        return fail(EIO);
+
     if (p->size_error != 0)
         return fail(p->size_error);
 
@@ -2883,6 +2945,39 @@ static status_t cursor_write(void *context, int fd, off_t offset,
         src, srclen, out_nwritten);
 }
 
+static void check_reuse_reads(struct isam_file *file, struct get_fixture *io)
+{
+    assert(file != NULL && file->dat_fd >= 0 && file->idx_fd >= 0);
+    assert(io != NULL && !io->read_error && !io->fail_size_at);
+    assert(io->max_read == SIZE_MAX && !io->interrupts);
+
+    /* Peek reads the dictionary and the record list. Reuse then
+     * rechecks data size and reads the state and erased payload. */
+    const size_t peek = 2 * ISAM_IDX_PAGE_SIZE;
+    const size_t budgets[] = {0, ISAM_IDX_PAGE_SIZE, peek, peek + 1, peek + 3};
+    size_t writes = io->writes;
+    size_t saved = io->budget;
+    uint32_t value = 55;
+    io->read_error = EACCES;
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        io->budget = budgets[i];
+        uint64_t id = 99;
+        check(!isam_record_insert(file, &value, sizeof value, &id) &&
+            errno == EACCES && id == 99 && !io->budget && io->writes == writes,
+            "reuse read failure before pop");
+    }
+
+    io->budget = saved;
+    io->read_error = 0;
+    io->fail_size_at = 3; /* Data, index, data again. */
+    uint64_t id = 99;
+    check(!isam_record_insert(file, &value, sizeof value, &id) &&
+        errno == EIO && !io->fail_size_at && id == 99 && io->writes == writes,
+        "reuse size recheck failure before pop");
+    check(isam_idx_record_peek(isam_io_posix_ops(), file->idx_fd, 5, &id) &&
+        id == 5, "reuse errors preserved the free slot");
+}
+
 static void check_physical_cursors(void)
 {
     char directory[] = "./isam-cursor-XXXXXX";
@@ -2923,6 +3018,7 @@ static void check_physical_cursors(void)
 
     check(isam_record_delete(file, 1) && isam_record_delete(file, 3) &&
         isam_record_delete(file, 5), "cursor holes");
+    check_reuse_reads(file, &io);
     size_t writes = io.writes;
     check(isam_cursor_open(b, file, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_DESCENDING) == success, "open descending");
@@ -2995,6 +3091,17 @@ static void check_physical_cursors(void)
         "step from deleted current");
     check_current(a, 4, 4);
     check(isam_cursor_next(a) == success, "visit reused 5");
+    check_current(a, 5, 55);
+    /* Remove the entire current slot. Geometry is still valid,
+     * but neither direction may treat a lost position as EOF. */
+    unsigned char slot[5];
+    const off_t last = ISAM_DAT_PREFIX_LEN + 4 * sizeof slot;
+    check(isam_io_read_exact(&ops, file->dat_fd, last, slot, sizeof slot) &&
+        ftruncate(file->dat_fd, last) == 0, "truncate current slot");
+    check(!isam_cursor_next(a) && errno == EIO, "missing slot on next");
+    check(!isam_cursor_prev(a) && errno == EIO, "missing slot on prev");
+    check(isam_io_write_exact(&ops, file->dat_fd, last, slot, sizeof slot)
+        == success, "restore current slot");
     check_current(a, 5, 55);
     check(isam_record_delete(file, 5) && isam_record_delete(file, 4) &&
         isam_cursor_last(a), "one survivor");
@@ -3374,6 +3481,14 @@ static void check_pair_io(const char *base)
     fixture.budget = SIZE_MAX;
     check(!isam_check_pair(&ops, base, &e) && errno == EIO &&
         strcmp(e.reason, "close") == 0, "paired close error");
+    size_t closed = 0;
+    ops = *posix;
+    ops.context = &closed;
+    ops.open = checker_open;
+    ops.close = fail_second_close;
+    check(!isam_check_pair(&ops, base, &e) && errno == ENOSPC &&
+        closed == 2 && !strcmp(e.suffix, ".dat") && !strcmp(e.reason, "close"),
+        "report data close error after successful index close");
     puts("ISAM paired checker read and close failures: OK");
 }
 

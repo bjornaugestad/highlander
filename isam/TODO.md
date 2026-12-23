@@ -275,7 +275,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [ ] 0050f: Add focused tests for reachable gaps.
   - [x] 0050f1: Free-list links, markers, counts and page ownership.
   - [x] 0050f2: Tree, dictionary and file size boundaries.
-  - [ ] 0050f3: Record reuse, cursors, IDs and I/O failures.
+  - [x] 0050f3: Record reuse, cursors, IDs and I/O failures.
   - [ ] 0050f4: Review remaining gaps after the focused tests.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.

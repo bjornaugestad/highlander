@@ -49,7 +49,12 @@ that all callers handle nonzero input.
    failures through the existing I/O backend. Check the original
    errno and the state of the handle after failure.
 
-These are proposed tests. The notes below distinguish corruption
+0050f3 exercises pre-pop failures, whole-slot truncation, ID header
+errors, POSIX access modes and close error precedence in isam_test.c.
+See check_reuse_reads(), check_physical_cursors(), check_unique_ids(),
+check_posix_lifecycle(), check_file_lifecycle() and check_pair_io().
+
+The notes below distinguish corruption
 and I/O failures from guards that depend on a prior validation,
 the target ABI or the stable-tree contract. Keep those guards.
 Do not manufacture invalid arguments or introduce allocation hooks
