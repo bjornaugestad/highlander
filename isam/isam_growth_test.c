@@ -196,6 +196,53 @@ static void run(const struct isam_schema *schema, uint32_t initial)
     CHECK(isam_io_unlink(ops, path) && !rmdir(dir));
 }
 
+/* The seventeenth tied entry splits the leaf. Empty and regrow
+ * that tree beside a live primary index without extending the file. */
+static void regrow(const struct isam_schema *schema)
+{
+    const struct isam_io_ops *ops = isam_io_posix_ops();
+    char dir[] = "./isam-regrow-XXXXXX";
+    char path[sizeof dir + sizeof "/data.idx"];
+    CHECK(mkdtemp(dir));
+    CHECK(snprintf(path, sizeof path, "%s/data.idx", dir) > 0);
+    CHECK(isam_idx_create(ops, path, 2 * WIDTH));
+    int fd;
+    CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd));
+    unsigned char key[WIDTH];
+    make_key(2, key);
+    CHECK(isam_tree_insert(ops, fd, schema, 1, key, 42));
+    struct isam_idx_header h;
+    uint64_t npages;
+    CHECK(isam_idx_read_metadata(ops, fd, &h, &npages));
+    uint64_t primary = h.roots[0];
+    for (size_t cycle = 0; cycle < 2; cycle++) {
+        for (uint64_t id = 1; id <= 17; id++)
+            CHECK(isam_tree_insert(ops, fd, schema, 2, key, id));
+
+        CHECK(isam_io_close(ops, fd));
+        CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
+        CHECK(npages == 5 && !h.free_page_head && h.roots[0] == primary);
+        struct isam_tree t = { ops, fd, schema, 2, npages, h.roots[1] };
+        uint64_t found;
+        CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 1);
+        CHECK(isam_tree_lookup(&t, key, ISAM_LE, &found) && found == 17);
+        CHECK(isam_tree_remove(ops, fd, schema, 2, key, 17));
+        CHECK(isam_idx_read_metadata(ops, fd, &h, &npages));
+        CHECK(h.roots[1] && h.roots[1] != t.root && h.free_page_head);
+        for (uint64_t id = 1; id <= 16; id++)
+            CHECK(isam_tree_remove(ops, fd, schema, 2, key, id));
+
+        CHECK(isam_io_close(ops, fd));
+        CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
+        CHECK(npages == 5 && h.roots[0] == primary && !h.roots[1]);
+        t = (struct isam_tree){ ops, fd, schema, 1, npages, primary };
+        CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 42);
+    }
+
+    CHECK(isam_io_close(ops, fd));
+    CHECK(isam_io_unlink(ops, path) && !rmdir(dir));
+}
+
 int main(void)
 {
     struct isam_schema *schema = isam_schema_new(2 * WIDTH, 2 * WIDTH);
@@ -210,6 +257,8 @@ int main(void)
             WIDTH - 2, ISAM_KEY_BYTES));
     }
 
+    regrow(schema);
+    puts("ISAM secondary root contraction and regrowth in five pages: OK");
     run(schema, 0);
     run(schema, 49);
     run(schema, UINT32_C(0xdeadbeef));

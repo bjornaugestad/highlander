@@ -1003,6 +1003,74 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     return write_node(&tree, s.path[s.splits].page, left);
 }
 
+static bool has_child(const struct isam_node *p, uint64_t child)
+{
+    assert(p != NULL && p->level && p->final_child && child);
+    assert(p->count <= PAYLOAD / 9);
+
+    for (size_t i = 0; i < p->count; i++) {
+        if (p->entries[i].child_id == child)
+            return true;
+    }
+
+    return p->final_child == child;
+}
+
+/* The old root has lost its last entry or its last separator.
+ * Follow the surviving child to the first legal root. Keep the
+ * removed path and the skipped one-child nodes until publication. */
+static status_t contract_root(const struct isam_tree *p, const uint64_t *path,
+    struct isam_node *node, unsigned char *buf)
+{
+    assert(p != NULL && p->ops != NULL && p->root);
+    assert(path != NULL && node != NULL && buf != NULL);
+    assert(!node->count && path[node->level] == p->root);
+    assert((node->level != 0) == (node->final_child != 0));
+
+    uint64_t skipped[UINT8_MAX];
+    size_t count = 0;
+    size_t retired = (size_t)node->level + 1;
+    uint64_t root = node->final_child;
+    while (root) {
+        assert(node->level > 0);
+
+        int level = node->level - 1;
+        if (root == path[level])
+            return fail(EIO);
+
+        off_t offset;
+        if (!read_node(p, root, level, buf, node, &offset))
+            return failure;
+
+        if (node->level && has_child(node, path[level - 1]))
+            return fail(EIO);
+
+        if (node->count)
+            break;
+
+        assert(node->level && node->final_child && count < UINT8_MAX);
+
+        skipped[count++] = root;
+        root = node->final_child;
+    }
+
+    if (!isam_idx_set_root(p->ops, p->fd, p->index_id, root))
+        return failure;
+
+    while (retired) {
+        retired--;
+        if (!isam_idx_page_release(p->ops, p->fd, path[retired]))
+            return failure;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (!isam_idx_page_release(p->ops, p->fd, skipped[i]))
+            return failure;
+    }
+
+    return success;
+}
+
 status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     const struct isam_schema *schema, uint32_t index_id,
     const unsigned char *key, uint64_t record_id)
@@ -1073,8 +1141,11 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
 
     unsigned char changed[ISAM_IDX_PAGE_SIZE], branch[ISAM_IDX_PAGE_SIZE];
     struct isam_node_entry maximum = {0};
-    if (node.count > 1) {
+    if (node.count > 1 || !detach) {
         remove_at(&node, pos);
+        if (!node.count)
+            return contract_root(&tree, path, &node, buf);
+
         if (pos == node.count)
             maximum = node.entries[node.count - 1];
 
@@ -1082,9 +1153,6 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     } else {
         /* Every node below the deepest fork loses its only child
          * or entry. Detach the entire chain with one removal. */
-        if (!detach)
-            return fail(ENOTSUP);
-
         page = path[detach];
         off_t offset;
         if (!read_node(&tree, page, page == tree.root ? -1 : detach,
@@ -1095,21 +1163,16 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
             (child_pos < node.count) != (bound.page == page))
             return fail(EIO);
 
-        if (page == tree.root && node.count == 1)
-            return fail(ENOTSUP);
-
         uint64_t child = path[detach - 1];
         if (!isam_branch_remove(&node, child_pos, child, &maximum))
             return failure;
 
         /* A second local link would keep the detached child live. */
-        if (node.final_child == child)
+        if (has_child(&node, child))
             return fail(EIO);
 
-        for (size_t i = 0; i < node.count; i++) {
-            if (node.entries[i].child_id == child)
-                return fail(EIO);
-        }
+        if (page == tree.root && !node.count)
+            return contract_root(&tree, path, &node, buf);
     }
 
     if (!isam_node_encode(schema, index_id, &node, changed, sizeof changed))

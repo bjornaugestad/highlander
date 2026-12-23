@@ -44,7 +44,7 @@ static status_t read_page(void *context, int fd, off_t offset, void *dest,
 }
 
 static size_t writes, fail_write, write_limit = PAGE, written_page, second_page;
-static size_t trace[4];
+static size_t trace[8];
 static bool retiring;
 
 static status_t write_page(void *context, int fd, off_t offset,
@@ -59,7 +59,7 @@ static status_t write_page(void *context, int fd, off_t offset,
     size_t pos = (size_t)offset % PAGE;
     CHECK(len <= PAGE - pos);
     if (retiring) {
-        CHECK(writes < 4);
+        CHECK(writes < sizeof trace / sizeof trace[0]);
         trace[writes] = id;
     } else {
         CHECK(!writes || written_page == id || second_page == id);
@@ -512,15 +512,16 @@ static void delete_entry(unsigned char key, uint64_t id, int error,
     }
 }
 
-static void check_ownership(const struct isam_io_ops *ops, int fd)
+static void check_ownership(const struct isam_io_ops *ops, int fd, uint64_t root)
 {
     struct isam_idx_header h;
     uint64_t npages;
     struct isam_check_error error;
-    struct isam_bitset *records = isam_bitset_new(12);
+    uint64_t slots = root ? 12 : 0;
+    struct isam_bitset *records = isam_bitset_new(slots);
     CHECK(records && isam_idx_read_metadata(ops, fd, &h, &npages));
-    CHECK(h.roots[0] == 1 && h.free_page_head);
-    CHECK(isam_check_pages(ops, fd, tree.schema, &h, npages, 12, records, &error));
+    CHECK(h.roots[0] == root && h.free_page_head);
+    CHECK(isam_check_pages(ops, fd, tree.schema, &h, npages, slots, records, &error));
     isam_bitset_free(records);
 }
 
@@ -558,7 +559,68 @@ static void retire(unsigned char key, uint64_t id, size_t leaf,
     for (size_t i = 1; i < PAGE; i++)
         CHECK(!pages[leaf][i]);
 
-    check_ownership(&io, 3);
+    check_ownership(&io, 3, 1);
+    retiring = false;
+}
+
+/* The survivor is page 3 (an internal node) or zero (last pair).
+ * A failed publication must leave all old pages intact. */
+static void replace_root(unsigned char key, uint64_t id, uint64_t expected)
+{
+    target = key;
+    retiring = true;
+    memcpy(before, pages, sizeof pages);
+    if (expected) {
+        pages[3][8] = 4; /* Surviving root still references the retiring leaf. */
+        reads = writes = 0;
+        CHECK(!isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+        CHECK(errno == EIO && !writes);
+        memcpy(pages, before, sizeof pages);
+
+        pages[3][7] = 2; /* Wrong level in the surviving subtree. */
+        reads = writes = 0;
+        CHECK(!isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+        CHECK(errno == EIO && !writes);
+        memcpy(pages, before, sizeof pages);
+    }
+
+    reads = writes = 0;
+    fail_write = 1;
+    CHECK(!isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+    CHECK(errno == EROFS && writes == 1 && trace[0] == 0);
+    CHECK(!memcmp(pages, before, sizeof pages));
+    size_t nreads = reads;
+    fail_write = 0;
+    for (fail_at = 1; fail_at <= nreads; fail_at++) {
+        reads = writes = 0;
+        CHECK(!isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+        CHECK(errno == EACCES && !writes && !memcmp(pages, before, sizeof pages));
+    }
+
+    reads = writes = fail_at = 0;
+    fail_write = 2;
+    CHECK(!isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+    CHECK(errno == EROFS && writes == 2 && trace[0] == 0);
+    struct isam_idx_header h;
+    CHECK(isam_idx_header_decode(pages[0], PAGE, &h));
+    CHECK(h.roots[0] == expected && !h.free_page_head);
+    CHECK(!memcmp(pages + 1, before + 1, sizeof pages - PAGE));
+    memcpy(pages, before, sizeof pages);
+
+    reads = writes = fail_write = 0;
+    CHECK(isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
+    CHECK(trace[0] == 0 && trace[1] == tree.root);
+    CHECK(isam_idx_header_decode(pages[0], PAGE, &h));
+    CHECK(h.roots[0] == expected && h.free_page_head == tree.root);
+    if (expected) {
+        CHECK(!memcmp(before[3], pages[3], PAGE));
+        check_ownership(&io, 3, expected);
+    } else {
+        CHECK(pages[4][0] == 1);
+        for (size_t i = 1; i < PAGE; i++)
+            CHECK(!pages[4][i]);
+    }
+
     retiring = false;
 }
 
@@ -595,8 +657,7 @@ static void deletions(bool unique, bool descending)
         delete_entry(keys[i], ids[i], ENOENT, 0, 0);
         CHECK(!writes);
         if (i < 2) {
-            delete_entry(keys[i ^ 1], ids[i ^ 1], ENOTSUP, 0, 0);
-            CHECK(!writes);
+            replace_root(keys[i ^ 1], ids[i ^ 1], 3);
         } else {
             if (leaf == 5) {
                 pages[3][8] = 5; /* Two links to the retiring child. */
@@ -641,8 +702,7 @@ static void deletions(bool unique, bool descending)
     tree.root = 4;
     delete_entry(keys[1], ids[1], 0, 4, 0);
     check_tree(12, 0, 0);
-    delete_entry(keys[0], ids[0], ENOTSUP, 0, 0);
-    CHECK(!writes);
+    replace_root(keys[0], ids[0], 0);
     tree.root = 1;
 
     build(keys, ids, unique);
@@ -767,13 +827,39 @@ static void deep_removal(void)
 
     CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys + 1, 2));
     CHECK(isam_io_close(ops, fd));
-    CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_READONLY, &fd));
-    check_ownership(ops, fd);
+    CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd));
+    check_ownership(ops, fd, 1);
     struct isam_tree t = { ops, fd, tree.schema, 1, 2 + 3 * DEPTH, 1 };
     uint64_t id;
     CHECK(!isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && errno == ENOENT);
     CHECK(isam_tree_lookup(&t, keys + 1, ISAM_LT, &id) && id == 1);
     CHECK(isam_tree_lookup(&t, keys + 1, ISAM_GT, &id) && id == 3);
+    /* The two chains now share only the root. Removing the right
+     * one must promote the left leaf directly, skipping 254 nodes. */
+    CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys + 2, 3));
+    CHECK(isam_io_close(ops, fd));
+    CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &t.npages));
+    t.fd = fd;
+    t.root = h.roots[0];
+    CHECK(t.npages == 2 + 3 * DEPTH && t.root == 1 + DEPTH);
+    check_ownership(ops, fd, t.root);
+    CHECK(isam_tree_lookup(&t, keys, ISAM_EQ, &id) && id == 1);
+
+    CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys, 1));
+    CHECK(isam_io_close(ops, fd));
+    CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &t.npages));
+    CHECK(!h.roots[0] && t.npages == 2 + 3 * DEPTH);
+    check_ownership(ops, fd, 0);
+    CHECK(!isam_tree_remove(ops, fd, tree.schema, 1, keys, 1) && errno == ENOENT);
+
+    CHECK(isam_tree_insert(ops, fd, tree.schema, 1, keys + 1, 2));
+    CHECK(isam_io_close(ops, fd));
+    CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY, &fd, &h, &t.npages));
+    t.fd = fd;
+    t.root = h.roots[0];
+    CHECK(t.root && t.npages == 2 + 3 * DEPTH);
+    check_ownership(ops, fd, t.root);
+    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && id == 2);
     CHECK(isam_io_close(ops, fd));
     CHECK(isam_io_unlink(ops, path));
 }
@@ -831,6 +917,7 @@ int main(void)
     puts("ISAM tree insert, page writes, model and reopen: OK");
     puts("ISAM tree deletion, surviving leaves and exact ancestor bounds: OK");
     puts("ISAM empty leaves, ancestor repair and 255 detached pages: OK");
+    puts("ISAM root contraction, empty tree and page reuse after reopen: OK");
     puts("ISAM tree lookup, boundaries, predecessor and read failures: OK");
     return EXIT_SUCCESS;
 }

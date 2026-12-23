@@ -2036,3 +2036,25 @@ Local checks cannot prove exclusive ownership across subtrees.
 Check write order, failures, cleared bytes and duplicate ties.
 Reopen a 256-level tree after retiring a chain of 255 pages and
 check both neighboring keys and ownership of every page.
+
+### Root contraction and removal (0051d)
+
+C-ISAM 7.2 pp. 2-22 and 2-24 specify page reuse but leave root
+contraction open (CIS72-IDX-012). A root without separators has
+only one child. Follow that chain to the first nonempty node.
+Check levels and order on the way and reject a visible link to
+the removed path at the corresponding level. As in 0051c, full
+ownership checking remains a separate operation.
+
+Publish the surviving page ID once, or zero for the last leaf
+entry. Do not rewrite the promoted page. Only after the dictionary
+write succeeds, release the old root, the removed path below it
+and any bypassed branches. A failed release may leave orphaned
+pages. Write order under exclusive access does not provide crash
+atomicity or rollback.
+
+Test failed reads and publication, failed retirement, promotion
+of an internal node and collapse of a 256-level tree to a leaf.
+Reopen after contraction, emptying and reinsertion. Split, empty
+and regrow a duplicate index beside an unchanged primary root
+without increasing the file size.
