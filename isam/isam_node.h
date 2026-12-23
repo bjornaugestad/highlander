@@ -45,6 +45,21 @@ status_t isam_node_route(const struct isam_node *p,
     const struct isam_index_def *def, const unsigned char *key,
     enum isam_bound bound, uint64_t record_id, uint64_t *out_child);
 
+/* Replace child pos of a checked internal node with two children.
+ * sep describes the new left maximum and the original child page.
+ * Supply zero record ID for unique indexes and a fresh new_child.
+ * All keys are borrowed. Failure leaves all outputs unchanged.
+ */
+status_t isam_branch_insert(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep, uint64_t new_child);
+
+/* As above, splitting a nonempty branch. Use distinct outputs.
+ * The promoted maximum needs its parent-level child ID set by the caller.
+ */
+status_t isam_branch_split(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep, uint64_t new_child,
+    struct isam_node *right, struct isam_node_entry *promoted);
+
 /* Insert and remove require a checked or newly initialized leaf.
  * Supply a full extracted key. Insert borrows its bytes.
  * Failure leaves p unchanged.

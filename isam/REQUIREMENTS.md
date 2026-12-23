@@ -495,8 +495,9 @@ Given: A four-entry leaf root containing 18, 89, 143, 414.
 When: Insert 44.
 Expect: Leaves contain [18, 44, 89] and [143,414]. A new level routes
 equality with 89 left.
-Decision: Adopt the leaf split in 0049a. Four is an illustrative
-capacity. Parent propagation and root growth remain pending.
+Decision: Adopt leaf and internal median splits (0049a and 0049b).
+Four is an illustrative capacity. Propagation and root growth remain
+pending.
 Test: Look up all five after reopen. Force a second root split and
 check every level.
 

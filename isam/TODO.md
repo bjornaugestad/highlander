@@ -253,7 +253,8 @@ bcheck coverage and corruption tests with each persistent structure.
       full_leaf(), insert_failures() and reopen_insert().
 - [x] 0049a: Median leaf split in memory. See manual_split() and
       splits() in isam_leaf_test.c.
-- [ ] 0049b: Insert separators and split internal nodes in memory.
+- [x] 0049b: Insert separators and split internal nodes in memory.
+      See new_median(), bad_promotion() and branch_positions().
 - [ ] 0049c: Track the path and propagate splits to ancestors.
 - [ ] 0049d: Review root storage and implement dictionary and bcheck
       support together before publishing trees.

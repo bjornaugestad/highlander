@@ -284,8 +284,160 @@ static void routing_model(void)
     isam_schema_free(s);
 }
 
+static void new_median(void)
+{
+    struct isam_schema *s = fixture(1);
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    const unsigned char keys[] = {10, 20, 30};
+    struct isam_node p = {
+        .count = 2, .level = 2, .final_child = 73,
+        .entries = { { keys, 0, 91 }, { keys + 2, 0, 48 } }
+    };
+    struct isam_node right;
+    struct isam_node_entry incoming = { keys + 1, 0, 48 }, up;
+    CHECK(isam_branch_split(&p, d, 1, incoming, 12, &right, &up));
+    CHECK(p.count == 1 && right.count == 1);
+    CHECK(p.final_child == 48 && right.final_child == 73);
+    CHECK(up.key == keys + 1 && !up.record_id && !up.child_id);
+
+    struct isam_node root = { .level = 3, .final_child = 4 };
+    up.child_id = 4;
+    CHECK(isam_branch_insert(&root, d, 0, up, 8));
+    unsigned char page[PAGE];
+    CHECK(isam_node_encode(s, 1, &root, page, PAGE));
+    CHECK(isam_node_decode(s, 1, page, PAGE, &root));
+    route(&root, d, keys + 1, ISAM_BOUND_LOWER, 0, 4);
+    route(&root, d, keys + 1, ISAM_BOUND_UPPER, 0, 8);
+    route(&p, d, keys + 1, ISAM_BOUND_LOWER, 0, 48);
+    route(&right, d, keys + 2, ISAM_BOUND_LOWER, 0, 12);
+    route(&right, d, keys + 2, ISAM_BOUND_UPPER, 0, 73);
+    isam_schema_free(s);
+}
+
+static void bad_promotion(void)
+{
+    struct isam_schema *s = fixture(1);
+    const struct isam_index_def *d = isam_schema_get_index(s, 64);
+    const unsigned char k = 20;
+    struct isam_node p = {
+        .count = 2, .level = 1, .final_child = 17,
+        .entries = { { &k, 2, 31 }, { &k, 9, 7 } }
+    };
+    struct isam_node_entry bad[] = {
+        { &k, 5, 31 }, { &k, 2, 7 }, { &k, 9, 7 }, { &k, 10, 7 }
+    };
+    struct isam_node right = { .count = 42 };
+    struct isam_node_entry up = { &k, 11, 12 };
+    unsigned char before[sizeof p], other[sizeof right];
+    memcpy(before, &p, sizeof p);
+    memcpy(other, &right, sizeof right);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(!isam_branch_insert(&p, d, 1, bad[i], 8) && errno == EIO);
+        CHECK(!isam_branch_split(&p, d, 1, bad[i], 8, &right, &up));
+        CHECK(errno == EIO && !memcmp(before, &p, sizeof p));
+        CHECK(!memcmp(other, &right, sizeof right));
+        CHECK(up.key == &k && up.record_id == 11 && up.child_id == 12);
+    }
+
+    isam_schema_free(s);
+}
+
+static void check_entries(const struct isam_node *p,
+    const struct isam_node_entry *expected, size_t count)
+{
+    CHECK(p->level == 2 && p->count == count);
+    for (size_t i = 0; i < count; i++) {
+        CHECK(p->entries[i].key == expected[i].key);
+        CHECK(p->entries[i].record_id == expected[i].record_id);
+        CHECK(p->entries[i].child_id == expected[i].child_id);
+    }
+
+    CHECK(p->final_child == expected[count].child_id);
+}
+
+/* Omit each separator and its right child from a known sequence.
+ * Unique keys decrease in a DESC index. Duplicate keys all tie. */
+static void branch_positions(size_t width, bool unique)
+{
+    struct isam_schema *s = isam_schema_new(width, width);
+    CHECK(s != NULL && isam_schema_add_primary(s,
+        unique ? ISAM_INDEX_UNIQUE : ISAM_INDEX_DUPLICATES));
+    CHECK(isam_schema_add_index_part(s, 1, 0, width,
+        unique ? ISAM_KEY_BYTES | ISAM_KEY_DESCENDING : ISAM_KEY_BYTES));
+    const struct isam_index_def *d = isam_schema_get_index(s, 1);
+    size_t capacity = 4080 / (width + (unique ? 8 : 16));
+    unsigned char keys[4080 + 240] = {0};
+    struct isam_node_entry expected[455];
+    for (size_t i = 0; i <= capacity; i++) {
+        if (unique) {
+            keys[i * width] = (unsigned char)((capacity - i) / 256);
+            keys[i * width + 1] = (unsigned char)((capacity - i) % 256);
+        }
+
+        expected[i] = (struct isam_node_entry){
+            keys + i * width, unique ? 0 : UINT64_C(0x100000000) + i, 900 - i
+        };
+    }
+
+    expected[capacity + 1].child_id = 1001;
+    struct isam_node p = { .level = 2 };
+    for (size_t n = capacity - 1; n <= capacity; n++) {
+        for (size_t pos = 0; pos <= n; pos++) {
+            p.count = n;
+            for (size_t i = 0; i < n; i++) {
+                p.entries[i] = expected[i < pos ? i : i + 1];
+                if (i == pos)
+                    p.entries[i].child_id = expected[pos].child_id;
+            }
+
+            p.final_child = expected[pos == n ? n : n + 1].child_id;
+            struct isam_node_entry sep = expected[pos];
+            uint64_t child = expected[pos + 1].child_id;
+            if (n < capacity) {
+                CHECK(isam_branch_insert(&p, d, pos, sep, child));
+                check_entries(&p, expected, n + 1);
+                continue;
+            }
+
+            CHECK(!isam_branch_insert(&p, d, pos, sep, child));
+            CHECK(errno == ENOSPC && p.count == n);
+            struct isam_node right;
+            struct isam_node_entry up;
+            CHECK(isam_branch_split(&p, d, pos, sep, child, &right, &up));
+            size_t mid = n / 2;
+            check_entries(&p, expected, mid);
+            CHECK(up.key == expected[mid].key && !up.child_id);
+            CHECK(up.record_id == expected[mid].record_id);
+            check_entries(&right, expected + mid + 1, n - mid);
+            for (size_t i = mid; i < n; i++)
+                CHECK(!p.entries[i].key && !p.entries[i].record_id &&
+                    !p.entries[i].child_id);
+
+            if (pos == mid) {
+                unsigned char page[PAGE];
+                CHECK(isam_node_encode(s, 1, &right, page, PAGE));
+                CHECK(isam_node_decode(s, 1, page, PAGE, &right));
+                CHECK(isam_node_check_order(&right, d));
+                route(&right, d, expected[mid + 1].key, ISAM_BOUND_PAIR,
+                    unique ? 1 : expected[mid + 1].record_id, child);
+            }
+        }
+    }
+
+    isam_schema_free(s);
+}
+
 int main(void)
 {
+    new_median();
+    bad_promotion();
+    for (size_t width = 1; width <= 240; width++) {
+        branch_positions(width, false);
+        if (width > 1)
+            branch_positions(width, true);
+    }
+
+    puts("ISAM internal insert, split and promotion: OK");
     routing();
     routing_model();
     puts("ISAM internal node order and routing: OK");

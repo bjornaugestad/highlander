@@ -1735,3 +1735,29 @@ of equal keys. A one-byte unique key runs out of distinct values
 before filling a page. Check collision rejection without mutation,
 the two encoded pages and the exact 89 boundary in Figure 2-10.
 Tree insertion still returns ENOSPC when a split is needed.
+
+### Internal insertion and median split (0049b)
+
+C-ISAM 7.2 pp. 2-18 to 2-19, Figure 2-10, includes the incoming
+key when choosing the median. A promotion can split the parent.
+The pointer moves below follow from BTREE-1 and CIS72-IDX-009.
+They are local decisions where D-6 leaves internal encoding open.
+
+Use the position of the child that split. Its old page remains
+on the left. Insert the left maximum with that page ID. The new
+right child inherits the old bound or the unkeyed final position.
+Check the old child ID and both neighboring bounds before mutation.
+An inconsistent promotion indicates a broken path (EIO). A full
+parent needs a split (ENOSPC). Neither error changes the node.
+
+With n original separators, promote entry floor(n / 2) in the
+expanded zero-based sequence. This balances the n + 2 children,
+giving the left side the extra child on an odd total. The promoted
+entry's child becomes the left final child. Return the borrowed key
+and duplicate ID with child ID zero. The caller supplies the left
+parent page ID at the next level. Keep all backing key bytes alive.
+No allocation, path traversal or page writes occur here.
+
+Test every insertion position, including a new median and a split
+of the final child. Compare both output sequences and all child IDs
+against the expanded sequence. Check routing after codec round trips.

@@ -10,7 +10,8 @@ published in the dictionary yet. 0045 adds single-leaf operations and an
 independent model. 0046 checks separator order and routes within
 one internal node. 0047 adds private read-only tree lookup with
 a caller-supplied root. 0048 inserts into existing non-full leaves.
-0049a splits leaves in memory. Internal splits are next (0049b).
+0049a and 0049b split leaves and internal nodes in memory.
+Next is propagation along the search path (0049c).
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

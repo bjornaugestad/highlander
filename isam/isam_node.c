@@ -241,19 +241,143 @@ status_t isam_node_route(const struct isam_node *p,
     return success;
 }
 
-static void leaf_insert_at(struct isam_node *p, size_t pos,
-    const unsigned char *key, uint64_t record_id)
+static void insert_at(struct isam_node *p, size_t pos,
+    struct isam_node_entry entry)
 {
-    assert(p != NULL && !p->level && !p->final_child);
+    assert(p != NULL && (p->level != 0) == (p->final_child != 0));
     assert(pos <= p->count && p->count < PAYLOAD / 9);
-    assert(key != NULL && record_id != 0);
+    assert(entry.key != NULL && (entry.record_id || entry.child_id));
+    assert((p->level != 0) == (entry.child_id != 0));
 
     struct isam_node_entry *e = &p->entries[pos];
     if (pos < p->count)
         memmove(e + 1, e, (p->count - pos) * sizeof *e);
 
-    *e = (struct isam_node_entry){ .key = key, .record_id = record_id };
+    *e = entry;
     p->count++;
+}
+
+/* Keep the median on the left for now. Internal nodes promote it
+ * after distributing the entries. Leaves retain it permanently.
+ */
+static void split_at(struct isam_node *p, size_t pos,
+    struct isam_node_entry entry, struct isam_node *right)
+{
+    assert(p != NULL && p->count && p->count <= PAYLOAD / 9);
+    assert(pos <= p->count && entry.key != NULL);
+    assert((p->level != 0) == (p->final_child != 0));
+    assert((p->level != 0) == (entry.child_id != 0));
+    assert(entry.record_id || entry.child_id);
+    assert(right != NULL && right != p);
+
+    size_t left_count = p->count / 2 + 1;
+    size_t keep = pos < left_count ? left_count - 1 : left_count;
+    right->level = p->level;
+    right->final_child = p->final_child;
+    right->count = p->count - keep;
+    size_t bytes = right->count * sizeof p->entries[0];
+    memcpy(right->entries, p->entries + keep, bytes);
+    memset(p->entries + keep, 0, bytes);
+    p->count = keep;
+    if (pos < left_count)
+        insert_at(p, pos, entry);
+    else
+        insert_at(right, pos - keep, entry);
+
+    assert(p->count == left_count);
+    assert(right->count && right->count <= left_count);
+
+}
+
+/* Validate the saved path against the parent before changing it. */
+static status_t check_promotion(const struct isam_node *p,
+    const struct isam_index_def *def, size_t pos, struct isam_node_entry sep)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos <= p->count && p->count <= PAYLOAD / 9);
+    assert(def != NULL && sep.key != NULL && sep.child_id);
+    assert((sep.record_id != 0) ==
+        (isam_index_def_get_flags(def) == ISAM_INDEX_DUPLICATES));
+
+    uint64_t old = pos == p->count ? p->final_child : p->entries[pos].child_id;
+    if (old != sep.child_id)
+        return fail(EIO);
+
+    int cmp;
+    if (pos) {
+        if (!entry_compare(def, &p->entries[pos - 1], sep.key, sep.record_id, &cmp))
+            return failure;
+
+        if (cmp >= 0)
+            return fail(EIO);
+    }
+
+    if (pos < p->count) {
+        if (!entry_compare(def, &p->entries[pos], sep.key, sep.record_id, &cmp))
+            return failure;
+
+        if (cmp <= 0)
+            return fail(EIO);
+    }
+
+    return success;
+}
+
+/* The right child inherits the old bound or the final position. */
+static void replace_child(struct isam_node *p, size_t pos, uint64_t new_child)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos <= p->count && new_child);
+
+    if (pos == p->count)
+        p->final_child = new_child;
+    else
+        p->entries[pos].child_id = new_child;
+}
+
+status_t isam_branch_insert(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep, uint64_t new_child)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos <= p->count && p->count <= PAYLOAD / 9);
+    assert(def != NULL && sep.key != NULL && sep.child_id);
+    assert(new_child && new_child != sep.child_id);
+
+    struct layout l;
+    if (!layout(def, p->level, &l) || !check_promotion(p, def, pos, sep))
+        return failure;
+
+    if (p->count >= PAYLOAD / l.stride)
+        return fail(ENOSPC);
+
+    replace_child(p, pos, new_child);
+    insert_at(p, pos, sep);
+    return success;
+}
+
+status_t isam_branch_split(struct isam_node *p, const struct isam_index_def *def,
+    size_t pos, struct isam_node_entry sep, uint64_t new_child,
+    struct isam_node *right, struct isam_node_entry *promoted)
+{
+    assert(p != NULL && p->level && p->final_child);
+    assert(pos <= p->count && p->count && p->count <= PAYLOAD / 9);
+    assert(def != NULL && sep.key != NULL && sep.child_id);
+    assert(new_child && new_child != sep.child_id);
+    assert(right != NULL && right != p && promoted != NULL);
+    assert(isam_index_def_get_key_len(def) > 0);
+    assert(isam_index_def_get_key_len(def) <= 240);
+
+    if (!check_promotion(p, def, pos, sep))
+        return failure;
+
+    replace_child(p, pos, new_child);
+    split_at(p, pos, sep, right);
+    p->count--;
+    *promoted = p->entries[p->count];
+    p->entries[p->count] = (struct isam_node_entry){0};
+    p->final_child = promoted->child_id;
+    promoted->child_id = 0;
+    return success;
 }
 
 status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
@@ -278,7 +402,7 @@ status_t isam_leaf_insert(struct isam_node *p, const struct isam_index_def *def,
     if (p->count >= PAYLOAD / l.stride)
         return fail(ENOSPC);
 
-    leaf_insert_at(p, pos, key, record_id);
+    insert_at(p, pos, (struct isam_node_entry){ key, record_id, 0 });
     return success;
 }
 
@@ -301,23 +425,7 @@ status_t isam_leaf_split(struct isam_node *p, const struct isam_index_def *def,
     if (equal)
         return fail(EEXIST);
 
-    /* Count the incoming entry before deciding which old entries move. */
-    size_t left_count = p->count / 2 + 1;
-    size_t keep = pos < left_count ? left_count - 1 : left_count;
-    right->level = 0;
-    right->final_child = 0;
-    right->count = p->count - keep;
-    size_t bytes = right->count * sizeof p->entries[0];
-    memcpy(right->entries, p->entries + keep, bytes);
-    memset(p->entries + keep, 0, bytes);
-    p->count = keep;
-    if (pos < left_count)
-        leaf_insert_at(p, pos, key, record_id);
-    else
-        leaf_insert_at(right, pos - keep, key, record_id);
-
-    assert(p->count == left_count);
-    assert(right->count && right->count <= left_count);
+    split_at(p, pos, (struct isam_node_entry){ key, record_id, 0 }, right);
     return success;
 }
 
