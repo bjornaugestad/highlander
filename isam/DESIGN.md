@@ -1761,3 +1761,29 @@ No allocation, path traversal or page writes occur here.
 Test every insertion position, including a new median and a split
 of the final child. Compare both output sequences and all child IDs
 against the expanded sequence. Check routing after codec round trips.
+
+### Split propagation (0049c)
+
+C-ISAM 7.2 pp. 2-18 to 2-19 (Figure 2-10) promotes a separator
+until a parent accepts it or the root splits. This confines changes
+to one path and its new siblings. The manual leaves path storage
+open. Save the page ID and child position by level. The one-byte
+level bounds the path at 256 entries. No parent links are needed.
+
+Under exclusive caller control, descend to the full leaf. The
+lowest ancestor with room determines the number of splits. If
+all levels split, a new root will be needed. Reject growth past
+level 255. Check for a collision before planning any allocation.
+
+Process one level at a time, rereading its page and checking the
+saved child before using its position. Supply a fresh sibling ID
+at each splitting level. Encode both halves before reusing the
+read buffer. Copy the promoted key because it can refer to that
+buffer or to the previous promotion. When a parent has room, emit
+just that parent and stop. A split of the root leaves a pending
+separator for the caller. This step neither allocates nor writes.
+
+Compare the resulting sequence with the original plus the new
+entry. Check first, middle and final child positions, repeated
+keys, a full root, an absorbing parent and failures on both passes.
+Root publication and durable changes remain separate work.

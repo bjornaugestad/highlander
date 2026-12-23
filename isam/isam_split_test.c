@@ -1,0 +1,283 @@
+#include "isam_node.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef CHECK_ISAM
+
+enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 320 };
+static unsigned char pages[MAX_PAGES][PAGE];
+static size_t used, reads, fail_at, missing, depth;
+static bool unique;
+
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "%s:%d unique=%d depth=%zu missing=%zu read=%zu " \
+            "errno=%d: %s\n", __func__, __LINE__, unique, depth, missing, \
+            reads, errno, #expr); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static status_t read_page(void *context, int fd, off_t offset, void *dest,
+    size_t len, size_t *nread)
+{
+    CHECK(!context && fd == 3 && offset >= PAGE && offset % PAGE == 0);
+    size_t id = (size_t)offset / PAGE;
+    CHECK(id < used && len == PAGE);
+    if (++reads == fail_at)
+        return fail(EACCES);
+
+    memcpy(dest, pages[id], PAGE);
+    *nread = PAGE;
+    return success;
+}
+
+/* No write callback. Only the test installs the returned images. */
+static const struct isam_io_ops io = { .read_at = read_page };
+static struct isam_tree tree = { .ops = &io, .fd = 3, .index_id = 1 };
+
+static void key_for(size_t value, unsigned char *key)
+{
+    memset(key, 0, WIDTH);
+    if (unique) {
+        key[0] = (unsigned char)(value / 256);
+        key[1] = (unsigned char)(value % 256);
+    }
+}
+
+/* Build a complete ordered tree, omitting one rank. All leaves are
+ * full. Each internal level has either one or the maximum separators.
+ */
+static size_t rank;
+static size_t build(size_t level, size_t full_levels)
+{
+    size_t id = used++;
+    CHECK(id < MAX_PAGES);
+    struct isam_node node = { .level = (uint8_t)level };
+    unsigned char keys[16][WIDTH];
+    node.count = level ? (level < full_levels ? (unique ? 16 : 15) : 1) : 16;
+    for (size_t i = 0; i < node.count; i++) {
+        if (level)
+            node.entries[i].child_id = build(level - 1, full_levels);
+        else
+            rank++;
+
+        size_t value = rank >= missing ? rank + 1 : rank;
+        key_for(value, keys[i]);
+        node.entries[i].key = keys[i];
+        node.entries[i].record_id = level && unique ? 0 : value;
+    }
+
+    if (level)
+        node.final_child = build(level - 1, full_levels);
+
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[id], PAGE));
+    return id;
+}
+
+static bool seen[MAX_PAGES];
+
+static void verify(size_t id, size_t level)
+{
+    CHECK(id && id < used && !seen[id]);
+    seen[id] = true;
+    struct isam_node node;
+    CHECK(isam_node_decode(tree.schema, 1, pages[id], PAGE, &node));
+    CHECK(node.level == level && node.count);
+    for (size_t i = 0; i < node.count; i++) {
+        const struct isam_node_entry *e = &node.entries[i];
+        if (level)
+            verify(e->child_id, level - 1);
+        else
+            rank++;
+
+        unsigned char expected[WIDTH];
+        key_for(rank, expected);
+        CHECK(!memcmp(e->key, expected, WIDTH));
+        CHECK(e->record_id == (level && unique ? 0 : rank));
+    }
+
+    if (level)
+        verify(node.final_child, level - 1);
+}
+
+static void reset(size_t height, size_t full_levels, size_t value)
+{
+    depth = height;
+    missing = value;
+    reads = fail_at = rank = 0;
+    used = 1;
+    tree.root = build(height - 1, full_levels);
+    tree.npages = used;
+}
+
+static void cascade(size_t height, size_t full_levels, size_t value)
+{
+    reset(height, full_levels, value);
+    size_t total = rank + 1;
+    CHECK(value <= total);
+    unsigned char key[WIDTH];
+    key_for(value, key);
+    struct isam_split s;
+    CHECK(isam_split_start(&s, &tree, key, value));
+    CHECK(s.height == height && s.splits == full_levels && !s.level);
+    CHECK(reads == height);
+    memset(key, 0xaa, sizeof key);
+
+    size_t steps = full_levels < height ? full_levels + 1 : height;
+    for (size_t i = 0; i < steps; i++) {
+        CHECK(s.level == i && used < MAX_PAGES);
+        size_t id = s.path[i].page;
+        CHECK(id && id < tree.npages);
+        size_t sibling = i < full_levels ? used++ : 0;
+        unsigned char left[PAGE], right[PAGE];
+        CHECK(isam_split_next(&s, sibling, left, sibling ? right : NULL));
+        memcpy(pages[id], left, PAGE);
+        if (sibling)
+            memcpy(pages[sibling], right, PAGE);
+    }
+
+    CHECK(s.level == steps && reads == height + steps);
+    if (full_levels == height) {
+        /* Model the caller consuming the pending promotion. */
+        struct isam_node root = {
+            .level = (uint8_t)height, .count = 1, .final_child = s.new_child,
+            .entries = { { s.key, s.record_id, tree.root } }
+        };
+        CHECK(used < MAX_PAGES);
+        tree.root = used++;
+        CHECK(isam_node_encode(tree.schema, 1, &root, pages[tree.root], PAGE));
+        height++;
+    }
+
+    tree.npages = used;
+    memset(seen, 0, sizeof seen);
+    rank = 0;
+    verify(tree.root, height - 1);
+    CHECK(rank == total);
+    for (size_t i = 1; i < used; i++)
+        CHECK(seen[i]);
+
+    uint64_t found;
+    key_for(value, key);
+    CHECK(isam_tree_lookup(&tree, key, ISAM_EQ, &found));
+    CHECK(found == (unique ? value : 1));
+    CHECK(isam_tree_lookup(&tree, key, ISAM_LE, &found));
+    CHECK(found == (unique ? value : total));
+}
+
+static void failures(void)
+{
+    reset(3, 3, 3);
+    unsigned char key[WIDTH], left[PAGE], right[PAGE];
+    struct isam_split s;
+    key_for(2, key);
+    CHECK(!isam_split_start(&s, &tree, key, 2) && errno == EEXIST);
+    key_for(3, key);
+    for (size_t i = 1; i <= 6; i++) {
+        reads = 0;
+        fail_at = i;
+        status_t rc = isam_split_start(&s, &tree, key, 3);
+        if (i <= 3) {
+            CHECK(!rc && errno == EACCES);
+            continue;
+        }
+
+        CHECK(rc);
+        for (size_t j = 0; j < i - 3; j++) {
+            rc = isam_split_next(&s, used + j, left, right);
+            if (j == i - 4)
+                CHECK(!rc && errno == EACCES && s.level == j);
+            else
+                CHECK(rc);
+        }
+    }
+
+    fail_at = 0;
+    CHECK(isam_split_start(&s, &tree, key, 3));
+    CHECK(isam_split_next(&s, used, left, right));
+    /* A valid-looking parent now points at another leaf. */
+    pages[s.path[1].page][16 + WIDTH + (unique ? 0 : 8)]++;
+    CHECK(!isam_split_next(&s, used + 1, left, right));
+    CHECK(errno == EIO && s.level == 1);
+}
+
+static void limits(void)
+{
+    struct isam_split s;
+    unsigned char key[WIDTH];
+    key_for(17, key);
+    tree.root = 0;
+    CHECK(!isam_split_start(&s, &tree, key, 17) && errno == ENOTSUP);
+
+    reset(1, 1, 17);
+    struct isam_node node;
+    unsigned char source[PAGE];
+    memcpy(source, pages[1], PAGE);
+    CHECK(isam_node_decode(tree.schema, 1, source, PAGE, &node));
+    node.count--;
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[1], PAGE));
+    CHECK(!isam_split_start(&s, &tree, key, 17) && errno == EINVAL);
+    node.count++;
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[1], PAGE));
+
+    /* Model only the selected path. No off-path child is read. */
+    node.count = unique ? 16 : 15;
+    for (size_t i = 0; i < node.count; i++) {
+        node.entries[i].child_id = 300 + i;
+        if (unique)
+            node.entries[i].record_id = 0;
+    }
+
+    for (size_t level = 1; level <= UINT8_MAX; level++) {
+        node.level = (uint8_t)level;
+        node.final_child = level;
+        CHECK(isam_node_encode(tree.schema, 1, &node, pages[level + 1], PAGE));
+    }
+
+    used = MAX_PAGES;
+    tree.npages = used;
+    tree.root = UINT8_MAX + 1;
+    reads = 0;
+    CHECK(!isam_split_start(&s, &tree, key, 17) && errno == EOVERFLOW);
+    CHECK(reads == 256);
+    node.count--;
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[tree.root], PAGE));
+    CHECK(isam_split_start(&s, &tree, key, 17));
+    CHECK(s.height == 256 && s.splits == 255);
+}
+
+int main(void)
+{
+    for (size_t i = 0; i < 2; i++) {
+        unique = i == 0;
+        struct isam_schema *schema = isam_schema_new(WIDTH, WIDTH);
+        CHECK(schema != NULL);
+        CHECK(isam_schema_add_primary(schema,
+            unique ? ISAM_INDEX_UNIQUE : ISAM_INDEX_DUPLICATES));
+        CHECK(isam_schema_add_index_part(schema, 1, 0, WIDTH, ISAM_KEY_BYTES));
+        tree.schema = schema;
+        cascade(1, 1, 9);
+        for (size_t levels = 1; levels <= 3; levels++) {
+            size_t fanout = unique ? 17 : 16;
+            size_t total = 16 * (levels >= 2 ? fanout : 2) *
+                (levels == 3 ? fanout : 2);
+            cascade(3, levels, 1);
+            cascade(3, levels, total / 2 + 1);
+            cascade(3, levels, total + 1);
+        }
+
+        /* Incoming entry and both resulting separators are medians. */
+        if (!unique)
+            cascade(3, 3, 1913);
+
+        failures();
+        limits();
+        isam_schema_free(schema);
+    }
+
+    puts("ISAM split propagation, child ownership and read failures: OK");
+    return EXIT_SUCCESS;
+}
+#endif

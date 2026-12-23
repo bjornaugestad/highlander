@@ -608,3 +608,151 @@ status_t isam_tree_insert(const struct isam_tree *p, const unsigned char *key,
 
     return isam_io_write_exact(p->ops, p->fd, offset, dest, sizeof dest);
 }
+
+status_t isam_split_start(struct isam_split *p, const struct isam_tree *tree,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(p != NULL && tree != NULL && tree->ops != NULL);
+    assert(tree->ops->read_at != NULL && tree->fd >= 0 && tree->npages > 0);
+    assert(tree->schema != NULL);
+    assert(tree->index_id >= 1 && tree->index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && record_id != 0);
+
+    const struct isam_index_def *def = isam_schema_get_index(tree->schema,
+        tree->index_id);
+    assert(def != NULL && isam_index_def_get_key_len(def) > 0);
+
+    size_t k = isam_index_def_get_key_len(def);
+    if (k > sizeof p->key)
+        return fail(E2BIG);
+
+    if (!tree->root)
+        return fail(ENOTSUP);
+
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    struct isam_node node;
+    uint64_t page = tree->root;
+    int level = -1;
+    for (;;) {
+        off_t offset;
+        if (!read_node(tree, page, level, buf, &node, &offset))
+            return failure;
+
+        if (level < 0) {
+            p->height = node.level + 1;
+            p->splits = p->height;
+        }
+
+        struct layout l;
+        if (!layout(def, node.level, &l))
+            return failure;
+
+        /* The deepest non-full parent absorbs the last promotion. */
+        if (node.count < PAYLOAD / l.stride)
+            p->splits = node.level;
+
+        size_t pos;
+        bool equal;
+        if (!locate(&node, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
+            return failure;
+
+        p->path[node.level] = (struct isam_path_entry){ page, pos };
+        if (!node.level) {
+            if (equal)
+                return fail(EEXIST);
+
+            break;
+        }
+
+        page = pos == node.count ? node.final_child : node.entries[pos].child_id;
+        level = node.level - 1;
+    }
+
+    if (!p->splits)
+        return fail(EINVAL);
+
+    if (p->splits > UINT8_MAX)
+        return fail(EOVERFLOW);
+
+    p->tree = tree;
+    p->level = 0;
+    p->record_id = record_id;
+    p->new_child = 0;
+    memcpy(p->key, key, k);
+    return success;
+}
+
+status_t isam_split_next(struct isam_split *p, uint64_t sibling,
+    unsigned char *left, unsigned char *right)
+{
+    assert(p != NULL && p->tree != NULL);
+    assert(p->height && p->height <= UINT8_MAX + 1);
+    assert(p->splits && p->splits <= p->height);
+    assert(p->level < p->height && p->level <= p->splits);
+    assert((p->level != 0) == (p->new_child != 0));
+    assert((sibling != 0) == (p->level < p->splits));
+    assert(!sibling || (sibling != p->path[p->level].page &&
+        sibling != p->new_child));
+    assert(left != NULL && left != right && (right != NULL) == (sibling != 0));
+
+    const struct isam_tree *tree = p->tree;
+    const struct isam_index_def *def = isam_schema_get_index(tree->schema,
+        tree->index_id);
+    struct isam_path_entry step = p->path[p->level];
+    struct isam_node node, other;
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    off_t offset;
+    int level = p->level + 1 == p->height ? -1 : (int)p->level;
+    if (!read_node(tree, step.page, level, buf, &node, &offset))
+        return failure;
+
+    struct layout l;
+    if (!layout(def, node.level, &l))
+        return failure;
+
+    if (node.level != p->level || step.pos > node.count ||
+        (node.count == PAYLOAD / l.stride) != (sibling != 0))
+        return fail(EIO);
+
+    struct isam_node_entry up;
+    if (node.level) {
+        struct isam_node_entry sep = {
+            p->key, p->record_id, p->path[p->level - 1].page
+        };
+        if (!sibling) {
+            if (!isam_branch_insert(&node, def, step.pos, sep, p->new_child))
+                return failure;
+
+            if (!isam_node_encode(tree->schema, tree->index_id, &node,
+                left, sizeof buf))
+                return failure;
+
+            p->new_child = 0;
+            p->level++;
+            return success;
+        }
+
+        if (!isam_branch_split(&node, def, step.pos, sep, p->new_child,
+            &other, &up))
+            return failure;
+
+    } else {
+        if (!isam_leaf_split(&node, def, p->key, p->record_id, &other))
+            return failure;
+
+        up = node.entries[node.count - 1];
+        if (isam_index_def_get_flags(def) == ISAM_INDEX_UNIQUE)
+            up.record_id = 0;
+    }
+
+    if (!isam_node_encode(tree->schema, tree->index_id, &node, left, sizeof buf) ||
+        !isam_node_encode(tree->schema, tree->index_id, &other, right, sizeof buf))
+        return failure;
+
+    /* The promoted entry can itself be the incoming separator. */
+    memmove(p->key, up.key, l.key_len);
+    p->record_id = up.record_id;
+    p->new_child = sibling;
+    p->level++;
+    return success;
+}

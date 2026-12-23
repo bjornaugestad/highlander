@@ -87,6 +87,39 @@ struct isam_tree {
     uint64_t root;
 };
 
+struct isam_path_entry {
+    uint64_t page;
+    size_t pos;
+};
+
+/* Private workspace for a stable tree. Index the path by node level.
+ * Levels below splits need siblings. If splits == height, the
+ * last promotion needs a new root. Discard workspace on start failure.
+ */
+struct isam_split {
+    struct isam_path_entry path[UINT8_MAX + 1];
+    const struct isam_tree *tree;
+    size_t height;
+    size_t splits;
+    size_t level;
+    unsigned char key[240];
+    uint64_t record_id;
+    uint64_t new_child;
+};
+
+/* Plan a full-leaf split. EINVAL if the leaf still has space. */
+status_t isam_split_start(struct isam_split *p, const struct isam_tree *tree,
+    const unsigned char *key, uint64_t record_id);
+
+/* Emit one level into separate page buffers without writing the tree.
+ * Supply a fresh page ID and right buffer for a split, zero and NULL
+ * for the absorbing parent. On error discard the buffers. The level
+ * advances only on success. After root split key, record_id and
+ * new_child describe the promotion of the old root's left maximum.
+ */
+status_t isam_split_next(struct isam_split *p, uint64_t sibling,
+    unsigned char *left, unsigned char *right);
+
 /* Supply a complete extracted key. Leave out_record_id unchanged on
  * failure, including ENOENT. The caller verifies the live record.
  */

@@ -496,8 +496,8 @@ When: Insert 44.
 Expect: Leaves contain [18, 44, 89] and [143,414]. A new level routes
 equality with 89 left.
 Decision: Adopt leaf and internal median splits (0049a and 0049b).
-Four is an illustrative capacity. Propagation and root growth remain
-pending.
+Four is an illustrative capacity. 0049c propagates separators in
+memory. Root allocation and publication remain pending.
 Test: Look up all five after reopen. Force a second root split and
 check every level.
 

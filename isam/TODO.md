@@ -255,7 +255,8 @@ bcheck coverage and corruption tests with each persistent structure.
       splits() in isam_leaf_test.c.
 - [x] 0049b: Insert separators and split internal nodes in memory.
       See new_median(), bad_promotion() and branch_positions().
-- [ ] 0049c: Track the path and propagate splits to ancestors.
+- [x] 0049c: Track the path and propagate splits to ancestors.
+      See isam_split_test.c for cascades, read errors and depth limits.
 - [ ] 0049d: Review root storage and implement dictionary and bcheck
       support together before publishing trees.
 - [ ] 0049e: Allocate the first root and persist splits and root growth.
