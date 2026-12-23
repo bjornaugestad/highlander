@@ -927,7 +927,7 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     for (size_t i = 0; i < s.splits; i++) {
         if (!isam_split_next(&s, siblings[i], left, right) ||
             !write_node(&tree, siblings[i], right) ||
-            !write_node(&tree, s.path[i].page, left))
+            (!s.sequential && !write_node(&tree, s.path[i].page, left)))
             return failure;
     }
 

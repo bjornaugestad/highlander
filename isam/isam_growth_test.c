@@ -133,9 +133,10 @@ static void run(const struct isam_schema *schema, uint32_t initial)
     seed = initial;
     uint32_t state = seed;
     size_t order[COUNT];
+    /* Seed zero selects index order, including ascending ID ties. */
     for (size_t i = 0; i < COUNT; i++) {
         state = state * UINT32_C(1664525) + UINT32_C(1013904223);
-        size_t j = (state >> 8) % (i + 1);
+        size_t j = seed ? (state >> 8) % (i + 1) : i;
         order[i] = i + 1;
         if (i != j) {
             order[i] = order[j];
@@ -154,7 +155,8 @@ static void run(const struct isam_schema *schema, uint32_t initial)
     for (count = 1; count <= COUNT; count++) {
         size_t id = order[count - 1];
         for (index_id = 1; index_id <= 2; index_id++) {
-            probe = index_id == 1 ? 2 * id : 2 * (1 + id % 7);
+            size_t group = seed ? id % 7 : (id - 1) * 7 / COUNT;
+            probe = index_id == 1 ? 2 * id : 2 * (1 + group);
             unsigned char key[WIDTH];
             make_key(probe, key);
             CHECK(isam_tree_insert(ops, fd, schema, index_id, key, id));
@@ -208,10 +210,11 @@ int main(void)
             WIDTH - 2, ISAM_KEY_BYTES));
     }
 
+    run(schema, 0);
     run(schema, 49);
     run(schema, UINT32_C(0xdeadbeef));
     isam_schema_free(schema);
-    puts("ISAM shuffled inserts, two reopened trees and five seek modes: OK");
+    puts("ISAM ordered and shuffled inserts, two reopened trees and five seek modes: OK");
     return EXIT_SUCCESS;
 }
 #endif

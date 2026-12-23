@@ -267,7 +267,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0050a: Sequential leaf splits in index order (CIS72-IDX-011).
 - [x] 0050b: Propagate the leaf decision through splitting ancestors.
       A median leaf split stays median even at the final child.
-- [ ] 0050c: Skip writes of unchanged pages. Verify write sets,
+- [x] 0050c: Skip writes of unchanged pages. Verify write sets,
       faults, reopen and results against the ordered model.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.

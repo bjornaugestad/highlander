@@ -340,6 +340,9 @@ struct cascade_fault {
     size_t calls;
     size_t stop;
     size_t writes;
+    size_t bytes[MAX_PAGES];
+    bool append;
+    bool full_root;
     int error;
 };
 
@@ -370,12 +373,21 @@ static status_t short_write(void *context, int fd, off_t offset,
 {
     CHECK(fd >= 0 && offset >= 0 && src && len && done);
     struct cascade_fault *p = context;
+    size_t page = (size_t)offset / PAGE;
+    CHECK(p && page < MAX_PAGES && len <= PAGE - (size_t)offset % PAGE);
+    if (page && page < used && p->append)
+        CHECK(page == tree.root && !p->full_root);
+
     if (!inject(p, ENOSPC))
         return failure;
 
+    if (!isam_io_write_at(isam_io_posix_ops(), fd, offset, src,
+        len > 2000 ? 2000 : len, done))
+        return failure;
+
     p->writes++;
-    return isam_io_write_at(isam_io_posix_ops(), fd, offset, src,
-        len > 2000 ? 2000 : len, done);
+    p->bytes[page] += *done;
+    return success;
 }
 
 static status_t file_size(void *context, int fd, off_t *size)
@@ -431,7 +443,9 @@ static size_t cascade_failures(size_t levels, bool append)
     size_t step;
     for (step = 1; step < 256; step++) {
         fault_step = step;
-        fault = (struct cascade_fault){ .stop = step };
+        fault = (struct cascade_fault){
+            .stop = step, .append = append, .full_root = levels == 3
+        };
         CHECK(ftruncate(fd, size) == 0);
         CHECK(isam_io_write_exact(ops, fd, 0, pages, (size_t)size));
         status_t result = isam_tree_insert(&backend, fd, tree.schema, 1, key, missing);
@@ -449,8 +463,14 @@ static size_t cascade_failures(size_t levels, bool append)
         }
     }
 
-    free(after);
     CHECK(step < 256);
+    CHECK(isam_io_read_exact(ops, fd, 0, after, (size_t)size));
+    for (size_t i = 1; i < used; i++) {
+        bool changed = memcmp(pages[i], after + i * PAGE, PAGE) != 0;
+        CHECK(fault.bytes[i] == (changed ? PAGE : 0));
+    }
+
+    free(after);
     CHECK(isam_idx_read_metadata(ops, fd, &h, &tree.npages));
     CHECK(!h.free_page_head && !h.free_record_head);
     CHECK(tree.npages == used + (levels == 3 ? 4 : 2));

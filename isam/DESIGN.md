@@ -1911,9 +1911,7 @@ a new maximum through final children only. No history or sibling
 links are needed. Keep the median rule for all other positions,
 including the first. The manual does not specify how to handle
 ties or whether internal nodes independently select a split type.
-Use the leaf decision throughout a cascade (0050b). Until then
-internal splits still use the median. The existing writer encodes
-and writes both halves, including the unchanged leaf (0050c).
+Use the leaf decision throughout a cascade (0050b).
 
 Check the 416/417 boundary and subsequent growth through 426.
 At physical capacity compare both leaves for every position,
@@ -1946,4 +1944,19 @@ Test both kinds of insertion in the final leaf of the same tree.
 Compare original page bytes on append, verify each new final child,
 and check the promoted key and duplicate ID. Exercise an absorbing
 parent, new root, invalid saved child, reopen and short transfers.
-The writer still writes unchanged pages until 0050c.
+
+### Sequential split writes (0050c)
+
+C-ISAM 7.2 pp. 2-19 through 2-22 specify no write schedule.
+Under exclusive access, the original pages at all splitting
+levels already contain the required bytes (CIS72-IDX-011).
+Use the existing leaf decision to skip their writes. Keep the
+validation and encoding of both halves. Write every new sibling,
+the first parent with room or the new root and dictionary as
+before. Median splits still write both halves.
+
+Count bytes written to each previously live node across short
+transfers. A changed node needs one page, an unchanged node none.
+Check failed attempts too for writes to preserved append pages.
+Reopen ordered and shuffled trees and compare both indexes and
+all five seek modes with the independent model.
