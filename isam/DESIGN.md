@@ -1991,3 +1991,26 @@ left, final_child is zero and the branch cannot be encoded.
 Test every removal position in full descending and duplicate
 branches. Check routing, cleared slots, encoded slack, unchanged
 outputs on failure and the transition from one child to none.
+
+### Deletion from a surviving leaf (0051b)
+
+C-ISAM 7.2 p. 2-22 removes the index entry on deletion. For
+CIS72-IDX-012, remove the exact key and physical record ID, even
+on unique indexes. Report ENOENT for an absent pair. Until page
+retirement is implemented, refuse to empty a leaf with ENOTSUP
+before writing. This is private tree work under exclusive access.
+
+Keep the last branch where descent followed a bounded child.
+Subsequent final children share that bound. Swap input buffers
+to preserve the branch bytes and compare its separator with the
+old leaf maximum, including the ID for duplicates. A mismatch is
+EIO. This local check does not replace full tree validation.
+
+Rewrite the leaf alone unless its maximum changed and a bound
+exists. In that case lower just the saved separator. Prepare both
+images before writing the leaf, then the branch. A failed second
+write can leave a stale separator. No rollback or sync yet.
+
+Test nested bounds, intervening final children, the global maximum,
+duplicate ties, descending order, short transfers and reopen. Check
+the exact pages changed and detect a stale bound after write failure.

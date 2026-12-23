@@ -920,20 +920,17 @@ static status_t publish_root(const struct isam_tree *p, uint64_t page,
     return isam_idx_set_root(p->ops, p->fd, p->index_id, page);
 }
 
-status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
-    const struct isam_schema *schema, uint32_t index_id,
-    const unsigned char *key, uint64_t record_id)
+static status_t read_tree(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id, struct isam_tree *out)
 {
-    assert(ops != NULL && ops->read_at != NULL && ops->write_at != NULL);
-    assert(ops->get_size != NULL && fd >= 0 && schema != NULL);
+    assert(ops != NULL && ops->read_at != NULL && ops->get_size != NULL);
+    assert(fd >= 0 && schema != NULL && out != NULL);
     assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
-    assert(key != NULL && record_id);
 
     const struct isam_index_def *def = isam_schema_get_index(schema, index_id);
     assert(def != NULL && isam_index_def_get_key_len(def) > 0);
 
-    struct isam_split s;
-    if (isam_index_def_get_key_len(def) > sizeof s.key)
+    if (isam_index_def_get_key_len(def) > 240)
         return fail(E2BIG);
 
     struct isam_idx_header header;
@@ -944,9 +941,25 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     if (header.record_len != isam_schema_get_min_len(schema))
         return fail(EIO);
 
-    const struct isam_tree tree = {
+    *out = (struct isam_tree){
         ops, fd, schema, index_id, npages, header.roots[index_id - 1]
     };
+    return success;
+}
+
+status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(ops != NULL && ops->read_at != NULL && ops->write_at != NULL);
+    assert(ops->get_size != NULL && fd >= 0 && schema != NULL);
+    assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && record_id);
+
+    struct isam_tree tree;
+    if (!read_tree(ops, fd, schema, index_id, &tree))
+        return failure;
+
     uint64_t root;
     if (!tree.root) {
         if (!isam_idx_page_alloc(ops, fd, &root))
@@ -956,6 +969,7 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     }
 
     unsigned char left[ISAM_IDX_PAGE_SIZE], right[ISAM_IDX_PAGE_SIZE];
+    struct isam_split s;
     if (!isam_insert_start(&s, &tree, key, record_id, left))
         return failure;
 
@@ -987,4 +1001,92 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
         return failure;
 
     return write_node(&tree, s.path[s.splits].page, left);
+}
+
+status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id,
+    const unsigned char *key, uint64_t record_id)
+{
+    assert(ops != NULL && ops->read_at != NULL && ops->write_at != NULL);
+    assert(ops->get_size != NULL && fd >= 0 && schema != NULL);
+    assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
+    assert(key != NULL && record_id);
+
+    struct isam_tree tree;
+    if (!read_tree(ops, fd, schema, index_id, &tree))
+        return failure;
+
+    if (!tree.root)
+        return fail(ENOENT);
+
+    const struct isam_index_def *def = isam_schema_get_index(schema, index_id);
+    unsigned char buffers[2][ISAM_IDX_PAGE_SIZE];
+    unsigned char *buf = buffers[0], *saved = buffers[1];
+    struct isam_path_entry bound = {0};
+    struct isam_node_entry sep = {0};
+    struct isam_node node;
+    uint64_t page = tree.root;
+    int level = -1;
+    size_t pos;
+    bool equal;
+    for (;;) {
+        off_t offset;
+        if (!read_node(&tree, page, level, buf, &node, &offset) ||
+            !locate(&node, def, key, ISAM_BOUND_PAIR, record_id, &pos, &equal))
+            return failure;
+
+        if (!node.level)
+            break;
+
+        level = node.level - 1;
+        if (pos == node.count) {
+            page = node.final_child;
+            continue;
+        }
+
+        /* Keep the deepest bounded edge and its borrowed key alive.
+         * All subsequent final edges share that subtree maximum. */
+        bound = (struct isam_path_entry){ page, pos };
+        sep = node.entries[pos];
+        page = sep.child_id;
+        unsigned char *tmp = saved;
+        saved = buf;
+        buf = tmp;
+    }
+
+    const struct isam_node_entry *last = &node.entries[node.count - 1];
+    if (bound.page && (memcmp(sep.key, last->key, isam_index_def_get_key_len(def)) ||
+        (sep.record_id && sep.record_id != last->record_id)))
+        return fail(EIO);
+
+    if (!equal || node.entries[pos].record_id != record_id)
+        return fail(ENOENT);
+
+    if (node.count == 1)
+        return fail(ENOTSUP);
+
+    remove_at(&node, pos);
+    unsigned char leaf[ISAM_IDX_PAGE_SIZE], branch[ISAM_IDX_PAGE_SIZE];
+    if (!isam_node_encode(schema, index_id, &node, leaf, sizeof leaf))
+        return failure;
+
+    if (!bound.page || pos != node.count)
+        return write_node(&tree, page, leaf);
+
+    /* Prepare both images before the first write. The new maximum
+     * borrows its bytes from buf, independent of the saved branch. */
+    last = &node.entries[node.count - 1];
+    sep.key = last->key;
+    if (sep.record_id)
+        sep.record_id = last->record_id;
+
+    if (!isam_node_decode(schema, index_id, saved, ISAM_IDX_PAGE_SIZE, &node) ||
+        !isam_branch_lower(&node, def, bound.pos, sep) ||
+        !isam_node_encode(schema, index_id, &node, branch, sizeof branch))
+        return failure;
+
+    if (!write_node(&tree, page, leaf))
+        return failure;
+
+    return write_node(&tree, bound.page, branch);
 }
