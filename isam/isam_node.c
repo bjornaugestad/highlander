@@ -688,6 +688,7 @@ status_t isam_insert_start(struct isam_split *p, const struct isam_tree *tree,
     struct isam_node node;
     uint64_t page = tree->root;
     int level = -1;
+    bool bounded = false;
     for (;;) {
         off_t offset;
         if (!read_node(tree, page, level, buf, &node, &offset))
@@ -716,8 +717,15 @@ status_t isam_insert_start(struct isam_split *p, const struct isam_tree *tree,
             if (equal)
                 return fail(EEXIST);
 
+            /* A bounded subtree already contains its exact maximum. */
+            if (bounded && pos == node.count)
+                return fail(EIO);
+
             break;
         }
+
+        if (pos < node.count)
+            bounded = true;
 
         page = pos == node.count ? node.final_child : node.entries[pos].child_id;
         level = node.level - 1;
@@ -734,6 +742,7 @@ status_t isam_insert_start(struct isam_split *p, const struct isam_tree *tree,
         return fail(EOVERFLOW);
 
     p->tree = tree;
+    p->sequential = p->path[0].pos == node.count;
     p->level = 0;
     p->record_id = record_id;
     p->new_child = 0;
@@ -770,6 +779,7 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
         return failure;
 
     if (node.level != p->level || step.pos > node.count ||
+        (p->sequential && step.pos != node.count) ||
         (node.count == PAYLOAD / l.stride) != (sibling != 0))
         return fail(EIO);
 
@@ -791,8 +801,17 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
             return success;
         }
 
-        if (!isam_branch_split(&node, def, step.pos, sep, p->new_child,
-            &other, &up))
+        if (p->sequential) {
+            if (!check_promotion(&node, def, step.pos, sep))
+                return failure;
+
+            /* The old final child still defines the subtree maximum. */
+            other.level = node.level;
+            other.count = 0;
+            other.final_child = p->new_child;
+            up = sep;
+        } else if (!isam_branch_split(&node, def, step.pos, sep,
+            p->new_child, &other, &up))
             return failure;
 
     } else {

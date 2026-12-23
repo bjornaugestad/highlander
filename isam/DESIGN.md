@@ -1921,3 +1921,29 @@ including descending keys and duplicate IDs inserted out of order.
 Check that the original leaf is untouched on append and that the
 new singleton encodes with zero slack. Retain two root splits in
 the persistence test as the leaves become denser.
+
+### Sequential propagation (0050b)
+
+C-ISAM 7.2, pp. 2-19 through 2-22 (Figures 2-11 through 2-13),
+shows the benefit of keeping earlier pages full. The figures do
+not show how to split a full internal node in this case. Apply
+CIS72-IDX-011 using the leaf decision for the entire insertion.
+An ordinary split of the final leaf can also promote the largest
+separator in its parent. That alone does not select append mode.
+
+Keep the decision in the operation's split workspace. In a valid
+tree an append passes only through final children. Reject an
+append below a bounded child before reserving pages. Check the
+saved child and separator before promotion. A full parent
+retains every separator and its original final child. Its maximum
+is still the maximum of the old leaf, so pass that same separator
+up again. The new sibling has one final child and no separators.
+It is a non-root node permitted by BTREE-1. A parent with room
+absorbs the separator normally. If all levels split, the new root
+has one separator and two children.
+
+Test both kinds of insertion in the final leaf of the same tree.
+Compare original page bytes on append, verify each new final child,
+and check the promoted key and duplicate ID. Exercise an absorbing
+parent, new root, invalid saved child, reopen and short transfers.
+The writer still writes unchanged pages until 0050c.

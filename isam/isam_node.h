@@ -112,6 +112,7 @@ struct isam_split {
     size_t height;
     size_t splits;
     size_t level;
+    bool sequential; /* The leaf decides for the entire path. */
     unsigned char key[240];
     uint64_t record_id;
     uint64_t new_child;

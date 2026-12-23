@@ -60,7 +60,7 @@ static void walk(const struct isam_tree *p, uint64_t page, int level)
     struct isam_node node;
     CHECK(isam_io_read_exact(p->ops, p->fd, (off_t)page * 4096, buf, sizeof buf));
     CHECK(isam_node_decode(p->schema, index_id, buf, sizeof buf, &node));
-    CHECK(node.count && (level < 0 || node.level == level));
+    CHECK(level < 0 ? node.count != 0 : node.level == level);
     if (level < 0 && count == COUNT)
         CHECK(node.level >= 2);
 

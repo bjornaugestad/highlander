@@ -265,7 +265,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0049f: Exercise multilevel splits, reopen and I/O failures.
       See isam_growth_test.c and cascade_failures() in isam_split_test.c.
 - [x] 0050a: Sequential leaf splits in index order (CIS72-IDX-011).
-- [ ] 0050b: Propagate the leaf decision through splitting ancestors.
+- [x] 0050b: Propagate the leaf decision through splitting ancestors.
       A median leaf split stays median even at the final child.
 - [ ] 0050c: Skip writes of unchanged pages. Verify write sets,
       faults, reopen and results against the ordered model.

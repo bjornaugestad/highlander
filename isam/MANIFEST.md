@@ -19,8 +19,9 @@ files. 0049e inserts into one persisted tree, including the first
 leaf, parent updates and root growth. Keep access exclusive.
 0049f checks both trees against independent sorted arrays across
 reopen and injects faults throughout cascading splits. 0050a keeps
-the original leaf full on append. Internal splits still use the
-median until 0050b. Both leaf pages are still written until 0050c.
+the original leaf full on append. 0050b propagates the leaf decision
+through full ancestors. The writer still rewrites unchanged pages
+until 0050c.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

@@ -87,7 +87,8 @@ static void verify(size_t id, size_t level)
     seen[id] = true;
     struct isam_node node;
     CHECK(isam_node_decode(tree.schema, 1, pages[id], PAGE, &node));
-    CHECK(node.level == level && node.count);
+    CHECK(node.level == level);
+    CHECK(node.count || level); /* isam_tree_check also checks the root. */
     for (size_t i = 0; i < node.count; i++) {
         const struct isam_node_entry *e = &node.entries[i];
         if (level)
@@ -145,7 +146,30 @@ static void cascade(size_t height, size_t full_levels, size_t value)
         size_t id = s.path[i].page;
         CHECK(id && id < tree.npages);
         size_t sibling = i < full_levels ? used++ : 0;
+        uint64_t previous = s.new_child;
         CHECK(isam_split_next(&s, sibling, left, sibling ? right : NULL));
+        if (sibling && value == total) {
+            /* Every left page keeps its old maximum on append. */
+            CHECK(!memcmp(left, pages[id], PAGE));
+            unsigned char expected[WIDTH];
+            key_for(total - 1, expected);
+            CHECK(!memcmp(s.key, expected, WIDTH));
+            CHECK(s.record_id == (unique ? 0 : total - 1));
+            struct isam_node node;
+            CHECK(isam_node_decode(tree.schema, 1, right, PAGE, &node));
+            CHECK(node.level == i);
+            if (i)
+                CHECK(!node.count && node.final_child == previous);
+            else
+                CHECK(node.count == 1 && node.entries[0].record_id == value);
+
+        } else if (sibling && i) {
+            /* A promotion at the end can still be a median split. */
+            struct isam_node node;
+            CHECK(isam_node_decode(tree.schema, 1, right, PAGE, &node));
+            CHECK(node.count == 8);
+        }
+
         memcpy(pages[id], left, PAGE);
         if (sibling)
             memcpy(pages[sibling], right, PAGE);
@@ -215,6 +239,23 @@ static void failures(void)
     pages[s.path[1].page][16 + WIDTH + (unique ? 0 : 8)]++;
     CHECK(!isam_split_next(&s, used + 1, left, right));
     CHECK(errno == EIO && s.level == 1);
+
+    /* The append path must still end in the original final child. */
+    reset(3, 3, SIZE_MAX);
+    size_t value = rank + 1;
+    key_for(value, key);
+    CHECK(isam_insert_start(&s, &tree, key, value, left));
+    CHECK(isam_split_next(&s, used, left, right));
+    pages[s.path[1].page][8] ^= 1;
+    CHECK(!isam_split_next(&s, used + 1, left, right));
+    CHECK(errno == EIO && s.level == 1);
+
+    /* A loose separator routes 17 after 16 in a bounded leaf.
+     * Reject the inconsistent path before allocation or writes. */
+    reset(3, 3, 17);
+    key_for(17, key);
+    pages[2][16 + (unique ? 1 : WIDTH)] = 17;
+    CHECK(!isam_insert_start(&s, &tree, key, 17, left) && errno == EIO);
 }
 
 static void limits(void)
@@ -349,11 +390,14 @@ static status_t file_size(void *context, int fd, off_t *size)
 /* Start from the same three-level tree for every failed callback.
  * The root either absorbs a promotion or splits into a fourth level.
  */
-static size_t cascade_failures(size_t levels)
+static size_t cascade_failures(size_t levels, bool append)
 {
     CHECK(levels == 2 || levels == 3);
-    reset(3, levels, levels == 2 ? 151 : 1913);
+    reset(3, levels, append ? SIZE_MAX : (levels == 2 ? 151 : 1913));
     size_t total = rank + 1;
+    if (append)
+        missing = total;
+
     unsigned char key[WIDTH];
     key_for(missing, key);
     struct isam_idx_header h = { .record_len = WIDTH, .roots = {tree.root} };
@@ -574,6 +618,7 @@ int main(void)
                 (levels == 3 ? fanout : 2);
             cascade(3, levels, 1);
             cascade(3, levels, total / 2 + 1);
+            cascade(3, levels, total);
             cascade(3, levels, total + 1);
         }
 
@@ -585,8 +630,10 @@ int main(void)
         limits();
         deepest_tree();
         grow();
-        injected += cascade_failures(2);
-        injected += cascade_failures(3);
+        for (size_t levels = 2; levels <= 3; levels++) {
+            injected += cascade_failures(levels, false);
+            injected += cascade_failures(levels, true);
+        }
         isam_schema_free(schema);
     }
 
