@@ -60,9 +60,6 @@ static status_t reuse_slot(struct isam_file *p, uint64_t id,
     if (state != ISAM_DAT_SLOT_DELETED)
         return fail(EIO);
 
-    if (!isam_dat_check_zero(ops, p->dat_fd, offset + 1, p->record_len))
-        return failure;
-
     uint64_t popped;
     if (!isam_idx_record_pop(ops, p->idx_fd, nslots, &popped))
         return failure;
@@ -231,19 +228,6 @@ status_t isam_record_delete(
         return failure;
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
-    const unsigned char zeros[4096] = {0};
-    size_t remaining = p->record_len;
-    off_t pos = offset + 1;
-    while (remaining > 0) {
-        size_t len = remaining < sizeof zeros ? remaining : sizeof zeros;
-        if (!isam_io_write_exact(ops, p->dat_fd, pos, zeros, len))
-            return failure;
-
-        /* The validated slot bounds cover the entire payload. */
-        pos += (off_t)len;
-        remaining -= len;
-    }
-
     const unsigned char state = ISAM_DAT_SLOT_DELETED;
     if (!isam_io_write_exact(ops, p->dat_fd, offset, &state, sizeof state))
         return failure;

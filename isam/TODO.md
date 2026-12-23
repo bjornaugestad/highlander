@@ -169,9 +169,8 @@ ordered proposal, not approved new file formats or patch numbers.
 - [x] 0028: Replace fixed-length record payload in place.
       Test unchanged geometry and adjacent records, reopen, short writes,
       invalid IDs and state, I/O failures and partial payload writes.
-- [x] 0029: Delete fixed-length records by zeroing payload then setting
-      state 0. Test partial scrubbing and failed state write, retry,
-      reopen, missing and deleted IDs, and checker validation.
+- [x] 0029: Delete fixed-length records using state 0. See 0051g
+      for the revised payload policy.
 - [x] 0030: Define and implement slot reuse. Extract 1-37, 2-23 to
       2-24, D-2 and D-6 before settling the allocator. Add and review
       the relevant requirements, compare strategies, agree on stale
@@ -287,6 +286,8 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051d: Contract and persist the root, verify page reuse.
   - [x] 0051e: Model mixed insertion and deletion across reopen.
   - [x] 0051f: Exercise I/O failures and corruption, review coverage.
+- [x] 0051g: Leave deleted .dat payloads untouched, skip them during
+      checks and reuse, and retain index zeroing.
 - [ ] Before 0052, review concurrency, transaction ownership and
       recovery together, including cursor lifetime and page reuse.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
@@ -295,7 +296,7 @@ bcheck coverage and corruption tests with each persistent structure.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
-      and undo information before wiping. Remove only the matching
+      and undo information before deletion. Remove only the matching
       duplicate ID. Carry rollback cases into transaction testing.
 
 For each step list valid transitions, observable failures and a
@@ -344,6 +345,12 @@ contracts before implementation. Keep index logic in libisam.
       to report malformed input and duplicate keys before coding.
 
 ### Remaining work, order open
+
+- [ ] Add optional offline bcheck --scrub with exclusive access.
+      Validate the pair first. Zero only deleted .dat payloads, preserving
+      live records, slot states and .idx. Test interruption and retry.
+      Keep ordinary bcheck read-only. This cannot erase copies in logs,
+      backups or storage media.
 
 - [ ] HI-ERASE-001: Verify zeroed index slack and retired pages in
       mutation, reuse and bcheck tests. Review WAL and backup retention.

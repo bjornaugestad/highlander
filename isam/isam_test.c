@@ -2370,13 +2370,14 @@ static void check_pair_failures(void)
     enum { page = ISAM_IDX_PAGE_SIZE, popped = 3 * page };
     const size_t budgets[] = {0, 1, page, page + 1, 2 * page,
         popped - 1, popped, popped + 2, popped + 4};
+    const unsigned char old[] = {1, 2, 3, 4};
     const unsigned char data[] = {7, 6, 5, 4};
     for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
         fixture.budget = SIZE_MAX;
         uint64_t id;
         check(isam_file_create(env, "data", schema) &&
             isam_file_open(p, env, "data") &&
-            isam_record_insert(p, data, sizeof data, &id) && id == 1 &&
+            isam_record_insert(p, old, sizeof old, &id) && id == 1 &&
             isam_record_insert(p, data, sizeof data, &id) && id == 2 &&
             isam_record_delete(p, 1), "prepare pair fault case");
         fixture.budget = budgets[i];
@@ -2387,7 +2388,7 @@ static void check_pair_failures(void)
 
         check(!result && errno == ENOSPC && id == 99,
             "reuse failure preserves output");
-        unsigned char expected[] = {0, 0, 0, 0, 0, 1, 7, 6, 5, 4};
+        unsigned char expected[] = {0, 1, 2, 3, 4, 1, 7, 6, 5, 4};
         if (budgets[i] > popped)
             memcpy(expected + 1, data, budgets[i] - popped);
 
@@ -2405,10 +2406,10 @@ static void check_pair_failures(void)
     check(isam_record_insert(p, data, sizeof data, &id) == success,
         "insert record for delete fault");
     check(id == 1, "unexpected record ID before delete fault");
-    fixture.budget = 5;
+    fixture.budget = 1;
     check(!isam_record_delete(p, id) && errno == ENOSPC,
         "report index failure after delete");
-    const unsigned char deleted[5] = {0};
+    const unsigned char deleted[5] = {0, 7, 6, 5, 4};
     check_slot_bytes(dat, deleted, sizeof deleted);
     check(isam_file_close(p) && isam_env_close(env), "close delete fault");
     isam_file_free(p);
@@ -2952,7 +2953,7 @@ static void check_reuse_reads(struct isam_file *file, struct get_fixture *io)
     assert(io->max_read == SIZE_MAX && !io->interrupts);
 
     /* Peek reads the dictionary and the record list. Reuse then
-     * rechecks data size and reads the state and erased payload. */
+     * rechecks data size and reads only the state before pop. */
     const size_t peek = 2 * ISAM_IDX_PAGE_SIZE;
     const size_t budgets[] = {0, ISAM_IDX_PAGE_SIZE, peek, peek + 1, peek + 3};
     size_t writes = io->writes;
@@ -3154,9 +3155,7 @@ static void check_record_delete(void)
     const unsigned char first[] = {1, 2, 3, 4};
     const unsigned char second[] = {5, 6, 7, 8};
     const unsigned char original[] = {1, 1, 2, 3, 4, 1, 5, 6, 7, 8};
-    const unsigned char partial[] = {1, 0, 0, 3, 4, 1, 5, 6, 7, 8};
-    const unsigned char scrubbed[] = {1, 0, 0, 0, 0, 1, 5, 6, 7, 8};
-    const unsigned char deleted[] = {0, 0, 0, 0, 0, 1, 5, 6, 7, 8};
+    const unsigned char deleted[] = {0, 1, 2, 3, 4, 1, 5, 6, 7, 8};
     uint64_t id;
     check(isam_record_insert(p, first, sizeof first, &id) == success
         && id == 1, "insert first delete record");
@@ -3198,14 +3197,6 @@ static void check_record_delete(void)
     result = isam_record_delete(p, 1);
     check(result == failure && errno == ENOSPC, "delete before progress");
     check_slot_bytes(path, original, sizeof original);
-    fixture.budget = 2;
-    result = isam_record_delete(p, 1);
-    check(result == failure && errno == ENOSPC, "delete partial scrub");
-    check_slot_bytes(path, partial, sizeof partial);
-    fixture.budget = 4;
-    result = isam_record_delete(p, 1);
-    check(result == failure && errno == ENOSPC, "delete state write fails");
-    check_slot_bytes(path, scrubbed, sizeof scrubbed);
 
     fixture.budget = SIZE_MAX;
     fixture.max_write = 1;
@@ -3240,7 +3231,7 @@ static void check_record_delete(void)
     check(unlink(path) == 0, "remove delete file");
     remove_index(directory);
 
-    /* Exercise multiple zero-buffer chunks and a nonzero tail. */
+    /* Check every byte across two page boundaries. */
     unsigned char large[8193];
     memset(large, 0xa5, sizeof large);
     schema = isam_schema_new(sizeof large, sizeof large);
@@ -3257,17 +3248,22 @@ static void check_record_delete(void)
     check(pread(fd, large, sizeof large, ISAM_DAT_PREFIX_LEN + 1) == (ssize_t)sizeof large,
         "read large deleted payload");
     for (size_t i = 0; i < sizeof large; i++)
-        check(large[i] == 0, "large deleted payload not zero");
+        check(large[i] == 0xa5, "delete changed large payload");
 
     check(isam_check(path) == success, "check large deleted record");
-    const unsigned char nonzero = 0xa5;
-    check(pwrite(fd, &nonzero, 1, ISAM_DAT_PREFIX_LEN + sizeof large) == 1,
-        "corrupt deleted payload tail");
-    result = isam_check(path);
-    check(result == failure && errno == EIO, "checker rejects nonzero deleted payload");
-    id = 42;
-    check(!isam_record_insert(p, large, sizeof large, &id) && errno == EIO
-        && id == 42, "reject dirty deleted payload tail");
+    const unsigned char tail = 0x77;
+    check(pwrite(fd, &tail, 1, ISAM_DAT_PREFIX_LEN + sizeof large) == 1,
+        "change deleted payload tail");
+    check(isam_check(path) == success, "ignore arbitrary deleted bytes");
+    memset(large, 0x5a, sizeof large);
+    check(isam_record_insert(p, large, sizeof large, &id) && id == 1,
+        "reuse large deleted slot");
+    memset(large, 0, sizeof large);
+    check(isam_record_get(p, id, large, sizeof large, &len) && len == sizeof large,
+        "read large replacement");
+    for (size_t i = 0; i < sizeof large; i++)
+        check(large[i] == 0x5a, "incomplete replacement");
+
     check(close(fd) == 0, "close raw large delete file");
     check(isam_file_close(p) == success, "close large delete file");
     isam_file_free(p);
@@ -3497,7 +3493,7 @@ static void check_checker_io(const char *path)
     assert(path != NULL && *path != '\0');
 
     struct get_fixture fixture = {
-        .budget = 32774,
+        .budget = 32770,
         .max_read = 17,
         .interrupts = 2
     };
@@ -3525,7 +3521,7 @@ static void check_checker_io(const char *path)
     check(result == failure && errno == EACCES, "checker slot read error");
     fixture.budget = 32769;
     result = isam_check_io(&ops, path);
-    check(result == failure && errno == EACCES, "checker deleted payload read error");
+    check(result == failure && errno == EACCES, "checker second state read error");
     fixture.budget = 32769;
     fixture.read_error = 0;
     result = isam_check_io(&ops, path);
@@ -3572,7 +3568,7 @@ static void check_data_file(void)
         {24, 0, EIO}, {32, 5, EIO},
         {8, 2, ENOTSUP}, {128, 1, EIO}, {26751, 1, EIO},
         {26752, 1, EIO}, {32767, 1, EIO},
-        {32768, 0, EIO}, {32768, 2, EIO}, {32773, 0, EIO}, {32773, 255, EIO}
+        {32768, 0, 0}, {32768, 2, EIO}, {32773, 0, 0}, {32773, 255, EIO}
     };
     unsigned char bytes[sizeof valid];
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {

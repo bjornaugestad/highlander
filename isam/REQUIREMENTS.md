@@ -76,14 +76,14 @@ advances even across rollback and reopen.
 
 ### HI-ALLOC-001
 
-Source: DESIGN.md, DAT-SLOT-1 and 0029/0029b decisions.
-Rule: State 0 identifies a deleted slot whose payload is zero; state
-1 identifies a live record. All other states are invalid.
+Source: DESIGN.md, DAT-SLOT-1 and 0051g.
+Rule: State 0 identifies a deleted slot with arbitrary payload bytes.
+State 1 identifies a live record. All other states are invalid.
 Given: A valid data file with deleted and live slots.
 When: Allocate a slot for insert.
-Expect: Never overwrite an existing live record; preserve the
-zero-payload invariant for deleted slots after successful operations.
-Decision: adopt (0029, 0030e and 0030f).
+Expect: Never overwrite a live record. Ignore the deleted payload and
+write the entire replacement before publishing state 1.
+Decision: adopt (0051g supersedes the zero-payload rule from 0029).
 Test: Mixed state, exact bytes, nonzero deleted payload, invalid
 slot state, reopen, injected I/O errors and retry.
 
@@ -937,7 +937,8 @@ then against split leaves, reversed scans and reopened files.
 ### HI-ERASE-001
 
 Source: Highlander privacy requirement (0042r2), HI-ALLOC-001.
-Rule: Overwrite obsolete index bytes as well as deleted data.
+Rule: Overwrite obsolete index bytes. Deleted .dat payloads follow
+HI-ALLOC-001.
 Given: A distinctive key present in a leaf and an internal separator.
 When: Delete or replace it, compact, split, merge or release a page.
 Expect: No stale bytes in unused page space or released page payloads.

@@ -284,14 +284,12 @@ payload:
 | Slot-relative offset | Width | Meaning |
 | -------------------- | ----- | ------- |
 | 0 | 1 | state; 0 = deleted, 1 = live |
-| 1 | record_len | opaque live payload or all zero if deleted |
+| 1 | record_len | opaque payload, ignored if deleted |
 
-Version 1 originally accepted only state 1. Patch 0029 enables the
-reserved state 0 for deleted slots with entirely zeroed payloads.
-All other state values are invalid. Existing live slots are unchanged.
-The header version and slot geometry remain unchanged; older code
-rejects deleted slots with EIO on retrieval or checking. Use 0029
-or newer when working with files containing deleted slots.
+All other states are invalid. As of 0051g the state byte alone
+determines whether a slot is live. The header version and slot
+geometry are unchanged. Older checkers and reuse code may reject
+deleted slots containing nonzero bytes.
 
 No padding, stored record number, or per-slot length is present.
 Slots begin immediately after the header. Alignment of payload
@@ -618,17 +616,14 @@ retain their previous access modes.
 
 The data-file checker and isam_file_open() share the header and
 geometry validator, isam_dat_read_metadata(). The checker examines
-each slot's state byte. Patch 0029 adds state 0 and validates that
-its payload contains only zero bytes.
+each slot's state byte and accepts only 0 and 1.
 Malformed geometry or invalid state returns EIO; header and
 underlying I/O errors follow the existing error mapping. Close
 consumes the descriptor and an earlier failure takes precedence
 over a close error. There are no writes, truncation or repairs.
 
-The initial implementation performs one exact read of each slot
-state, with bounded constant memory. It does not read live payloads
-or verify their contents, which are opaque and have no checksum.
-Deleted payloads are read in bounded chunks and checked for zero.
+The data-only checker reads one state byte per slot with bounded
+constant memory. It skips both live and deleted payloads.
 The caller must exclude concurrent modifications. Index
 checks, richer diagnostics and performance tuning remain separate
 tasks.
@@ -696,34 +691,30 @@ short writes, reopen/readback, unchanged neighbor and geometry,
 absent IDs, invalid state, size/read/write errors, partial payload
 writes and retry. The test also runs isam_check() after the update.
 
-## ISAM-04: Fixed-length record deletion (0029)
+## ISAM-04: Fixed-length record deletion (0029, revised 0051g)
 
-A successful delete overwrites the entire payload with zeros through
-io_ops, using a fixed 4096-byte buffer, then writes state 0. No record
-ID, file size or neighboring slot changes. No heap allocation is
-needed. Get, update and delete of absent/deleted records return
-ENOENT. Get checks state before destination capacity. Invalid states
-or geometry return EIO. Insert still appends at EOF; reuse is a
-separate task.
+C-ISAM 7.2 (1-37 and D-7) describes a deletion marker without
+requiring a payload overwrite. We keep our leading state byte.
+Delete writes state 0 and pushes the ID onto the free list in .idx.
+This saves a record-sized write on delete and a record-sized read
+on reuse. Index slack and released pages still follow HI-ERASE-001.
 
-A failed delete may leave the slot live with a partly or completely
-zeroed payload. If the slot is still live, retrying delete can finish
-the operation. No automatic rollback, synchronization, concurrency
-or crash-safety is introduced. A later WAL design must preserve the
-required before images and reconcile retention with deletion policy.
-Logical zeroing does not promise physical erasure of storage media,
-prior versions, snapshots, backups or logs.
+Get, update and delete return ENOENT for absent or deleted IDs.
+Get checks state before destination capacity. Invalid states or
+geometry return EIO. The paired checker verifies that the free list
+matches the deleted slots. A failed push can leave a deleted slot
+unlisted. There is no automatic rollback or crash recovery.
 
-The checker accepts state 0 only if every payload byte is zero and
-continues to treat live payloads as opaque. It uses bounded memory
-and performs no writes. An older checker rejects state 0 as EIO.
+Anyone with raw file access can read the old bytes until overwritten.
+Reuse writes the entire new payload before setting state 1. A failed
+reuse can leave a mixture of old and new bytes in a deleted slot.
+Retained bytes cannot substitute for undo information.
 
-Evidence: check_record_delete() tests exact bytes, absent/deleted
-IDs, state/geometry validation, injected size/read/write errors,
-partial scrub, failure at the state write, retry, short writes,
-neighbor preservation, reopen, append and multichunk scrubbing.
-Checker tests cover zero and nonzero deleted payloads, read errors
-and the CLI's exit status for mixed live/deleted files.
+Evidence: check_record_delete() covers state write failure, retry,
+short writes, reopen, neighbor preservation and full replacement of
+an 8193-byte payload. Pair tests inspect partial replacement writes
+and failed free-list updates. Both checkers accept arbitrary bytes
+in deleted slots.
 
 ### Delete ordering with indexes and transactions (0029a)
 
@@ -742,7 +733,7 @@ Within the same transaction:
 2. Secure the required before images and prepare the logged changes.
 3. Remove the record's entries from every affected index. For a
    nonunique key, remove only the entry for this record ID.
-4. Zero the record payload, then mark the slot deleted.
+4. Mark the slot deleted and update the free list.
 5. Commit only after all changes have succeeded. On failure, roll
    back or recover both the record and every affected index.
 
@@ -759,10 +750,10 @@ Acceptance tests must cover:
 - Multiple indexes, including duplicate keys and composite keys.
 - A parent and multiple levels of dependent records in separate
   files, with unrelated records and duplicate keys left intact.
-- Failure between each index deletion, payload write, slot-state
-  change and commit; after recovery, verify all records and indexes.
+- Failure between index deletions, the state change, free-list
+  update and commit. Verify all records and indexes after recovery.
 - Rollback restores original payloads and index entries. Successful
-  commit removes all affected entries and leaves zeroed payloads.
+  commit removes all affected entries and marks the slots deleted.
 - Reusing a deleted slot must not revive old index entries.
 
 Preserving before images for undo and replication means that old
@@ -993,11 +984,11 @@ open. A common base name and matching record lengths cannot detect
 a swapped compatible index or stale backup. No shared ID is stored.
 isam_check and bcheck still take a physical data path until 0030f.
 
-With exclusive access, zero the payload, mark deleted, then push
-the ID. Peek before pop so a bogus stack entry cannot consume a
-live or dirty slot. Recheck the returned ID, fill the payload,
-then mark live. Append only on an empty stack. Retain existing
-append order so a partial append leaves detectable bad geometry.
+With exclusive access, mark deleted, then push the ID. Peek before
+pop and verify state 0 so a bogus entry cannot consume a live slot.
+Recheck the returned ID, fill the payload, then mark live. Append
+only on an empty stack. Retain the existing append order so a
+partial append leaves detectable bad geometry.
 A failed operation may lose a free slot, partially overwrite data
 or leave inconsistent files. No rollback or crash safety. Stop
 using a pair after a failed mutation and inspect or restore it.
@@ -1333,9 +1324,9 @@ the slot count or the largest surviving key. Gaps are acceptable.
 Restoring an older backup requires accounting for IDs issued after
 that backup before serving the same external identity namespace.
 
-For HI-ERASE-001, capture all old keys before destroying data.
+For HI-ERASE-001, capture all old keys before marking the slot deleted.
 Remove the exact entries, repair ancestor bounds and scrub vacated
-ranges, then erase the record before allowing reuse. Order dependent
+ranges before allowing slot reuse. Order dependent
 deletes while the parent keys are still available. Zero unused page
 bytes before publication. Releasing a page may retain free-list
 metadata only. This is a requirement for future index writes.

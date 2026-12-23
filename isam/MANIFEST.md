@@ -28,6 +28,7 @@ and full ancestors on sequential splits.
 0051d contracts or removes the persistent root and reuses pages.
 0051e compares mixed mutations with live slots across reopen.
 0051f checks retained child links and exercises deletion I/O failures.
+0051g leaves deleted .dat payloads intact until reuse.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -79,7 +80,7 @@ C-ISAM are not promised.
 | Insert | Reuse before append, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
 | Update | Replace a live fixed-length payload in place |
-| Delete | Zero live payload, mark deleted, push ID |
+| Delete | Mark deleted, push ID |
 | Check | Read-only paired bcheck with record and page bitsets |
 | Paths | Nested names, asprintf(), POSIX path resolution |
 
@@ -96,7 +97,8 @@ tree structure. Checking keys against records follows in 0053.
 Exclude writers during either check. No automatic repair.
 
 Slot allocation has no persistent counter. A slot is
-one state byte followed by the exact payload (zeroed if deleted).
+one state byte followed by the payload. Deleted bytes remain readable
+in the raw file until overwritten. Both checkers skip slot payloads.
 Record IDs start at 1. Deleted slots are reused via the disk-backed
 list in .idx. A failed mutation can desynchronize the pair.
 The append boundary is the file size. A failed insert may leave a

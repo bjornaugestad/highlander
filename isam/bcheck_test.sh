@@ -69,7 +69,8 @@ for offset in 128 26751 26752 32767; do
     check_pair 0 "$@"
 done
 
-# The writer deleted ID 2. Its payload is zero and page 1 lists it.
+# Page 1 lists deleted ID 2. Its payload may contain arbitrary bytes.
+printf '\245' | dd of="$dat" bs=1 seek=32802 conv=notrunc 2>/dev/null
 check_pair 0 "$@"
 grep -Fx -- "$base: OK" "$directory/stdout" >/dev/null
 test ! -s "$directory/stderr"

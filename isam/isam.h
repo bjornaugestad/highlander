@@ -260,12 +260,11 @@ status_t isam_tx_record_update(
     size_t srclen);
 
 /*
- * Delete a live fixed-length record. Overwrite its entire payload with
- * zero bytes before marking the slot deleted. Absent or already deleted
- * IDs return ENOENT; invalid geometry or state returns EIO. A failed
- * delete may leave a live record with a partially or fully zeroed
- * payload or an unlisted deleted slot if the index update fails.
- * No rollback, sync or physical-media erasure is guaranteed.
+ * Delete a live fixed-length record by marking the slot deleted and
+ * pushing its ID onto the free list. Payload bytes remain readable in
+ * the raw file until reuse. Absent or deleted IDs return ENOENT.
+ * Invalid geometry or state returns EIO. A failed free-list update
+ * can leave an unlisted deleted slot. No rollback or sync is guaranteed.
  */
 status_t isam_record_delete(
     struct isam_file *p,
@@ -318,9 +317,8 @@ status_t isam_cursor_get(
 status_t isam_cursor_close(struct isam_cursor *p);
 
 /*
- * Validate an existing version 2 data file (header, geometry, slot state
- * and zero payloads of deleted slots).
- * Read-only; live payload bytes are opaque. The caller must exclude writers.
+ * Validate data file metadata, geometry and slot states without reading
+ * slot payloads. The caller must exclude writers.
  */
 status_t isam_check(const char *path);
 

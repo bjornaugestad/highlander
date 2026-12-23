@@ -36,10 +36,6 @@ static status_t check_slots(const struct isam_io_ops *ops, int fd,
                 error->reason = "deleted record missing from free list";
                 return fail(EIO);
             }
-
-            error->reason = "invalid deleted payload";
-            if (!isam_dat_check_zero(ops, fd, offset + 1, record_len))
-                return failure;
         } else if (state != ISAM_DAT_SLOT_LIVE)
             return fail(EIO);
 

@@ -39,7 +39,7 @@ status_t isam_dat_slot_count(
 
 struct isam_io_ops;
 
-/* Check a reserved range or a deleted payload within validated bounds. */
+/* Check a reserved range within validated bounds. */
 status_t isam_dat_check_zero(const struct isam_io_ops *ops, int fd,
     off_t offset, size_t remaining);
 
