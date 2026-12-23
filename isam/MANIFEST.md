@@ -235,6 +235,7 @@ sources, including headers. Lines marked ##### were never executed.
 Function coverage counts functions called, branch coverage counts
 outcomes taken. A dash means no applicable sites. Missing counter
 data is expected for unlinked objects such as the isam_tx.c stubs.
+See [COVERAGE.md](COVERAGE.md) for the 0050e review and test priorities.
 
 Each run includes the C suites and bcheck_test.sh. Individual
 targets remain available, including make check BUILD=release,

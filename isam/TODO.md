@@ -270,7 +270,8 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0050c: Skip writes of unchanged pages. Verify write sets,
       faults, reopen and results against the ordered model.
 - [x] 0050d: Report GCC line, function and branch coverage (ISAM-03).
-- [ ] 0050e: Review and explain coverage gaps by component.
+- [x] 0050e: Review and explain coverage gaps by component.
+      See [COVERAGE.md](COVERAGE.md) for the 0050d baseline.
 - [ ] 0050f: Add focused tests for reachable gaps.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
