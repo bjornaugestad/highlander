@@ -278,6 +278,7 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0050f3: Record reuse, cursors, IDs and I/O failures.
   - [x] 0050f4: Review remaining gaps after the focused tests.
     See [COVERAGE.md](COVERAGE.md) for the 0050f3 measurements.
+- [x] 0050g: Exercise allocation and POSIX failures in isam_wrap_test.c.
 - [ ] 0051: Delete entries, repair ancestors and release empty pages.
       Defer general redistribution and merging until justified.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both

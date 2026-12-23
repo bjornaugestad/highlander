@@ -65,6 +65,11 @@ $(out)/isam_split_test: isam_split_test.c isam_node.h isam_bitset.h isam_idx.h i
 $(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_bitset.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
+$(out)/isam_wrap_test: isam_wrap_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
+	    -Wl,--wrap=calloc,--wrap=malloc,--wrap=strdup,--wrap=asprintf \
+	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=close $(LDLIBS) -o $@
+
 BENCH_RECORDS ?= 10000
 
 benchmark:
@@ -107,7 +112,7 @@ valgrind:
 
 check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test \
     $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
-    $(out)/isam_growth_test
+    $(out)/isam_growth_test $(out)/isam_wrap_test
 	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
@@ -116,6 +121,7 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_tree_test
 	$(runner) $(out)/isam_split_test
 	$(runner) $(out)/isam_growth_test
+	$(runner) $(out)/isam_wrap_test
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

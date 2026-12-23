@@ -1,6 +1,6 @@
 # ISAM-03 coverage review
 
-## 0050f4: results after the focused tests
+## 0050g: results with permanent failure tests
 
 Run `make coverage` from isam/ and inspect .build/gcc/coverage/*.gcov.
 These measurements use GCC/gcov 14.2 on 64-bit Linux, -O0 and NDEBUG.
@@ -11,13 +11,14 @@ copies are outside the totals. No branches are excluded by policy.
 | --- | ---: | ---: | ---: |
 | 0050d (7bc42f27e9e0) | 1709/1803 | 155/162 | 1122/1239 |
 | 0050f3 (f75bdd302bfb) | 1735/1803 | 155/162 | 1170/1239 |
+| 0050g | 1757/1803 | 155/162 | 1192/1239 |
 
 0050f1 through 0050f3 added coverage of 26 lines and 48 outcomes.
 All seven uncalled functions are in isam_tx.c. The marker padding
 test also reached the previously missed copy of isam_all_zero in
 isam_codec.h. The original component notes below refer to 0050d.
 
-### Remaining gaps in the normal run
+### 0050f4 review of gaps in 0050f3
 
 | Reason | Missed lines | Untaken branches |
 | --- | ---: | ---: |
@@ -29,7 +30,7 @@ isam_codec.h. The original component notes below refer to 0050d.
 | Transaction stubs | 14 | 0 |
 | Total | 68 | 69 |
 
-The first two rows are reachable error paths. The next three are
+The first two rows are covered by 0050g. The next three are
 a code review assessment under the current contracts. Do not turn
 that assessment into a coverage adjustment or remove the checks.
 
@@ -58,13 +59,13 @@ that assessment into a coverage adjustment or remove the checks.
 6. Test transactions with real handles when implemented. Keep the
    seven stubs visible in the meantime.
 
-### Separate reachability check
+### 0050g: allocation and POSIX failures
 
-A one-off diagnostic used a second coverage build of 0050f3 and
-GNU ld --wrap. It injected 20 failures, one per operation, with no
-changes to library sources. The diagnostic is outside the patch
-and the normal test suite. To repeat the experiment, start with
-an empty directory and a four-byte schema with one primary key.
+The 0050f4 experiment is now part of make check and make coverage.
+Only isam_wrap_test links with --wrap. Each operation fails once
+at the selected call. Cleanup runs normally. If a call disappears
+or changes order, review the affected call counts against the code.
+The fixture uses a four-byte schema with one primary key.
 
 1. Fail calloc in environment, file and schema construction and
    in primary and secondary index creation. Fail strdup on opening
@@ -78,11 +79,10 @@ an empty directory and a four-byte schema with one primary key.
    descriptor before returning EIO. Verify unchanged outputs on
    failed open and size queries and recheck the pair afterwards.
 
-The additional run reached exactly the first two rows above,
-leaving 46 lines and 47 outcomes unexercised. A separate debug
-run under Valgrind reported no leaks or extra open descriptors.
-Use the normal run for comparisons. No allocator hooks, score
-thresholds or new build dependencies were added.
+The 20 failures added 22 lines and 22 outcomes to the normal run,
+leaving 46 lines and 47 outcomes unexercised. A separate debug run
+under Valgrind with --track-fds=yes found no leaks or extra open
+descriptors.
 
 ## 0050e: original baseline and component notes
 
