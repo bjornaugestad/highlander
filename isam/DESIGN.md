@@ -231,7 +231,7 @@ error names and values, including `EBADARG` 102, `EENDFILE` 110, and
 `ENOREC` 111 (C-5 to C-6). Highlander has no promised C-ISAM API/ABI
 compatibility (MANIFEST.md, “Purpose”), so
 this is an intentional API adaptation. The manual does not require using
-the process C `errno` variable.
+the C `errno` variable.
 
 **Still to decide:** Map each failure condition to an appropriate
 `errno` value, including corruption, duplicate keys, end-of-range, and
@@ -641,22 +641,45 @@ exclusive ownership. When recovery state exists, reject shared
 open if recovery is required. Only an exclusive owner may recover.
 There is no persistent recovery indicator or WAL today.
 
-#### Diagnostics (0051k3, planned)
+#### Thread-local I/O diagnostics (0051k3)
 
-CIS72-ERR-001 supplies the useful distinction between cause,
-operation and component. Packing the latter two likely saved space
-and let callers decode one integer. We have no ABI constraint.
-Keep errno for the cause. Supply operation, component and byte
-offset when known in a thread-local diagnostic for the failing
-public call. Distinguish an unknown offset from offset zero.
-Include sync and close failures, and .var when supported.
+CIS72-ERR-001 separates the system error from the operation and
+file involved. The compact iserrio encoding likely made both easy
+to return in one integer. We keep errno and use named enum fields
+instead of copying historical bit assignments. The application
+controls logging. No callback, log destination or message history
+is needed in the library.
 
-Capture the original failure before cleanup. Do not expose stale
-I/O details on a later logical error. Read the diagnostic on the
-calling thread immediately after failure, before another ordinary
-library call. Inspection must preserve errno. No logging callback,
-log destination, rotation or message history in libisam. The caller
-decides what to log. Review the accessor and field types in 0051k3.
+After a failed public call, isam_last_error() returns NULL without
+an I/O diagnostic or a borrowed const struct isam_error on this
+thread. Copy it before another fallible call or thread exit.
+Inspection preserves errno. The diagnostic names a backend operation
+and directory, data or index component. Open includes path resolution
+and checks performed by the open callback. Lock includes acquiring
+a component guard. Identify and size are distinct operations even
+when the POSIX backend uses fstat for both.
+
+Read and write report the offset of the first byte still required.
+Advance it after a short transfer. Retry EINTR without publishing
+it. Report zero progress during an exact transfer as EIO at the
+current offset. All other operations use -1, so header offset zero
+remains unambiguous. A complete read followed by rejection of
+malformed bytes has no transfer error.
+
+Begin a fresh diagnostic before fallible work, including logical
+rejections. The shared file lock helpers cover CRUD, IDs and scans.
+Remember the active index descriptor by value for this call only.
+The remaining transfer descriptor is the data component. Bind the
+index again before its metadata read after constructing the schema.
+Open, create, ownership and close sites know their component directly.
+Extend this mapping when introducing .var. Do not infer a role from
+a path suffix or retain a handle pointer. Internal callbacks must
+not reenter ISAM.
+
+Only report a close failure if it determines the public result.
+Ignore errors from cleanup after an earlier failure, even when the
+first error has no I/O diagnostic. Reporting does not take a file
+out of service. The longer-lived failure state belongs to 0051m.
 
 #### Failure lifetime (0051m, planned)
 

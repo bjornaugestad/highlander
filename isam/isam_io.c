@@ -5,6 +5,48 @@
 _Static_assert(CHAR_BIT == 8, "ISAM requires eight-bit bytes");
 _Static_assert(sizeof(off_t) >= 8, "ISAM requires large file support");
 
+static _Thread_local struct isam_error last_error;
+static _Thread_local int index_fd = -1;
+
+const struct isam_error *isam_last_error(void)
+{
+    return last_error.operation == ISAM_IO_NONE ? NULL : &last_error;
+}
+
+void isam_error_begin(int idx_fd)
+{
+    assert(idx_fd >= -1);
+
+    last_error.operation = ISAM_IO_NONE;
+    index_fd = idx_fd;
+}
+
+status_t isam_io_failure(enum isam_io_operation operation,
+    enum isam_component component)
+{
+    assert(operation >= ISAM_IO_OPEN && operation <= ISAM_IO_CLOSE);
+    assert(operation != ISAM_IO_READ && operation != ISAM_IO_WRITE);
+    assert(component >= ISAM_COMPONENT_DIR && component <= ISAM_COMPONENT_IDX);
+
+    last_error = (struct isam_error){ operation, component, -1 };
+    return failure;
+}
+
+static status_t descriptor_failure(enum isam_io_operation operation,
+    int fd, off_t offset)
+{
+    assert(fd >= 0);
+    assert(operation == ISAM_IO_READ || operation == ISAM_IO_WRITE ||
+        operation == ISAM_IO_SIZE || operation == ISAM_IO_SYNC);
+    assert(offset >= -1);
+    assert((offset >= 0) == (operation == ISAM_IO_READ || operation == ISAM_IO_WRITE));
+
+    enum isam_component component = fd == index_fd
+        ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT;
+    last_error = (struct isam_error){ operation, component, offset };
+    return failure;
+}
+
 status_t isam_io_open(
     const struct isam_io_ops *p,
     const char *path,
@@ -114,7 +156,7 @@ status_t isam_io_get_size(
 
     off_t size = 0;
     if (!p->get_size(p->context, fd, &size))
-        return failure;
+        return descriptor_failure(ISAM_IO_SIZE, fd, -1);
 
     assert(size >= 0);
 
@@ -128,7 +170,10 @@ status_t isam_io_sync(const struct isam_io_ops *p, int fd)
     assert(p->sync != NULL);
     assert(fd >= 0);
 
-    return p->sync(p->context, fd);
+    if (!p->sync(p->context, fd))
+        return descriptor_failure(ISAM_IO_SYNC, fd, -1);
+
+    return success;
 }
 
 status_t isam_io_read_exact(
@@ -156,11 +201,13 @@ status_t isam_io_read_exact(
             if (errno == EINTR)
                 continue;
 
-            return failure;
+            return descriptor_failure(ISAM_IO_READ, fd, offset);
         }
 
-        if (nread == 0)
-            return fail(EIO);
+        if (nread == 0) {
+            errno = EIO;
+            return descriptor_failure(ISAM_IO_READ, fd, offset);
+        }
 
         buf += nread;
         offset += (off_t)nread;
@@ -197,11 +244,13 @@ status_t isam_io_write_exact(
             if (errno == EINTR)
                 continue;
 
-            return failure;
+            return descriptor_failure(ISAM_IO_WRITE, fd, offset);
         }
 
-        if (nwritten == 0)
-            return fail(EIO);
+        if (nwritten == 0) {
+            errno = EIO;
+            return descriptor_failure(ISAM_IO_WRITE, fd, offset);
+        }
 
         buf += nwritten;
         offset += (off_t)nwritten;

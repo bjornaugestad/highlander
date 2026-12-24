@@ -4,6 +4,7 @@
 /* Draft public API. Contracts and numeric limits remain under review. */
 
 #include <stdint.h>
+#include <sys/types.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <assert.h>
@@ -22,6 +23,38 @@ static inline status_t fail(int cause)
     errno = cause;
     return failure;
 }
+
+/* Backend operations, independent of the system calls used. */
+enum isam_io_operation {
+    ISAM_IO_NONE,
+    ISAM_IO_OPEN,
+    ISAM_IO_CREATE,
+    ISAM_IO_IDENTIFY,
+    ISAM_IO_LOCK,
+    ISAM_IO_SIZE,
+    ISAM_IO_READ,
+    ISAM_IO_WRITE,
+    ISAM_IO_SYNC,
+    ISAM_IO_CLOSE
+};
+
+enum isam_component {
+    ISAM_COMPONENT_DIR,
+    ISAM_COMPONENT_DAT,
+    ISAM_COMPONENT_IDX
+};
+
+struct isam_error {
+    enum isam_io_operation operation;
+    enum isam_component component;
+    off_t offset;
+};
+
+/* Inspect immediately after a failed call on this thread. The next
+ * fallible call can invalidate the borrowed result. NULL means no
+ * I/O diagnostic. Offset is the first untransferred byte for read
+ * and write, -1 otherwise. Inspection leaves errno unchanged. */
+const struct isam_error *isam_last_error(void);
 
 /* Opaque abstract data types. Their representations are private. */
 struct isam_env;

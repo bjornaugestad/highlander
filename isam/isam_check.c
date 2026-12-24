@@ -58,9 +58,10 @@ status_t isam_check_io(const struct isam_io_ops *ops, const char *path)
     assert(path != NULL);
     assert(*path != '\0');
 
+    isam_error_begin(-1);
     int fd;
     if (!isam_io_open(ops, path, ISAM_IO_OPEN_READONLY, &fd))
-        return failure;
+        return isam_io_failure(ISAM_IO_OPEN, ISAM_COMPONENT_DAT);
 
     struct isam_schema *schema;
     uint64_t nslots;
@@ -78,7 +79,10 @@ status_t isam_check_io(const struct isam_io_ops *ops, const char *path)
         return fail(cause);
     }
 
-    return isam_io_close(ops, fd);
+    if (!isam_io_close(ops, fd))
+        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DAT);
+
+    return success;
 }
 
 status_t isam_check(const char *path)

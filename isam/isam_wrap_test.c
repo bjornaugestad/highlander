@@ -127,6 +127,16 @@ int __wrap_close(int fd)
     return result;
 }
 
+static void check_context(enum isam_io_operation operation,
+    enum isam_component component)
+{
+    assert(operation != ISAM_IO_NONE);
+
+    const struct isam_error *e = isam_last_error();
+    CHECK(e && e->operation == operation && e->component == component);
+    CHECK(e->offset == -1);
+}
+
 static void check_posix(const char *path)
 {
     assert(path != NULL);
@@ -164,7 +174,9 @@ int main(void)
     struct isam_schema *schema = isam_schema_new(4, 4);
     CHECK(env != NULL && file != NULL && schema != NULL);
     EXPECT_FAILURE(FLOCK, 1, EIO, isam_env_open_readonly(env, directory));
+    check_context(ISAM_IO_LOCK, ISAM_COMPONENT_DIR);
     EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_open(env, directory));
+    CHECK(!isam_last_error());
     CHECK(isam_env_open(env, directory));
 
     uint32_t index_id = 77;
@@ -189,19 +201,25 @@ int main(void)
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_check_pair(ops, base, &error));
     }
 
-    for (size_t i = 1; i <= 4; i++)
+    for (size_t i = 1; i <= 4; i++) {
         EXPECT_FAILURE(FSTAT, i, EIO, isam_file_open(file, env, "test"));
+        check_context(i <= 2 ? ISAM_IO_IDENTIFY : ISAM_IO_SIZE,
+            i % 2 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
+    }
 
-    for (size_t i = 1; i <= 2; i++)
+    for (size_t i = 1; i <= 2; i++) {
         EXPECT_FAILURE(FLOCK, i, EIO, isam_file_open(file, env, "test"));
+        check_context(ISAM_IO_LOCK, i == 1 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
+    }
 
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     EXPECT_FAILURE(MALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     CHECK(isam_file_open(file, env, "test"));
     CHECK(isam_file_close(file));
-    for (size_t i = 3; i <= 4; i++) {
+    for (size_t i = 1; i <= 4; i++) {
         CHECK(isam_file_open(file, env, "test"));
         EXPECT_FAILURE(CLOSE, i, EIO, isam_file_close(file));
+        check_context(ISAM_IO_CLOSE, i % 2 ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT);
     }
 
     /* Schema, record bitset and page bitset. */
@@ -211,6 +229,7 @@ int main(void)
     check_posix(dat);
     CHECK(isam_check_pair(ops, base, &error));
     EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_close(env));
+    check_context(ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
     CHECK(isam_env_open_readonly(env, directory));
     CHECK(isam_env_close(env));
     isam_file_free(file);

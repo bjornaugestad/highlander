@@ -14,6 +14,7 @@
 
 struct isam_file *isam_file_new(void)
 {
+    isam_error_begin(-1);
     struct isam_file *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
@@ -60,6 +61,7 @@ status_t isam_file_create(
     assert(*name != '\0');
     assert(schema != NULL);
 
+    isam_error_begin(-1);
     if (isam_env_is_readonly(p))
         return fail(EROFS);
 
@@ -85,6 +87,7 @@ status_t isam_file_create(
     const struct isam_io_ops *ops = isam_env_get_io_ops(p);
     int fd;
     if (!isam_io_open(ops, path, ISAM_IO_CREATE_NEW, &fd)) {
+        isam_io_failure(ISAM_IO_CREATE, ISAM_COMPONENT_DAT);
         int cause = errno;
         free(path);
         return fail(cause);
@@ -103,6 +106,7 @@ status_t isam_file_create(
 
     int cause = errno;
     if (!isam_io_close(ops, fd) && result == success) {
+        isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DAT);
         result = failure;
         cause = errno;
     }
@@ -139,6 +143,7 @@ static status_t read_pair(struct isam_file *p, const struct isam_io_ops *ops,
     if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
         return failure;
 
+    isam_error_begin(idx_fd);
     struct isam_idx_header header;
     if (!isam_idx_read_metadata(ops, idx_fd, &header, &npages)) {
         int cause = errno;
@@ -182,6 +187,7 @@ status_t isam_file_open(
     assert(name != NULL);
     assert(*name != '\0');
 
+    isam_error_begin(-1);
     const char *directory = isam_env_get_path(env);
     const struct isam_io_ops *ops = isam_env_get_io_ops(env);
     char *path = file_path_new(directory, name, ".dat");
@@ -194,8 +200,10 @@ status_t isam_file_open(
     status_t result = isam_io_open(ops, path, mode, &dat_fd);
     int cause = errno;
     free(path);
-    if (!result)
-        return fail(cause);
+    if (!result) {
+        errno = cause;
+        return isam_io_failure(ISAM_IO_OPEN, ISAM_COMPONENT_DAT);
+    }
 
     path = file_path_new(directory, name, ".idx");
     if (path == NULL) {
@@ -207,8 +215,10 @@ status_t isam_file_open(
     result = isam_io_open(ops, path, mode, &idx_fd);
     cause = errno;
     free(path);
-    if (!result)
+    if (!result) {
+        isam_io_failure(ISAM_IO_OPEN, ISAM_COMPONENT_IDX);
         goto close_data;
+    }
 
     struct isam_shared_file *shared = isam_env_attach(env, dat_fd, idx_fd);
     if (shared == NULL) {
@@ -235,7 +245,7 @@ status_t isam_file_open(
     return success;
 
 detach:
-    isam_env_detach(env, shared);
+    isam_env_detach(env, shared, NULL);
 close_index:
     (void)isam_io_close(ops, idx_fd);
 close_data:
@@ -252,6 +262,7 @@ status_t isam_file_close(struct isam_file *p)
     assert(p->shared != NULL);
     assert(p->schema != NULL);
 
+    isam_error_begin(-1);
     if (p->open_cursors != 0)
         return fail(EBUSY);
 
@@ -263,19 +274,27 @@ status_t isam_file_close(struct isam_file *p)
     isam_schema_free(p->schema);
     p->schema = NULL;
     p->indexed = false;
-    status_t released = isam_env_detach(p->env, p->shared);
+    enum isam_component failed;
+    status_t released = isam_env_detach(p->env, p->shared, &failed);
     p->shared = NULL;
     p->env = NULL;
     p->dat_fd = -1;
     p->idx_fd = -1;
     p->record_len = 0;
-    if (!result)
-        return fail(cause);
+    if (!result) {
+        errno = cause;
+        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
+    }
 
-    if (!data_result)
-        return fail(data_cause);
+    if (!data_result) {
+        errno = data_cause;
+        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DAT);
+    }
 
-    return released;
+    if (!released)
+        return isam_io_failure(ISAM_IO_CLOSE, failed);
+
+    return success;
 }
 
 const struct isam_schema *isam_file_get_schema(const struct isam_file *p)
@@ -293,6 +312,7 @@ status_t isam_file_read_lock(const struct isam_file *p)
 {
     assert(p != NULL && p->shared != NULL);
 
+    isam_error_begin(p->idx_fd);
     int rc = pthread_rwlock_rdlock(&p->shared->latch);
     return rc == 0 ? success : fail(rc);
 }
@@ -301,6 +321,7 @@ status_t isam_file_write_lock(const struct isam_file *p)
 {
     assert(p != NULL && p->shared != NULL);
 
+    isam_error_begin(p->idx_fd);
     if (isam_env_is_readonly(p->env))
         return fail(EROFS);
 

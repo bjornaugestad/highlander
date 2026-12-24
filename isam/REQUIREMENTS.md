@@ -1270,7 +1270,8 @@ external integers. isrecnum is a record number, not an I/O offset.
 The log memo layout includes LG_ISERRIO (D-10 to D-11). These
 definitions do not specify thread isolation or a logging policy.
 
-HI-ENV-001 covers 0051k2. The later cases remain planned.
+HI-ENV-001 and HI-ERR-001 are implemented. Failure retention and
+qualification remain pending.
 
 ### HI-ENV-001 — ownership and isolation (0051k2)
 
@@ -1313,6 +1314,15 @@ offset zero from a failed sync with no offset. Inject a cleanup
 error after the primary fault. Repeat inspection without changing
 errno. Follow an I/O failure with an absent record and verify that
 ENOENT cannot be mistaken for the previous transfer failure.
+
+Exercise a short transfer after EINTR, zero progress, an index
+read at zero, a data write inside a record and a cursor read.
+Check that a missing file has open context but an absent slot
+does not. Fail cleanup after both an I/O error and a logical
+rejection. Verify that a third thread retains its own diagnostic.
+See isam_error_test.c. The wrapped tests in isam_wrap_test.c
+distinguish identify from size, both lock guards, both worker
+descriptors, guard closes and directory ownership failures.
 
 ### HI-ENV-002 — failure lifetime (0051m)
 

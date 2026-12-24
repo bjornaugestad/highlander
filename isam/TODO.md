@@ -327,8 +327,8 @@ bcheck coverage and corruption tests with each persistent structure.
 - [ ] Reject shared open when recovery is required once a durable
       recovery indicator exists. Retain exclusive ownership during
       the temporary write freeze in HI-CON-006.
-- [ ] 0051k3: Test HI-ERR-001 first. Add thread-local I/O context
-      and preserve the original errno through cleanup.
+- [x] 0051k3: Report thread-local I/O diagnostics (HI-ERR-001).
+      Preserve errno and primary context through cleanup.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
       Retain failures until environment free (HI-ENV-002).

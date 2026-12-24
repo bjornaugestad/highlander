@@ -4,6 +4,13 @@
 #include "isam.h"
 #include <sys/types.h>
 
+/* Begin a fallible call. Transfers use the data file unless the
+ * descriptor matches idx_fd. Pass -1 when no index is open.
+ * Report only the primary failure, never a cleanup failure. */
+void isam_error_begin(int idx_fd);
+status_t isam_io_failure(enum isam_io_operation operation,
+    enum isam_component component);
+
 /* Stable identity of an open component within a backend. Never persisted. */
 struct isam_io_identity {
     dev_t device;

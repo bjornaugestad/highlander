@@ -19,6 +19,7 @@ struct isam_env {
 
 struct isam_env *isam_env_new(void)
 {
+    isam_error_begin(-1);
     struct isam_env *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
@@ -51,16 +52,23 @@ static status_t open_env(struct isam_env *p, const char *path, bool readonly)
     assert(p != NULL && p->path == NULL);
     assert(path != NULL && *path != '\0');
 
+    isam_error_begin(-1);
     char resolved[PATH_MAX];
     if (realpath(path, resolved) == NULL)
-        return failure;
+        return isam_io_failure(ISAM_IO_OPEN, ISAM_COMPONENT_DIR);
 
     int fd = open(resolved, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd == -1)
-        return failure;
+        return isam_io_failure(ISAM_IO_OPEN, ISAM_COMPONENT_DIR);
 
-    if (isam_lock_fd(fd, readonly))
-        p->path = strdup(resolved);
+    if (!isam_lock_fd(fd, readonly)) {
+        int cause = errno;
+        (void)close(fd);
+        errno = cause;
+        return isam_io_failure(ISAM_IO_LOCK, ISAM_COMPONENT_DIR);
+    }
+
+    p->path = strdup(resolved);
 
     if (p->path == NULL) {
         int cause = errno;
@@ -103,10 +111,11 @@ status_t isam_env_close(struct isam_env *p)
     assert(*p->path != '\0');
     assert(p->files == NULL);
 
+    isam_error_begin(-1);
     free(p->path);
     p->path = NULL;
     if (close(p->directory_fd) == -1)
-        return failure;
+        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
 
     return success;
 }
@@ -193,6 +202,8 @@ static struct isam_shared_file *claim(struct isam_env *p,
 
     if (s->dat_guard < 0 || s->idx_guard < 0) {
         int cause = errno;
+        isam_io_failure(ISAM_IO_LOCK, s->dat_guard < 0
+            ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
         if (s->dat_guard >= 0)
             (void)ops->unpin(ops->context, s->dat_guard);
 
@@ -220,9 +231,15 @@ struct isam_shared_file *isam_env_attach(struct isam_env *p,
 
     const struct isam_io_ops *ops = p->ops;
     struct isam_io_identity dat, idx;
-    if (!ops->identify(ops->context, dat_fd, &dat) ||
-        !ops->identify(ops->context, idx_fd, &idx))
+    if (!ops->identify(ops->context, dat_fd, &dat)) {
+        isam_io_failure(ISAM_IO_IDENTIFY, ISAM_COMPONENT_DAT);
         return NULL;
+    }
+
+    if (!ops->identify(ops->context, idx_fd, &idx)) {
+        isam_io_failure(ISAM_IO_IDENTIFY, ISAM_COMPONENT_IDX);
+        return NULL;
+    }
 
     if (same(dat, idx)) {
         errno = EIO;
@@ -242,7 +259,8 @@ struct isam_shared_file *isam_env_attach(struct isam_env *p,
     return s;
 }
 
-status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
+status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared,
+    enum isam_component *failed)
 {
     assert(p != NULL && p->path != NULL);
     assert(shared != NULL);
@@ -253,6 +271,7 @@ status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
     assert(shared->references > 0);
 
     int cause = 0;
+    enum isam_component component = ISAM_COMPONENT_IDX;
     shared->references--;
     if (shared->references == 0) {
         struct isam_shared_file **link = &p->files;
@@ -267,8 +286,10 @@ status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
         if (!ops->unpin(ops->context, shared->idx_guard))
             cause = errno;
 
-        if (!ops->unpin(ops->context, shared->dat_guard) && cause == 0)
+        if (!ops->unpin(ops->context, shared->dat_guard) && cause == 0) {
             cause = errno;
+            component = ISAM_COMPONENT_DAT;
+        }
 
         if (pthread_rwlock_destroy(&shared->latch) != 0)
             abort();
@@ -278,6 +299,9 @@ status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
 
     if (pthread_mutex_unlock(&p->mutex) != 0)
         abort();
+
+    if (cause != 0 && failed != NULL)
+        *failed = component;
 
     return cause ? fail(cause) : success;
 }

@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_io.h"
 #include <assert.h>
 #include <errno.h>
 
@@ -14,6 +15,7 @@ status_t isam_tx_begin(
     (void)p;
     (void)mode;
     (void)out_txn;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -22,6 +24,7 @@ status_t isam_tx_commit(struct isam_txn *p)
     assert(p != NULL);
 
     (void)p;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -30,6 +33,7 @@ status_t isam_tx_rollback(struct isam_txn *p)
     assert(p != NULL);
 
     (void)p;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -50,6 +54,7 @@ status_t isam_tx_record_insert(
     (void)src;
     (void)srclen;
     (void)out_record_id;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -72,6 +77,7 @@ status_t isam_tx_record_get(
     (void)dest;
     (void)destsize;
     (void)out_record_len;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -91,6 +97,7 @@ status_t isam_tx_record_update(
     (void)record_id;
     (void)src;
     (void)srclen;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -105,5 +112,6 @@ status_t isam_tx_record_delete(
     (void)p;
     (void)file;
     (void)record_id;
+    isam_error_begin(-1);
     return fail(ENOSYS);
 }

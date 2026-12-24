@@ -28,6 +28,8 @@ status_t isam_lock_fd(int fd, bool readonly);
 
 struct isam_shared_file *isam_env_attach(struct isam_env *p,
     int dat_fd, int idx_fd);
-status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared);
+/* Optional failed component is written only on guard close error. */
+status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared,
+    enum isam_component *failed);
 
 #endif

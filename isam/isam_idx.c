@@ -162,11 +162,13 @@ status_t isam_idx_create(
 
     int fd;
     if (!isam_io_open(ops, path, ISAM_IO_CREATE_NEW, &fd))
-        return failure;
+        return isam_io_failure(ISAM_IO_CREATE, ISAM_COMPONENT_IDX);
 
+    isam_error_begin(fd);
     status_t result = isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes);
     int cause = errno;
     if (!isam_io_close(ops, fd) && result == success) {
+        isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
         result = failure;
         cause = errno;
     }

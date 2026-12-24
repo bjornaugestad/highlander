@@ -1,4 +1,5 @@
 #include "isam.h"
+#include "isam_io.h"
 #include "isam_codec.h"
 #include "isam_key.h"
 #include <assert.h>
@@ -35,6 +36,7 @@ struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 {
     assert(min_len <= max_len);
 
+    isam_error_begin(-1);
     struct isam_schema *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
@@ -73,6 +75,7 @@ status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags)
     assert(p != NULL);
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
 
+    isam_error_begin(-1);
     if (p->indexes[ISAM_INDEX_PRIMARY] != NULL)
         return fail(EEXIST);
 
@@ -93,6 +96,7 @@ status_t isam_schema_add_index(
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
     assert(out_index_id != NULL);
 
+    isam_error_begin(-1);
     for (uint32_t i = ISAM_INDEX_PRIMARY + 1;
         i <= ISAM_MAX_INDEXES; i++) {
         if (p->indexes[i] != NULL)
@@ -125,6 +129,7 @@ status_t isam_schema_add_index_part(
     assert(record_offset <= p->min_len);
     assert(part_len <= p->min_len - record_offset);
 
+    isam_error_begin(-1);
     const uint32_t mask = ISAM_KEY_BIG_ENDIAN | ISAM_KEY_LITTLE_ENDIAN;
     const uint32_t type = key_type & ~(mask | ISAM_KEY_DESCENDING);
     uint32_t order = key_type & mask;
