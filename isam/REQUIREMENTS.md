@@ -1187,7 +1187,8 @@ append. No handle may validate a transient partial slot.
 identity errors in isam_wrap_test. Reject the same component used
 twice with EIO and conflicting active pairs with EBUSY. A failed
 open must release its reference without masking the original error.
-The paused append case requires writer protection in 0051l.
+0051l pauses after writing only the live byte. A second open
+encounters the busy pair latch and validates the completed slot.
 
 ### HI-MT-002 Allocation across handles
 
@@ -1218,6 +1219,12 @@ Exercise both physical scan directions during append and deletion.
 Between positioning and get, delete the current slot. Expect ENOENT,
 then the new occupant after reuse, as required by the physical API.
 Keep concurrent indexed mutations out until 0053.
+
+0051l evidence for HI-MT-002 and HI-MT-003: isam_mt_test checks
+allocation conflicts, reader overlap, lock errors and contention
+during a 3+5 byte update with get and cursor positioning. The
+mixed worker model covers competing CRUD. Further cursor schedules
+and record sizes remain in 0051j3.
 
 ### HI-MT-004 Shared failure and qualification
 

@@ -468,8 +468,8 @@ after both transfers succeed; leave the output ID unchanged on
 failure. An unsuccessful append may leave a partial slot. A later
 append or reopen rejects inconsistent geometry with EIO. A failure
 before any progress permits a retry if the file is still valid.
-No automatic truncation, synchronization, locking or rollback is
-performed. File access must be externally serialized for now.
+No automatic truncation, sync or rollback is performed. See 0051l
+for operation locking.
 
 ## ISAM-03: Transaction and concurrency direction
 
@@ -487,7 +487,7 @@ in C-ISAM 7.2 (4-11 to 4-12). The Beep design routes requests through
 beepdbd. A single owner lets its workers share ordinary process-local
 state and lets recovery start with fresh state after process death.
 Enforce ownership across processes before recovery or normal use.
-The prototype still requires external serialization.
+For in-process operation locking see 0051l.
 
 ### File locks and read visibility (0051h)
 
@@ -501,8 +501,8 @@ C-ISAM 7.2 offers manual file locking and per-read ISLOCK. We keep
 the choice per read, automate file locking and make protection the
 default to avoid accidental dirty reads. See the manual references
 and acceptance cases in REQUIREMENTS.md, HI-CON-001 to HI-CON-003
-and HI-CON-007. These are design decisions only. The prototype still
-requires external serialization. No API or disk format changes here.
+and HI-CON-007. Transaction locking remains a design decision.
+See 0051l for per-call protection.
 
 **Ownership.** Begin without declaring files. Acquire locks as the
 transaction touches them. All handles for one logical file share
@@ -582,11 +582,11 @@ rendezvoused both workers immediately before the first write of each
 operation. In ten out of ten runs both ID calls returned 1 and both
 inserts reported slot 1. The file held one slot (32770 bytes) and
 paired bcheck passed. The final bytes cannot reveal a lost successful
-insert. This deliberately violates today's serialization requirement.
+insert. This deliberately violates the 0051h serialization requirement.
 The probe is diagnostic only. A correct implementation cannot let both
 workers reach that barrier. See HI-MT-002 for the regression test.
 
-**Where protection is missing**
+**Gaps identified at 0051h**
 
 1. isam_env.c increments and decrements nfiles without synchronization.
    Separate handles still race on that counter during open and close.
@@ -651,27 +651,18 @@ Two barrier rounds announce the pause and release A. B reserves an
 ID on a different file during every pause. An alarm bounds hangs.
 No sleep or elapsed-time threshold establishes contention.
 
-The normal test uses caller serialization as required by 0051i.
-B observes EBUSY on the caller's mutex, releases A at the second
-barrier and takes that mutex before accessing the same file. Check
-both returned IDs and both slots, reopen, compare each payload and
-issue ID 3. Exercise competing deletes, reuse followed by append,
-raising the ID floor and exhaustion. Run the paired checker offline.
-
-The optional mtprobe target deliberately bypasses that mutex for B.
-On today's unprotected library B completes the conflicting call
-before releasing A. The same checks reject duplicate IDs and lost
-appends, even if both API calls and the paired checker succeed.
-Use only these disposable fixtures. This schedule depends on missing
-exclusion. Retire it when adding internal locking in 0051l. At that
-point signal contention at the operation boundary instead of waiting
-for B to finish behind a lock held by A. Remove caller serialization
-from the regression test and retain its result checks.
+At 0051j the normal test used a caller mutex. Bypassing it in
+mtprobe reproduced two successful issuances of ID 1 and two
+successful inserts at slot 1. From 0051l both targets use the same
+regression test without that mutex. A test-only linker wrapper
+tries the requested lock on B's actual pair, checks EBUSY, releases
+A and delegates to pthreads. Check the two IDs and slots, reopen,
+verify both payloads and issue ID 3. Exercise competing deletes,
+reuse, append, raising the ID floor and exhaustion. Check offline.
 
 ### Mixed worker stress (0051j1, HI-MT-004)
 
-The caller still serializes individual operations on the shared
-file. A barrier starts all workers after serial setup. Each worker
+A barrier starts all workers after serial setup. Each worker
 owns a handle, a request stream and a result log. With eight workers
 two insert, two read, two update and two delete. Repeat that role
 sequence for larger groups. Below five workers, rotate roles to
@@ -680,7 +671,7 @@ through the highest slot seen so far, including deleted slots.
 
 Each insert and update writes a distinct stamp derived from worker
 and request number. Verify all 1024 bytes of every successful read.
-Record the order of calls under the caller mutex. After joining,
+Record order before releasing the operation latch. After joining,
 close all handles and run the read-only paired checker. Reopen and
 replay the logs in that order against an independent slot array and
 LIFO stack. Check allocation, ENOENT, observed versions, file size
@@ -688,12 +679,16 @@ and every remaining slot. The model takes linear space in the number
 of calls. The seed fixes worker request streams. Scheduling affects
 the slot range, selected records, reuse counts and final state.
 
-This establishes a serialized baseline. It cannot detect missing
-internal locks. For 0051l capture the actual order under library
-protection or use a controlled schedule for conflicting calls.
-Do not use completion order or retain the caller mutex to certify
-library exclusion. The current test exercises the record free list
-in .idx. Indexed CRUD and concurrent tree changes remain separate.
+0051l replaces the 0051j1 caller mutex with a test-only wrapper
+around pthread_rwlock_unlock. Each worker marks its pending event
+before the call. Under the latch it reserves a unique log position
+with an atomic increment. Overlapping readers can appear in either
+order. A writer excludes all other operations until release.
+Recording after return could reverse conflicting calls. Only the
+exclusive inserter advances the atomic slot limit used for target
+selection. Replay reads the results after all workers have joined.
+The workload exercises the .idx record free list. Indexed CRUD
+and concurrent tree changes remain separate.
 
 ### Shared file identity and handle lifetime (0051k)
 
@@ -729,10 +724,9 @@ the latch. The environment must outlive every call and handle.
 
 The registry cannot detect a swapped compatible pair after its last
 reference disappears. There is no new on-disk identity. Do not use
-this lifetime alone for the failure state planned in 0051m. CRUD
-and ID operations still need external serialization against opens
-and each other until 0051l. Keep create, path changes, environment
-configuration and teardown outside concurrent access.
+this lifetime alone for the failure state planned in 0051m.
+Keep create, path changes, environment configuration and teardown
+outside concurrent access.
 
 Evidence: isam_handles_test races eight handles over sixteen rounds.
 A barrier holds an opener at its first metadata read while the last
@@ -741,6 +735,33 @@ open an unrelated pair before releasing the reader. Exercise failed
 validation, failed close, alias paths and cursor lifetime. The wrapped
 tests inject failure at both identity queries, both size queries
 and the registry allocation.
+
+### Operation latches (0051l)
+
+C-ISAM 7.2 describes application-visible locks and ID allocation
+(see 0051i). Our worker handles need a common boundary even outside
+transactions. Reuse the pair latch from 0051k. Individual descriptor
+locks would leave a gap between a slot change and its free-list
+update. A global lock would stall unrelated files during ID sync.
+
+1. Open validation, record get and each physical scan take a read
+   latch. Cursor get delegates once to record get. Cursor ownership
+   and position remain local. Reuse between calls remains visible.
+2. Insert, update, delete and both ID calls take the write latch
+   before inspecting file bytes. Hold through all retries, free-list
+   changes, output publication and any required sync. An acquisition
+   error sets errno before I/O. Release preserves the call result and
+   errno on every path. Failed unlock violates an internal invariant.
+3. No registry mutex is held while waiting for operation access.
+   A handle pins its pair. Backend callbacks must not reenter ISAM.
+   No fairness, transaction isolation or rollback follows from this
+   latch. A partial failure can still expose damaged state to the
+   next caller. Shared failure handling belongs to 0051m.
+
+isam_mt_test also pauses an append after the live byte and an update
+after three of eight bytes. Check open, get and cursor positioning
+against the paused writer. Hold a reader in I/O while a second reader
+completes. Reject lock requests and verify unchanged results.
 
 ### Administration and recovery (0044a2)
 
@@ -779,7 +800,8 @@ bottleneck. Compare branches with the same tests and guarantees.
 Keep file operations independent of WAL or transaction policy.
 io_ops is the boundary for byte-level reads and writes; a future
 transactional backend may use it to stage or log byte modifications.
-0051k adds handle synchronization. Transaction locks, a transactional
+0051k and 0051l synchronize handles and operations.
+Transaction locks, a transactional
 backend and a checkpoint thread remain future work.
 
 ## ISAM-04: Record retrieval (0024)
@@ -799,8 +821,8 @@ copy exactly the record bytes into dest and set out_record_len; unused
 destination capacity is untouched. Propagate I/O errors unchanged.
 On failure, out_record_len is unchanged. Before payload I/O, dest is
 unchanged; a payload I/O error may leave it partially modified.
-No data allocation, file modification, locking or transaction is
-performed. The caller must serialize file access for now.
+No data allocation, file modification or transaction is performed.
+See 0051l for read protection.
 
 Evidence: check_record_get() in isam_test.c tests an empty file,
 both records, reopen, short reads and EINTR, absent IDs including
@@ -914,8 +936,8 @@ geometry or state returns EIO. Propagate backend errors unchanged.
 
 Write the exact payload via io_ops, without rewriting the state or
 header. The ID, file size and neighboring slots are unchanged on
-success. No allocation or format change is needed. The caller must
-serialize access. A partial write followed by an error can leave
+success. No allocation or format change is needed. See 0051l for locking.
+A partial write followed by an error can leave
 mixed old/new payload bytes, which the structural checker cannot
 detect. There is no rollback or power-loss guarantee yet.
 
@@ -1312,8 +1334,8 @@ Unlike isdelcurr, record_delete has no cursor argument. Each cursor
 tracks a physical slot, not the identity of its occupant. A deleted
 slot returns ENOENT on get but remains an anchor for movement.
 Reuse is visible immediately. Inserts and updates never reposition
-cursors. No snapshot or concurrent mutation guarantee. Callers
-serialize access. The file counts borrowers and refuses close
+cursors. No snapshot spans calls. See 0051l for locking.
+The file counts borrowers and refuses close
 while any cursor remains open. No on-disk or locking changes.
 
 ## ISAM-03: Chapter 2 review (0037, pending decisions)

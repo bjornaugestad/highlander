@@ -283,3 +283,31 @@ const struct isam_schema *isam_file_get_schema(const struct isam_file *p)
 
     return p->schema;
 }
+
+status_t isam_file_read_lock(const struct isam_file *p)
+{
+    assert(p != NULL && p->shared != NULL);
+
+    int rc = pthread_rwlock_rdlock(&p->shared->latch);
+    return rc == 0 ? success : fail(rc);
+}
+
+status_t isam_file_write_lock(const struct isam_file *p)
+{
+    assert(p != NULL && p->shared != NULL);
+
+    int rc = pthread_rwlock_wrlock(&p->shared->latch);
+    return rc == 0 ? success : fail(rc);
+}
+
+status_t isam_file_unlock(const struct isam_file *p, status_t result)
+{
+    assert(p != NULL && p->shared != NULL);
+
+    int cause = errno;
+    if (pthread_rwlock_unlock(&p->shared->latch) != 0)
+        abort();
+
+    errno = cause;
+    return result;
+}

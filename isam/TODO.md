@@ -298,7 +298,7 @@ bcheck coverage and corruption tests with each persistent structure.
       and paired checks across reopen. Keep caller serialization.
 - [x] 0051k: Share file identity and lifetime across worker handles.
       Test aliases, metadata validation and environment bookkeeping.
-- [ ] 0051l: Protect CRUD, physical cursor calls and ID operations.
+- [x] 0051l: Protect CRUD, physical cursor calls and ID operations.
       Replace the diagnostic schedule and caller mutex in 0051j
       with contention at the library operation boundary. Adapt 0051j1
       to observe ordering without serializing library calls externally.

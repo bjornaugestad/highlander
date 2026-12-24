@@ -26,8 +26,8 @@ enum isam_io_open_mode {
  * Close consumes it; callers must not retry close after failure.
  * Environment backends must identify open components consistently
  * across handles and aliases. Distinct files need distinct pairs.
- * Shared contexts must support concurrent open, identify, metadata
- * reads and close on separate handles.
+ * Shared contexts must support concurrent callbacks on separate
+ * handles. Do not reenter the library from a callback.
  *
  * Each callback attempts one transfer of a nonzero length no greater
  * than SSIZE_MAX, at a nonnegative offset. On success

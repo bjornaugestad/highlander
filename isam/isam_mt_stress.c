@@ -2,6 +2,7 @@
 #include "isam_dat.h"
 #include <inttypes.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,13 +23,12 @@ struct event {
 };
 
 struct workload {
-    pthread_mutex_t serial;
     pthread_barrier_t start;
     struct event **order;
-    size_t count;
+    _Atomic size_t count;
     size_t threads;
     size_t operations;
-    uint64_t high;
+    _Atomic uint64_t high;
 };
 
 struct worker {
@@ -110,6 +110,32 @@ static uint64_t read_stamp(struct isam_file *p, uint64_t id)
     return record[0];
 }
 
+/* Capture order before release, even if a worker is descheduled
+ * on return. Readers can overlap and reserve distinct log entries.
+ * Only an exclusive inserter advances the target range. */
+static _Thread_local struct workload *active;
+static _Thread_local struct event *pending;
+
+int __real_pthread_rwlock_unlock(pthread_rwlock_t *lock);
+int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock);
+
+int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock)
+{
+    assert(lock != NULL);
+
+    if (active != NULL) {
+        step = atomic_fetch_add(&active->count, 1);
+        CHECK(step < active->operations);
+        active->order[step] = pending;
+        if (pending->op == INSERT && pending->id > active->high)
+            active->high = pending->id;
+
+        active = NULL;
+    }
+
+    return __real_pthread_rwlock_unlock(lock);
+}
+
 static void execute(struct worker *p, struct event *e)
 {
     assert(p != NULL && p->file != NULL && p->work != NULL);
@@ -120,23 +146,16 @@ static void execute(struct worker *p, struct event *e)
     if (e->op == INSERT || e->op == UPDATE)
         fill(record, e->stamp);
 
-    /* 0051j1: the caller still owns exclusion for the whole call.
-     * Record its actual order here, never from thread completion. */
-    THREAD(pthread_mutex_lock(&w->serial));
-    step = w->count;
-    CHECK(step < w->operations);
-    w->order[w->count++] = e;
     if (e->op != INSERT)
         e->id = 1 + p->random % w->high;
 
     current = *e;
+    pending = e;
+    active = w;
     switch (e->op) {
     case INSERT:
         CHECK(isam_record_insert(p->file, record, sizeof record, &e->id));
-        CHECK(e->id > 0 && e->id <= w->high + 1);
-        if (e->id > w->high)
-            w->high = e->id;
-
+        CHECK(e->id > 0 && e->id <= w->high);
         break;
     case GET:
         e->stamp = read_stamp(p->file, e->id);
@@ -151,7 +170,7 @@ static void execute(struct worker *p, struct event *e)
         break;
     }
 
-    THREAD(pthread_mutex_unlock(&w->serial));
+    CHECK(active == NULL);
 }
 
 static void *run(void *arg)
@@ -279,7 +298,6 @@ int main(int argc, char **argv)
     w.order = calloc(operations, sizeof *w.order);
     struct worker *workers = calloc(threads, sizeof *workers);
     CHECK(w.order && workers);
-    THREAD(pthread_mutex_init(&w.serial, NULL));
     THREAD(pthread_barrier_init(&w.start, NULL, threads));
     struct isam_env *env = isam_env_new();
     uint64_t record[WORDS];
@@ -331,7 +349,6 @@ int main(int argc, char **argv)
     isam_env_free(env);
     isam_schema_free(schema);
     THREAD(pthread_barrier_destroy(&w.start));
-    THREAD(pthread_mutex_destroy(&w.serial));
     free(workers);
     free(w.order);
     CHECK(unlink(idx) == 0 && unlink(dat) == 0 && rmdir(directory) == 0);

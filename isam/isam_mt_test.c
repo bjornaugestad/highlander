@@ -1,6 +1,6 @@
 #include "isam_check_internal.h"
 #include "isam_env_internal.h"
-#include <inttypes.h>
+#include "isam_file_internal.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,20 +29,20 @@ static void report(int line, const char *expr, int cause)
         report(__LINE__, #expr, rc); \
 } while (0)
 
-enum operation { ISSUE, INSERT_SLOT, DELETE_SLOT };
+enum operation { ISSUE, INSERT_SLOT, DELETE_SLOT, APPEND, REPLACE, READ_SLOT };
 
 struct worker {
     struct isam_file *file;
     enum operation op;
-    pthread_mutex_t serial;
+    bool partial;
+    bool reader;
     pthread_barrier_t gate;
     uint64_t result;
     char payload;
     uint64_t other_id;
 };
 
-/* Only A pauses. B also writes through this backend, including
- * while making independent progress on a different file. */
+/* Only A pauses inside I/O. B uses the same backend. */
 static _Thread_local struct worker *armed;
 
 static void meet(struct worker *p)
@@ -53,6 +53,65 @@ static void meet(struct worker *p)
     CHECK(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
 }
 
+/* B reaches the real latch while A is paused inside write_at.
+ * Release A only after proving contention on the correct pair. */
+static _Thread_local struct worker *waiting;
+static _Thread_local bool reject;
+
+static void contend(pthread_rwlock_t *lock, bool reader)
+{
+    assert(lock != NULL);
+
+    if (waiting == NULL)
+        return;
+
+    CHECK(lock == &waiting->file->shared->latch);
+    CHECK(reader == waiting->reader);
+    int rc = reader ? pthread_rwlock_tryrdlock(lock) : pthread_rwlock_trywrlock(lock);
+    CHECK(rc == EBUSY);
+    meet(waiting);
+    waiting = NULL;
+}
+
+int __real_pthread_rwlock_rdlock(pthread_rwlock_t *lock);
+int __real_pthread_rwlock_wrlock(pthread_rwlock_t *lock);
+int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t *lock);
+int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock);
+
+int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t *lock)
+{
+    contend(lock, true);
+    if (reject)
+        return EAGAIN;
+
+    return __real_pthread_rwlock_rdlock(lock);
+}
+
+int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock)
+{
+    contend(lock, false);
+    if (reject)
+        return EAGAIN;
+
+    return __real_pthread_rwlock_wrlock(lock);
+}
+
+static status_t read_at(void *context, int fd, off_t offset,
+    void *dest, size_t len, size_t *received)
+{
+    assert(context == NULL && fd >= 0 && offset >= 0);
+    assert(dest != NULL && len > 0 && received != NULL);
+
+    if (armed != NULL && armed->op == READ_SLOT) {
+        struct worker *p = armed;
+        armed = NULL;
+        meet(p);
+        meet(p);
+    }
+
+    return isam_io_posix_ops()->read_at(context, fd, offset, dest, len, received);
+}
+
 static status_t write_at(void *context, int fd, off_t offset,
     const void *src, size_t len, size_t *written)
 {
@@ -61,6 +120,21 @@ static status_t write_at(void *context, int fd, off_t offset,
 
     if (armed != NULL) {
         struct worker *p = armed;
+        if (p->op == APPEND && !p->partial) {
+            CHECK(len == 1);
+            p->partial = true;
+            return isam_io_posix_ops()->write_at(context, fd, offset, src, len, written);
+        }
+
+        if (p->op == REPLACE && !p->partial) {
+            CHECK(len == 8);
+            p->partial = true;
+            return isam_io_posix_ops()->write_at(context, fd, offset, src, 3, written);
+        }
+
+        if (p->op == REPLACE)
+            CHECK(len == 5);
+
         armed = NULL;
         meet(p);
         meet(p);
@@ -76,14 +150,24 @@ static void *run(void *arg)
     assert(p != NULL && p->file != NULL);
     assert(armed == NULL);
 
-    THREAD(pthread_mutex_lock(&p->serial));
     armed = p;
     switch (p->op) {
+    case READ_SLOT: {
+        char value;
+        size_t len;
+        CHECK(isam_record_get(p->file, 1, &value, 1, &len));
+        CHECK(len == 1 && value == 'A');
+        break;
+    }
     case ISSUE:
         CHECK(isam_unique_id(p->file, &p->result));
         break;
+    case APPEND:
     case INSERT_SLOT:
         CHECK(isam_record_insert(p->file, &p->payload, 1, &p->result));
+        break;
+    case REPLACE:
+        CHECK(isam_record_update(p->file, 1, "newbytes", 8));
         break;
     case DELETE_SLOT:
         CHECK(isam_record_delete(p->file, 1));
@@ -91,21 +175,22 @@ static void *run(void *arg)
     }
 
     CHECK(armed == NULL);
-    THREAD(pthread_mutex_unlock(&p->serial));
     return NULL;
 }
 
-enum request { NEXT_ID, INSERT_BYTE, DELETE_AGAIN, RAISE_FLOOR, EXHAUSTED };
+enum request { NEXT_ID, INSERT_BYTE, DELETE_AGAIN, RAISE_FLOOR, EXHAUSTED,
+    OPEN, FETCH, SCAN };
 
-/* B runs on the main thread. In the normal suite its trylock
- * establishes contention before A is allowed to finish. */
 static void compete(struct worker *p, struct isam_file *b,
-    struct isam_file *other, enum request request, bool probe,
+    struct isam_file *other, enum request request,
     uint64_t *result)
 {
     assert(p != NULL && p->file != NULL && b != NULL && other != NULL);
     assert(result != NULL);
-    assert(!probe || request == NEXT_ID || request == INSERT_BYTE);
+    assert(waiting == NULL);
+
+    p->partial = false;
+    p->reader = request == OPEN || request == FETCH || request == SCAN;
 
     pthread_t thread;
     THREAD(pthread_create(&thread, NULL, run, p));
@@ -116,13 +201,29 @@ static void compete(struct worker *p, struct isam_file *b,
     p->other_id++;
     CHECK(id == p->other_id);
 
-    if (!probe) {
-        CHECK(pthread_mutex_trylock(&p->serial) == EBUSY);
-        meet(p);
-        THREAD(pthread_mutex_lock(&p->serial));
-    }
-
+    char data[8];
+    size_t len;
+    waiting = p;
     switch (request) {
+    case OPEN:
+        CHECK(isam_file_open(b, p->file->env, "data"));
+        break;
+    case FETCH:
+        CHECK(isam_record_get(b, 1, data, sizeof data, &len));
+        CHECK(len == sizeof data && memcmp(data, "newbytes", len) == 0);
+        break;
+    case SCAN: {
+        struct isam_cursor *cursor = isam_cursor_new();
+        CHECK(cursor != NULL);
+        CHECK(isam_cursor_open(cursor, b, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
+        CHECK(isam_cursor_first(cursor));
+        CHECK(waiting == NULL);
+        CHECK(isam_cursor_get(cursor, result, data, sizeof data, &len));
+        CHECK(*result == 1 && len == sizeof data && memcmp(data, "newbytes", len) == 0);
+        CHECK(isam_cursor_close(cursor));
+        isam_cursor_free(cursor);
+        break;
+    }
     case NEXT_ID:
         CHECK(isam_unique_id(b, result));
         break;
@@ -142,11 +243,7 @@ static void compete(struct worker *p, struct isam_file *b,
         break;
     }
 
-    if (probe)
-        meet(p);
-    else
-        THREAD(pthread_mutex_unlock(&p->serial));
-
+    CHECK(waiting == NULL);
     THREAD(pthread_join(thread, NULL));
 }
 
@@ -175,13 +272,12 @@ static void check_pair(const char *name)
     CHECK(unlink(path) == 0);
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
-    bool probe = argc == 2 && strcmp(argv[1], "--probe") == 0;
-    CHECK(argc == 1 || probe);
     alarm(60);
     CHECK(mkdtemp(directory) != NULL);
     struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.read_at = read_at;
     ops.write_at = write_at;
     struct isam_env *env = isam_env_new();
     struct isam_schema *schema = isam_schema_new(1, 1);
@@ -189,7 +285,6 @@ int main(int argc, char **argv)
     struct isam_file *b = isam_file_new();
     struct isam_file *other = isam_file_new();
     CHECK(env && schema && a.file && b && other);
-    THREAD(pthread_mutex_init(&a.serial, NULL));
     THREAD(pthread_barrier_init(&a.gate, NULL, 2));
     isam_env_set_io_ops(env, &ops);
     CHECK(isam_env_open(env, directory));
@@ -201,48 +296,77 @@ int main(int argc, char **argv)
 
     uint64_t second, slot;
     a.op = ISSUE;
-    compete(&a, b, other, NEXT_ID, probe, &second);
+    compete(&a, b, other, NEXT_ID, &second);
     uint64_t first = a.result;
     a.op = INSERT_SLOT;
-    compete(&a, b, other, INSERT_BYTE, probe, &slot);
-    bool ids = (first == 1 && second == 2) || (first == 2 && second == 1);
-    bool slots = (a.result == 1 && slot == 2) || (a.result == 2 && slot == 1);
-    bool ok = ids && slots;
-    if (!ok)
-        fprintf(stderr, "HI-MT-002: IDs=%" PRIu64 ",%" PRIu64
-            " slots=%" PRIu64 ",%" PRIu64 " (expected distinct values 1 and 2)\n",
-            first, second, a.result, slot);
+    compete(&a, b, other, INSERT_BYTE, &slot);
+    CHECK(first == 1 && second == 2 && a.result == 1 && slot == 2);
 
     CHECK(isam_file_close(a.file));
     CHECK(isam_file_close(b));
-    if (ok) {
-        CHECK(isam_file_open(a.file, env, "data"));
-        CHECK(isam_file_open(b, env, "data"));
-        check_byte(b, a.result, 'A');
-        check_byte(b, slot, 'B');
-        char neighbor = slot == 2 ? 'B' : 'A';
-        CHECK(isam_unique_id(b, &second) && second == 3);
 
-        a.op = DELETE_SLOT;
-        compete(&a, b, other, DELETE_AGAIN, false, &second);
-        a.op = INSERT_SLOT;
-        a.payload = 'C';
-        compete(&a, b, other, INSERT_BYTE, false, &slot);
-        CHECK(a.result == 1 && slot == 3);
-        check_byte(b, 1, 'C');
-        check_byte(b, 2, neighbor);
-        check_byte(b, 3, 'B');
+    CHECK(isam_file_open(a.file, env, "data"));
+    CHECK(isam_file_open(b, env, "data"));
+    check_byte(b, a.result, 'A');
+    check_byte(b, slot, 'B');
+    CHECK(isam_unique_id(b, &second) && second == 3);
 
-        a.op = ISSUE;
-        compete(&a, b, other, RAISE_FLOOR, false, &second);
-        CHECK(a.result == 4);
-        CHECK(isam_unique_id(b, &second) && second == 100);
-        CHECK(isam_set_unique(b, UINT64_MAX));
-        compete(&a, b, other, EXHAUSTED, false, &second);
-        CHECK(a.result == UINT64_MAX);
-        CHECK(isam_file_close(a.file));
-        CHECK(isam_file_close(b));
-    }
+    a.op = READ_SLOT;
+    pthread_t reader;
+    THREAD(pthread_create(&reader, NULL, run, &a));
+    meet(&a);
+    CHECK(pthread_rwlock_trywrlock(&b->shared->latch) == EBUSY);
+    check_byte(b, 1, 'A');
+    meet(&a);
+    THREAD(pthread_join(reader, NULL));
+
+    reject = true;
+    char value;
+    size_t len = 42;
+    CHECK(!isam_record_get(b, 1, &value, 1, &len) && errno == EAGAIN);
+    CHECK(len == 42);
+    CHECK(!isam_record_delete(b, 1) && errno == EAGAIN);
+    reject = false;
+
+    a.op = DELETE_SLOT;
+    compete(&a, b, other, DELETE_AGAIN, &second);
+    a.op = INSERT_SLOT;
+    a.payload = 'C';
+    compete(&a, b, other, INSERT_BYTE, &slot);
+    CHECK(a.result == 1 && slot == 3);
+    check_byte(b, 1, 'C');
+    check_byte(b, 2, 'B');
+    check_byte(b, 3, 'B');
+
+    a.op = ISSUE;
+    compete(&a, b, other, RAISE_FLOOR, &second);
+    CHECK(a.result == 4);
+    CHECK(isam_unique_id(b, &second) && second == 100);
+    CHECK(isam_set_unique(b, UINT64_MAX));
+    compete(&a, b, other, EXHAUSTED, &second);
+    CHECK(a.result == UINT64_MAX);
+
+    CHECK(isam_file_close(b));
+    a.op = APPEND;
+    compete(&a, b, other, OPEN, &slot);
+    CHECK(a.partial && a.result == 4);
+    check_byte(b, 4, 'C');
+    CHECK(isam_file_close(b));
+    CHECK(isam_file_close(a.file));
+
+    isam_schema_free(schema);
+    schema = isam_schema_new(8, 8);
+    CHECK(schema && isam_file_create(env, "wide", schema));
+    CHECK(isam_file_open(a.file, env, "wide"));
+    CHECK(isam_file_open(b, env, "wide"));
+    CHECK(isam_record_insert(b, "oldbytes", 8, &slot) && slot == 1);
+    a.op = REPLACE;
+    compete(&a, b, other, FETCH, &slot);
+    CHECK(isam_record_update(b, 1, "oldbytes", 8));
+    compete(&a, b, other, SCAN, &slot);
+    CHECK(isam_file_close(a.file));
+    CHECK(isam_file_close(b));
+    check_pair("wide");
 
     CHECK(isam_file_close(other));
     CHECK(isam_env_close(env));
@@ -252,15 +376,12 @@ int main(int argc, char **argv)
     isam_schema_free(schema);
     isam_env_free(env);
     THREAD(pthread_barrier_destroy(&a.gate));
-    THREAD(pthread_mutex_destroy(&a.serial));
     check_pair("data");
     check_pair("other");
     CHECK(rmdir(directory) == 0);
     alarm(0);
-    if (!ok)
-        return EXIT_FAILURE;
 
-    puts("ISAM worker handles, IDs, slot allocation and reuse: OK");
+    puts("ISAM worker handles, IDs, slot reuse, partial append and short writes: OK");
     return EXIT_SUCCESS;
 }
 #endif

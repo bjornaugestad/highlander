@@ -75,13 +75,13 @@ $(out)/isam_handles_test: isam_handles_test.c isam_env_internal.h \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 $(out)/isam_mt_test: isam_mt_test.c isam_env_internal.h isam_check_internal.h \
-    isam_io.h isam.h $(out)/libisam.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+    isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
+	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@
 
-# Deliberately violate caller serialization on disposable files (0051j).
 .PHONY: mtprobe
 mtprobe: $(out)/isam_mt_test
-	$(runner) $< --probe
+	$(runner) $<
 
 MT_THREADS ?= 8
 MT_OPERATIONS ?= 20000
@@ -93,7 +93,8 @@ mtstress: $(out)/isam_mt_stress
 
 $(out)/isam_mt_stress: isam_mt_stress.c isam_check_internal.h isam_dat.h \
     isam_io.h isam.h $(out)/libisam.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
+	    -Wl,--wrap=pthread_rwlock_unlock $(LDLIBS) -o $@
 
 BENCH_RECORDS ?= 10000
 

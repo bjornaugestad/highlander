@@ -301,7 +301,7 @@ static status_t write_last_id(struct isam_file *p, uint64_t id)
     return isam_io_sync(ops, p->dat_fd);
 }
 
-status_t isam_unique_id(struct isam_file *p, uint64_t *out_id)
+static status_t unique_id_locked(struct isam_file *p, uint64_t *out_id)
 {
     assert(p != NULL && p->env != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
@@ -321,7 +321,19 @@ status_t isam_unique_id(struct isam_file *p, uint64_t *out_id)
     return success;
 }
 
-status_t isam_set_unique(struct isam_file *p, uint64_t first)
+status_t isam_unique_id(struct isam_file *p, uint64_t *out_id)
+{
+    assert(p != NULL && p->env != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(out_id != NULL);
+
+    if (!isam_file_write_lock(p))
+        return failure;
+
+    return isam_file_unlock(p, unique_id_locked(p, out_id));
+}
+
+static status_t set_unique_locked(struct isam_file *p, uint64_t first)
 {
     assert(p != NULL && p->env != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
@@ -335,4 +347,16 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first)
         return success;
 
     return write_last_id(p, first - 1);
+}
+
+status_t isam_set_unique(struct isam_file *p, uint64_t first)
+{
+    assert(p != NULL && p->env != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(first > 0);
+
+    if (!isam_file_write_lock(p))
+        return failure;
+
+    return isam_file_unlock(p, set_unique_locked(p, first));
 }

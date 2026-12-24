@@ -78,7 +78,7 @@ status_t isam_cursor_find(
 
 /* Start just outside the file for first/last, otherwise at the current
  * slot. Only commit a new position after a live slot or a clean end. */
-static status_t scan(struct isam_cursor *p, bool ascending, bool restart)
+static status_t scan_locked(struct isam_cursor *p, bool ascending, bool restart)
 {
     assert(p != NULL && p->file != NULL);
     assert(p->file->record_len > 0 && p->file->dat_fd >= 0);
@@ -128,6 +128,17 @@ static status_t scan(struct isam_cursor *p, bool ascending, bool restart)
 
     p->record_id = 0;
     return fail(ENOENT);
+}
+
+static status_t scan(struct isam_cursor *p, bool ascending, bool restart)
+{
+    assert(p != NULL && p->file != NULL);
+    assert(p->file->record_len > 0 && p->file->dat_fd >= 0);
+
+    if (!isam_file_read_lock(p->file))
+        return failure;
+
+    return isam_file_unlock(p->file, scan_locked(p, ascending, restart));
 }
 
 status_t isam_cursor_first(struct isam_cursor *p)

@@ -160,9 +160,12 @@ void isam_file_free(struct isam_file *p);
 /* Open uses the same path rules as create, and borrows env until close.
  * Both components must exist with matching record lengths. No shared
  * identity is stored. Failed open leaves p closed. Separate worker
- * handles in one open environment may open and close concurrently.
- * An active component paired differently returns EBUSY. Keep file
- * names stable and serialize mutations against open and other calls.
+ * handles in one open environment may open, close, access records,
+ * scan physical slots and allocate application IDs concurrently.
+ * Each call protects the pair. No snapshot spans calls. One worker
+ * owns a handle and its cursors. Keep names stable and exclude
+ * create, offline checks and access through other environments or
+ * processes. An active component paired differently returns EBUSY.
  */
 status_t isam_file_open(
     struct isam_file *p,
@@ -187,7 +190,7 @@ status_t isam_tx_commit(struct isam_txn *p);
 status_t isam_tx_rollback(struct isam_txn *p);
 
 /* Per-file application IDs, independent of reusable slot numbers.
- * Serialize access across all handles. The first ID is 1.
+ * The first ID is 1.
  * On failure leave out_id unchanged. Gaps are possible. EOVERFLOW
  * means exhaustion. The caller stores the ID in the record. */
 status_t isam_unique_id(struct isam_file *p, uint64_t *out_id);
@@ -202,8 +205,8 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first);
  * Insert a fixed-length record into an open file. srclen must match
  * the file record length. On failure, out_record_id is unchanged.
  * Reuse deleted slots in LIFO order before appending. A failed insert
- * may lose a free ID or leave partial data. No concurrent access,
- * rollback or power-loss durability is supported at this milestone.
+ * may lose a free ID or leave partial data. No rollback or power-loss
+ * durability is guaranteed.
  */
 status_t isam_record_insert(
     struct isam_file *p,
@@ -247,7 +250,7 @@ status_t isam_tx_record_get(
  * srclen must match the configured record length. Return ENOENT for an
  * absent or deleted ID and EIO for invalid geometry or slot state. The ID,
  * file size and slot state are unchanged. An I/O failure may leave the
- * payload partially modified. No concurrency or rollback is supported.
+ * payload partially modified. No rollback is supported.
  */
 status_t isam_record_update(
     struct isam_file *p,
@@ -282,7 +285,7 @@ status_t isam_tx_record_delete(
 /* new returns a closed cursor or NULL with errno set. Free only closed
  * cursors. Open borrows an open file until close, without positioning.
  * Only ISAM_INDEX_PHYSICAL is supported. Other indexes return ENOTSUP
- * and leave the cursor closed. Serialize access to the file and cursors. */
+ * and leave the cursor closed. Cursors are worker-local. */
 struct isam_cursor *isam_cursor_new(void);
 void isam_cursor_free(struct isam_cursor *p);
 status_t isam_cursor_open(
