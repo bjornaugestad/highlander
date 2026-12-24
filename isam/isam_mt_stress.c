@@ -204,7 +204,8 @@ static void verify(const struct workload *w, struct isam_file *file,
     for (uint64_t i = 1; i <= high; i++)
         live[i] = i;
 
-    size_t depth = 0, reused = 0, misses = 0;
+    size_t depth = 0, reused = 0;
+    size_t expected_enoent[4] = {0};
     size_t counts[4] = {0};
     for (step = 0; step < w->count; step++) {
         CHECK(w->order[step] != NULL);
@@ -227,7 +228,7 @@ static void verify(const struct workload *w, struct isam_file *file,
 
         CHECK(id <= high);
         if (live[id] == 0)
-            misses++;
+            expected_enoent[current.op]++;
 
         if (current.op == GET) {
             CHECK(current.stamp == live[id]);
@@ -250,14 +251,26 @@ static void verify(const struct workload *w, struct isam_file *file,
     CHECK(stat(dat, &st) == 0 && st.st_size >= 0);
     CHECK((uint64_t)st.st_size == ISAM_DAT_PREFIX_LEN +
         high * (1 + WORDS * sizeof(uint64_t)));
+    uint64_t live_count = 0;
     for (uint64_t id = 1; id <= high; id++) {
         current = (struct event){ .op = GET, .id = id, .stamp = live[id] };
-        CHECK(read_stamp(file, id) == live[id]);
+        uint64_t stamp = read_stamp(file, id);
+        CHECK(stamp == live[id]);
+        live_count += stamp != 0;
     }
 
-    printf("INSERT=%zu GET=%zu UPDATE=%zu DELETE=%zu misses=%zu"
-        " reused=%zu slots=%" PRIu64 " free=%zu\n", counts[INSERT],
-        counts[GET], counts[UPDATE], counts[DELETE], misses, reused, high, depth);
+    CHECK(high == live_count + depth);
+    CHECK(high + reused == INITIAL + counts[INSERT]);
+    CHECK(reused + depth + expected_enoent[DELETE] == counts[DELETE]);
+
+    size_t total = expected_enoent[GET] + expected_enoent[UPDATE] +
+        expected_enoent[DELETE];
+    printf("INSERT=%zu GET=%zu UPDATE=%zu DELETE=%zu\n",
+        counts[INSERT], counts[GET], counts[UPDATE], counts[DELETE]);
+    printf("expected_enoent=%zu (GET=%zu UPDATE=%zu DELETE=%zu): OK\n",
+        total, expected_enoent[GET], expected_enoent[UPDATE], expected_enoent[DELETE]);
+    printf("slots=%" PRIu64 " live=%" PRIu64 " free=%zu reused=%zu: OK\n",
+        high, live_count, depth, reused);
     free(stack);
     free(live);
 }

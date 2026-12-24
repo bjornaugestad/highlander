@@ -268,6 +268,10 @@ The ranges are 2 to 64 threads, 8 calls per thread minimum to
 600-second alarm bounds hangs. Large runs can consume substantial
 space for logs and temporary data under the working directory. See
 DESIGN.md 0051j1 for the model and limits on reproducibility.
+The CRUD counts include all attempts. expected_enoent counts GET,
+UPDATE and DELETE calls that correctly found a deleted slot. Replay
+checks each result. After reopen, live plus free must equal slots.
+Reused slots count once per successful reuse, including repeats.
 
 make check runs the controlled four-table schedule and eight rounds
 of mixed work. Use make mtmulti for 1000 rounds or override MT_ROUNDS

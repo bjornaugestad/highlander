@@ -316,6 +316,8 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051j6: Add optional seeded timing jitter to both mixed
       workloads at call and I/O boundaries. Keep controlled schedules
       and record selection independent of delay generation.
+- [x] 0051j7: Report expected ENOENT by operation in mtstress and
+      reconcile live, free and reused slots after reopen.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
