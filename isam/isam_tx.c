@@ -1,5 +1,6 @@
 #include "isam.h"
-#include "isam_io.h"
+#include "isam_env_internal.h"
+#include "isam_file_internal.h"
 #include <assert.h>
 #include <errno.h>
 
@@ -12,10 +13,9 @@ status_t isam_tx_begin(
     assert(mode == ISAM_TXN_READ || mode == ISAM_TXN_WRITE);
     assert(out_txn != NULL);
 
-    (void)p;
     (void)mode;
     (void)out_txn;
-    isam_error_begin(-1);
+    isam_env_clear_error(p);
     return fail(ENOSYS);
 }
 
@@ -24,7 +24,6 @@ status_t isam_tx_commit(struct isam_txn *p)
     assert(p != NULL);
 
     (void)p;
-    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -33,7 +32,6 @@ status_t isam_tx_rollback(struct isam_txn *p)
     assert(p != NULL);
 
     (void)p;
-    isam_error_begin(-1);
     return fail(ENOSYS);
 }
 
@@ -50,11 +48,12 @@ status_t isam_tx_record_insert(
     assert(out_record_id != NULL);
 
     (void)p;
-    (void)file;
     (void)src;
     (void)srclen;
     (void)out_record_id;
-    isam_error_begin(-1);
+    if (file->env != NULL)
+        isam_env_clear_error(file->env);
+
     return fail(ENOSYS);
 }
 
@@ -72,12 +71,13 @@ status_t isam_tx_record_get(
     assert(out_record_len != NULL);
 
     (void)p;
-    (void)file;
     (void)record_id;
     (void)dest;
     (void)destsize;
     (void)out_record_len;
-    isam_error_begin(-1);
+    if (file->env != NULL)
+        isam_env_clear_error(file->env);
+
     return fail(ENOSYS);
 }
 
@@ -93,11 +93,12 @@ status_t isam_tx_record_update(
     assert(src != NULL);
 
     (void)p;
-    (void)file;
     (void)record_id;
     (void)src;
     (void)srclen;
-    isam_error_begin(-1);
+    if (file->env != NULL)
+        isam_env_clear_error(file->env);
+
     return fail(ENOSYS);
 }
 
@@ -110,8 +111,9 @@ status_t isam_tx_record_delete(
     assert(file != NULL);
 
     (void)p;
-    (void)file;
     (void)record_id;
-    isam_error_begin(-1);
+    if (file->env != NULL)
+        isam_env_clear_error(file->env);
+
     return fail(ENOSYS);
 }

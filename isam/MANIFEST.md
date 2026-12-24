@@ -41,7 +41,7 @@ See DESIGN.md and HI-MT-001 to 004.
 0051j9 records environment ownership, failure lifetime and thread-local
 diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
 future .var block headers (HI-VAR-006 and 007). Design only.
-0051k3 implements isam_last_error() and the HI-ERR-001 tests.
+0051k3 and 0051k4 implement isam_last_error(env) and HI-ERR-001.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -76,7 +76,7 @@ C-ISAM are not promised.
 | Component | Implemented behavior |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
-| Public API | Opaque ADTs, status_t, errno, thread-local I/O diagnostics |
+| Public API | Opaque ADTs, status_t, errno, I/O details per thread and environment |
 | Environment | Shared read-only or exclusive read/write, close and free |
 | Schema | Length range, optional primary + 63 secondary slots, 16 individually ordered parts per index |
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts, DEF-1 codec |
@@ -103,7 +103,7 @@ closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
 validate DEF-1. Until B+ trees are implemented,
 indexed files reject record mutations with ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions and cursor
-searches remain ENOSYS stubs. isam_check(path) checks one physical
+searches remain ENOSYS stubs. isam_check(env, path) checks one physical
 data file. Run bcheck
 with the base name to verify both files, including free lists and
 tree structure. Checking keys against records follows in 0053.
@@ -126,11 +126,12 @@ See HI-UNIQUE-001.
 
 ## Inspecting failures
 
-Read errno immediately on failure. On the same thread, call
-isam_last_error() before the next fallible call. NULL means no
-I/O details. Otherwise copy the borrowed operation, component
-and offset for logging. Offset -1 means no byte position applies.
-The accessor preserves errno. See DESIGN.md 0051k3 and HI-ERR-001.
+Read errno on failure. Call isam_last_error(env) on the same
+thread before its next fallible call on that environment. NULL
+means no I/O details. Copy cause (original errno), operation,
+component and offset before thread exit or environment destruction.
+An offset of -1 means no byte position applies. Inspection preserves
+errno. See DESIGN.md 0051k4 and HI-ERR-001.
 
 ## Working with a file pair
 
@@ -155,7 +156,7 @@ an earlier prototype needs explicit migration or recreation.
 
     .build/gcc/debug/bcheck /srv/db/users
 
-The CLI checks both components. isam_check("/srv/db/users.dat")
+The CLI checks both components. isam_check(env, "/srv/db/users.dat")
 checks only the data file. Neither proves that a compatible pair
 comes from the same backup. Exclude writers and retain both files.
 A clean check cannot prove that a live payload survived a failed

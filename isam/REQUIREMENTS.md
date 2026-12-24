@@ -1305,7 +1305,7 @@ bcheck_test.sh. Copy a record between different schemas under
 the same table name in independent directories. Remove write
 permissions on the source and verify both records after the copy.
 
-### HI-ERR-001 — error context (0051k3)
+### HI-ERR-001 — error context (0051k3, 0051k4)
 
 Synchronize two workers after different injected failures, before
 either inspects the result. Check the original errno, operation,
@@ -1323,6 +1323,15 @@ rejection. Verify that a third thread retains its own diagnostic.
 See isam_error_test.c. The wrapped tests in isam_wrap_test.c
 distinguish identify from size, both lock guards, both worker
 descriptors, guard closes and directory ownership failures.
+
+Use two environments on one thread, then both environments in
+opposite order on two synchronized workers. Check cause after
+changing errno. Clear one entry and recheck the other. Keep the
+main thread diagnostics across worker exit and verify fresh state
+for new workers and environments. Destroy a closed environment
+from a different thread. Inject key creation, allocation
+and binding failures. A lost diagnostic must preserve the primary
+error. Check cleanup under Memcheck.
 
 ### HI-ENV-002 — failure lifetime (0051m)
 

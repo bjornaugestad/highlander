@@ -60,13 +60,13 @@ static void check_env(void)
     check(isam_env_open(second, ".") == success, "reopen second env");
     check(isam_env_close(second) == success, "close reopened env");
     isam_env_free(second);
-    isam_env_free(first);
 
-    status_t result = isam_check(filename);
+    status_t result = isam_check(first, filename);
     check(result == failure && errno == EIO, "empty check file");
     check(unlink(filename) == 0, "unlink failed");
-    result = isam_check(filename);
+    result = isam_check(first, filename);
     check(result == failure && errno == ENOENT, "missing check file");
+    isam_env_free(first);
     puts("ISAM environment lifecycle and path validation: OK");
     puts("ISAM check path validation: OK");
 }
@@ -2847,7 +2847,7 @@ static void check_record_update(void)
         "retry partial update");
     check_slot_bytes(path, expected, sizeof expected);
     check(isam_file_close(p) == success, "close update file");
-    check(isam_check(path) == success, "check updated file");
+    check(isam_check(env, path) == success, "check updated file");
     isam_file_free(p);
     check(isam_env_close(env) == success, "close update env");
     isam_env_free(env);
@@ -3205,7 +3205,7 @@ static void check_record_delete(void)
     check(isam_record_delete(p, 1) == success, "delete with short writes");
     check(fixture.writes > writes + 5, "delete also persists free list");
     check_slot_bytes(path, deleted, sizeof deleted);
-    check(isam_check(path) == success, "checker accepts deleted slot");
+    check(isam_check(env, path) == success, "checker accepts deleted slot");
 
     writes = fixture.writes;
     check_get_error(p, 1, 4, ENOENT);
@@ -3251,11 +3251,11 @@ static void check_record_delete(void)
     for (size_t i = 0; i < sizeof large; i++)
         check(large[i] == 0xa5, "delete changed large payload");
 
-    check(isam_check(path) == success, "check large deleted record");
+    check(isam_check(env, path) == success, "check large deleted record");
     const unsigned char tail = 0x77;
     check(pwrite(fd, &tail, 1, ISAM_DAT_PREFIX_LEN + sizeof large) == 1,
         "change deleted payload tail");
-    check(isam_check(path) == success, "ignore arbitrary deleted bytes");
+    check(isam_check(env, path) == success, "ignore arbitrary deleted bytes");
     memset(large, 0x5a, sizeof large);
     check(isam_record_insert(p, large, sizeof large, &id) && id == 1,
         "reuse large deleted slot");
@@ -3407,17 +3407,17 @@ static void check_persistence(const char *program)
     puts("ISAM persistence across independent processes: OK");
 }
 
-static void check_dat_case(int fd, const char *path,
+static void check_dat_case(struct isam_env *env, int fd, const char *path,
     const unsigned char *bytes, size_t len, int expected)
 {
-    assert(fd >= 0);
+    assert(env != NULL && fd >= 0);
     assert(path != NULL && *path != '\0');
     assert(bytes != NULL);
     assert(len > 0 && len <= 32778);
 
     check(pwrite(fd, bytes, len, 0) == (ssize_t)len, "write checker fixture");
     check(ftruncate(fd, (off_t)len) == 0, "size checker fixture");
-    status_t result = isam_check(path);
+    status_t result = isam_check(env, path);
     check(expected == 0 ? result == success :
         result == failure && errno == expected, "checker result");
 
@@ -3540,6 +3540,8 @@ static void check_checker_io(const char *path)
 
 static void check_data_file(void)
 {
+    struct isam_env *env = isam_env_new();
+    check(env != NULL, "checker environment");
     char path[] = "./isam-check-XXXXXX";
     int fd = mkstemp(path);
     check(fd >= 0, "create checker file");
@@ -3549,15 +3551,15 @@ static void check_data_file(void)
         [32768] = 1, 0xde, 0xad, 0xbe, 0xef,
         1, 0x11, 0x22, 0x33, 0x44
     };
-    check_dat_case(fd, path, valid, 32768, 0);
-    check_dat_case(fd, path, valid, 32773, 0);
-    check_dat_case(fd, path, valid, sizeof valid, 0);
-    check_dat_case(fd, path, valid, 127, EIO);
-    check_dat_case(fd, path, valid, 128, EIO);
-    check_dat_case(fd, path, valid, 32763, EIO);
-    check_dat_case(fd, path, valid, 32767, EIO);
-    check_dat_case(fd, path, valid, 32769, EIO);
-    check_dat_case(fd, path, valid, 32777, EIO);
+    check_dat_case(env, fd, path, valid, 32768, 0);
+    check_dat_case(env, fd, path, valid, 32773, 0);
+    check_dat_case(env, fd, path, valid, sizeof valid, 0);
+    check_dat_case(env, fd, path, valid, 127, EIO);
+    check_dat_case(env, fd, path, valid, 128, EIO);
+    check_dat_case(env, fd, path, valid, 32763, EIO);
+    check_dat_case(env, fd, path, valid, 32767, EIO);
+    check_dat_case(env, fd, path, valid, 32769, EIO);
+    check_dat_case(env, fd, path, valid, 32777, EIO);
 
     const struct {
         size_t offset;
@@ -3575,30 +3577,31 @@ static void check_data_file(void)
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         memcpy(bytes, valid, sizeof bytes);
         bytes[bad[i].offset] = bad[i].value;
-        check_dat_case(fd, path, bytes, sizeof bytes, bad[i].error);
+        check_dat_case(env, fd, path, bytes, sizeof bytes, bad[i].error);
     }
 
     /* Payloads are opaque. A changed payload is not detectable. */
     memcpy(bytes, valid, sizeof bytes);
     bytes[32769] = 42;
-    check_dat_case(fd, path, bytes, sizeof bytes, 0);
-    check_dat_case(fd, path, valid, sizeof valid, 0);
+    check_dat_case(env, fd, path, bytes, sizeof bytes, 0);
+    check_dat_case(env, fd, path, valid, sizeof valid, 0);
 
     memcpy(bytes, valid, sizeof bytes);
     memset(bytes + 32768, 0, 5);
-    check_dat_case(fd, path, bytes, sizeof bytes, 0);
+    check_dat_case(env, fd, path, bytes, sizeof bytes, 0);
 
     check(fchmod(fd, 0400) == 0, "make checker file read-only");
-    check(isam_check(path) == success, "check read-only file");
+    check(isam_check(env, path) == success, "check read-only file");
     check_checker_io(path);
     check(close(fd) == 0, "close checker fixture");
     check(unlink(path) == 0, "remove checker file");
     check(mkfifo(path, 0600) == 0, "create nonregular checker fixture");
-    status_t result = isam_check(path);
+    status_t result = isam_check(env, path);
     check(result == failure && errno == EINVAL, "reject FIFO");
     check(unlink(path) == 0, "remove checker FIFO");
-    result = isam_check(".");
+    result = isam_check(env, ".");
     check(result == failure && errno == EINVAL, "reject directory");
+    isam_env_free(env);
     puts("ISAM read-only data file consistency check: OK");
 }
 
@@ -4113,7 +4116,7 @@ static void check_stored_definitions(const char *program)
         "secondary bytes and missing primary");
 
     struct isam_check_error error;
-    check(isam_check(dat) && isam_check_pair(&ops, base, &error) &&
+    check(isam_check(env, dat) && isam_check_pair(&ops, base, &error) &&
         isam_file_open(file, env, "data"), "check and open secondary");
     uint64_t rid = 77;
     const unsigned char record[8] = {1};
@@ -4136,7 +4139,7 @@ static void check_stored_definitions(const char *program)
         check(pread(fd, &saved, 1, pos) == 1 &&
             pwrite(fd, &invalid, 1, pos) == 1, "damage stored schema");
         check(!isam_file_open(file, env, "data") && errno == EIO &&
-            !isam_check(dat) && errno == EIO &&
+            !isam_check(env, dat) && errno == EIO &&
             !isam_check_pair(&ops, base, &error) && errno == EIO,
             "invalid persisted schema");
         check(pwrite(fd, &saved, 1, pos) == 1, "restore stored schema");

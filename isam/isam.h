@@ -45,16 +45,11 @@ enum isam_component {
 };
 
 struct isam_error {
+    int cause;  /* Original errno. */
     enum isam_io_operation operation;
     enum isam_component component;
     off_t offset;
 };
-
-/* Inspect immediately after a failed call on this thread. The next
- * fallible call can invalidate the borrowed result. NULL means no
- * I/O diagnostic. Offset is the first untransferred byte for read
- * and write, -1 otherwise. Inspection leaves errno unchanged. */
-const struct isam_error *isam_last_error(void);
 
 /* Opaque abstract data types. Their representations are private. */
 struct isam_env;
@@ -63,6 +58,12 @@ struct isam_txn;
 struct isam_cursor;
 struct isam_schema;
 struct isam_index_def;
+
+/* The calling thread borrows the diagnostic until its next fallible
+ * call on p, thread exit or environment destruction. Inspection
+ * preserves errno. NULL means no I/O details are available. The offset is the
+ * first untransferred byte for reads and writes, -1 otherwise. */
+const struct isam_error *isam_last_error(const struct isam_env *p);
 
 #define ISAM_TXN_READ           UINT32_C(1)
 #define ISAM_TXN_WRITE          UINT32_C(2)
@@ -363,7 +364,9 @@ status_t isam_cursor_close(struct isam_cursor *p);
 /*
  * Validate data file metadata, geometry and slot states without reading
  * slot payloads. The caller must exclude writers.
+ * Use the backend and diagnostics of p (open or closed). The path
+ * names the data file directly, independent of the environment root.
  */
-status_t isam_check(const char *path);
+status_t isam_check(struct isam_env *p, const char *path);
 
 #endif

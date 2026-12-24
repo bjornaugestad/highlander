@@ -13,7 +13,6 @@ struct isam_cursor {
 
 struct isam_cursor *isam_cursor_new(void)
 {
-    isam_error_begin(-1);
     return calloc(1, sizeof(struct isam_cursor));
 }
 
@@ -35,7 +34,7 @@ status_t isam_cursor_open(struct isam_cursor *p, struct isam_file *file,
     assert(order == ISAM_CURSOR_ASCENDING ||
         order == ISAM_CURSOR_DESCENDING);
 
-    isam_error_begin(-1);
+    isam_env_clear_error(file->env);
     if (index_id != ISAM_INDEX_PHYSICAL)
         return fail(ENOTSUP);
 
@@ -54,7 +53,7 @@ status_t isam_cursor_close(struct isam_cursor *p)
     assert(p != NULL && p->file != NULL);
     assert(p->file->open_cursors > 0);
 
-    isam_error_begin(-1);
+    isam_env_clear_error(p->file->env);
     p->file->open_cursors--;
     p->file = NULL;
     return success;
@@ -72,8 +71,7 @@ status_t isam_cursor_find(
     assert(seek == ISAM_EQ || seek == ISAM_GT || seek == ISAM_GE ||
         seek == ISAM_LT || seek == ISAM_LE);
 
-    isam_error_begin(-1);
-    (void)p;
+    isam_env_clear_error(p->file->env);
     (void)key;
     (void)keylen;
     (void)seek;
@@ -185,7 +183,7 @@ status_t isam_cursor_get(
     assert(dest != NULL);
     assert(out_record_len != NULL);
 
-    isam_error_begin(-1);
+    isam_env_clear_error(p->file->env);
     if (p->record_id == 0)
         return fail(ENODATA);
 

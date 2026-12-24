@@ -89,6 +89,7 @@ $(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_check_internal.h is
 
 $(out)/isam_wrap_test: isam_wrap_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
+	    -Wl,--wrap=pthread_key_create,--wrap=pthread_setspecific \
 	    -Wl,--wrap=calloc,--wrap=malloc,--wrap=strdup,--wrap=asprintf \
 	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=flock,--wrap=close $(LDLIBS) -o $@
 

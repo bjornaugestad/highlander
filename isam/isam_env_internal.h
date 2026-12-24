@@ -4,6 +4,9 @@
 #include "isam_io.h"
 #include <pthread.h>
 
+void isam_env_clear_error(const struct isam_env *p);
+status_t isam_env_result(struct isam_env *p, status_t result);
+
 /* The open environment owns its path; the I/O table is borrowed. */
 const char *isam_env_get_path(const struct isam_env *p);
 const struct isam_io_ops *isam_env_get_io_ops(const struct isam_env *p);

@@ -8,6 +8,7 @@
  * descriptor matches idx_fd. Pass -1 when no index is open.
  * Report only the primary failure, never a cleanup failure. */
 void isam_error_begin(int idx_fd);
+const struct isam_error *isam_io_pending(void);
 status_t isam_io_failure(enum isam_io_operation operation,
     enum isam_component component);
 

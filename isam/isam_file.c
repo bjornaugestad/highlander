@@ -14,7 +14,6 @@
 
 struct isam_file *isam_file_new(void)
 {
-    isam_error_begin(-1);
     struct isam_file *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
@@ -51,7 +50,7 @@ static char *file_path_new(const char *directory, const char *name,
     return p;
 }
 
-status_t isam_file_create(
+static status_t create_file(
     struct isam_env *p,
     const char *name,
     const struct isam_schema *schema)
@@ -173,7 +172,7 @@ static status_t read_pair(struct isam_file *p, const struct isam_io_ops *ops,
     return success;
 }
 
-status_t isam_file_open(
+static status_t open_file(
     struct isam_file *p,
     struct isam_env *env,
     const char *name)
@@ -253,7 +252,7 @@ close_data:
     return fail(cause);
 }
 
-status_t isam_file_close(struct isam_file *p)
+static status_t close_file(struct isam_file *p)
 {
     assert(p != NULL);
     assert(p->dat_fd >= 0);
@@ -297,6 +296,33 @@ status_t isam_file_close(struct isam_file *p)
     return success;
 }
 
+status_t isam_file_create(struct isam_env *p, const char *name,
+    const struct isam_schema *schema)
+{
+    assert(p != NULL);
+    assert(name != NULL && *name != '\0');
+    assert(schema != NULL);
+
+    return isam_env_result(p, create_file(p, name, schema));
+}
+
+status_t isam_file_open(struct isam_file *p, struct isam_env *env,
+    const char *name)
+{
+    assert(p != NULL && env != NULL);
+    assert(name != NULL && *name != '\0');
+
+    return isam_env_result(env, open_file(p, env, name));
+}
+
+status_t isam_file_close(struct isam_file *p)
+{
+    assert(p != NULL && p->env != NULL);
+
+    struct isam_env *env = p->env;
+    return isam_env_result(env, close_file(p));
+}
+
 const struct isam_schema *isam_file_get_schema(const struct isam_file *p)
 {
     assert(p != NULL);
@@ -313,6 +339,7 @@ status_t isam_file_read_lock(const struct isam_file *p)
     assert(p != NULL && p->shared != NULL);
 
     isam_error_begin(p->idx_fd);
+    isam_env_clear_error(p->env);
     int rc = pthread_rwlock_rdlock(&p->shared->latch);
     return rc == 0 ? success : fail(rc);
 }
@@ -322,6 +349,7 @@ status_t isam_file_write_lock(const struct isam_file *p)
     assert(p != NULL && p->shared != NULL);
 
     isam_error_begin(p->idx_fd);
+    isam_env_clear_error(p->env);
     if (isam_env_is_readonly(p->env))
         return fail(EROFS);
 
@@ -338,5 +366,5 @@ status_t isam_file_unlock(const struct isam_file *p, status_t result)
         abort();
 
     errno = cause;
-    return result;
+    return result ? success : isam_env_result(p->env, result);
 }

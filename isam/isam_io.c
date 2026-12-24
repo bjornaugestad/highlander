@@ -5,19 +5,19 @@
 _Static_assert(CHAR_BIT == 8, "ISAM requires eight-bit bytes");
 _Static_assert(sizeof(off_t) >= 8, "ISAM requires large file support");
 
-static _Thread_local struct isam_error last_error;
+static _Thread_local struct isam_error pending_error;
 static _Thread_local int index_fd = -1;
 
-const struct isam_error *isam_last_error(void)
+const struct isam_error *isam_io_pending(void)
 {
-    return last_error.operation == ISAM_IO_NONE ? NULL : &last_error;
+    return pending_error.operation == ISAM_IO_NONE ? NULL : &pending_error;
 }
 
 void isam_error_begin(int idx_fd)
 {
     assert(idx_fd >= -1);
 
-    last_error.operation = ISAM_IO_NONE;
+    pending_error.operation = ISAM_IO_NONE;
     index_fd = idx_fd;
 }
 
@@ -28,7 +28,7 @@ status_t isam_io_failure(enum isam_io_operation operation,
     assert(operation != ISAM_IO_READ && operation != ISAM_IO_WRITE);
     assert(component >= ISAM_COMPONENT_DIR && component <= ISAM_COMPONENT_IDX);
 
-    last_error = (struct isam_error){ operation, component, -1 };
+    pending_error = (struct isam_error){ 0, operation, component, -1 };
     return failure;
 }
 
@@ -43,7 +43,7 @@ static status_t descriptor_failure(enum isam_io_operation operation,
 
     enum isam_component component = fd == index_fd
         ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT;
-    last_error = (struct isam_error){ operation, component, offset };
+    pending_error = (struct isam_error){ 0, operation, component, offset };
     return failure;
 }
 

@@ -641,7 +641,7 @@ exclusive ownership. When recovery state exists, reject shared
 open if recovery is required. Only an exclusive owner may recover.
 There is no persistent recovery indicator or WAL today.
 
-#### Thread-local I/O diagnostics (0051k3)
+#### I/O diagnostics by environment and thread (0051k3, 0051k4)
 
 CIS72-ERR-001 separates the system error from the operation and
 file involved. The compact iserrio encoding likely made both easy
@@ -650,11 +650,36 @@ instead of copying historical bit assignments. The application
 controls logging. No callback, log destination or message history
 is needed in the library.
 
-After a failed public call, isam_last_error() returns NULL without
-an I/O diagnostic or a borrowed const struct isam_error on this
-thread. Copy it before another fallible call or thread exit.
-Inspection preserves errno. The diagnostic names a backend operation
-and directory, data or index component. Open includes path resolution
+isam_last_error(env) returns the calling thread's I/O details for
+that environment, or NULL if unavailable. Copy the borrowed value
+before this thread's next fallible call on that environment, thread
+exit or isam_env_free(), whichever comes first. Inspection preserves
+errno. The cause field saves the original errno because a migration
+worker can encounter another error in the destination before it
+reports a source failure. A success or a logical rejection clears
+only the calling thread's entry for that environment. Constructors
+and schema operations have no environment and leave entries alone.
+A failed environment close can be inspected before free.
+
+Each environment reserves one pthread key at construction. Failure
+to create the key fails construction with the pthread error in errno.
+Allocate a slot only on the first I/O failure for each thread in
+that environment. If allocation or binding fails, preserve the
+primary error and return NULL on inspection. Retry on the next
+I/O failure. Register new slots under the environment mutex after
+releasing file latches. Subsequent access needs no registry lock.
+
+Deleting a key does not free its values. The environment owns the
+list and frees it at destruction after all users have stopped.
+This keeps a slot per thread that reported an I/O error, including
+workers that have exited. A new worker starts empty even if a
+thread ID was reused. No exit callback needs a live environment.
+The thread-local transfer state holds only temporary values for
+one non-reentrant call. Copy the primary failure to the calling
+thread's environment slot before returning to the application.
+
+The diagnostic names a backend operation and directory, data or
+index component. Open includes path resolution
 and checks performed by the open callback. Lock includes acquiring
 a component guard. Identify and size are distinct operations even
 when the POSIX backend uses fstat for both.
@@ -1195,7 +1220,9 @@ format changes were required for this milestone.
 
 ## ISAM-04: Read-only data file checker (0026)
 
-isam_check(path) opens an existing regular data file through the
+isam_check(env, path) uses the backend and diagnostics of an open
+or closed environment. The path remains literal and independent
+of the environment root. It opens a regular data file through the
 read-only io_ops mode. The POSIX backend uses O_RDONLY, O_CLOEXEC
 and O_NONBLOCK, and rejects nonregular files with EINVAL after
 fstat; this avoids blocking on a FIFO. Normal file open and create
@@ -1236,7 +1263,7 @@ and physical-order cursors in their respective tasks.
 ## ISAM-04: Standalone bcheck (0027)
 
 Historical CLI behavior through 0030e. See 0030f below for the
-current base-name interface. isam_check(path) remains data-only.
+current base-name interface. isam_check(env, path) remains data-only.
 
 Build the utility with make bcheck (also included in make all and
 make check). It is placed in .build/$(TOOLCHAIN)/$(BUILD)/bcheck
@@ -1276,7 +1303,7 @@ detect. There is no rollback or power-loss guarantee yet.
 Evidence: check_record_update() in isam_test.c verifies exact bytes,
 short writes, reopen/readback, unchanged neighbor and geometry,
 absent IDs, invalid state, size/read/write errors, partial payload
-writes and retry. The test also runs isam_check() after the update.
+writes and retry. The test also runs isam_check(env, path) after the update.
 
 ## ISAM-04: Fixed-length record deletion (0029, revised 0051g)
 
@@ -1592,7 +1619,7 @@ check_persistence() reuses an ID after the writer process exits.
 
 C-ISAM 7.2 A-5 to A-7 shows checks of both free lists and an
 optional repair. See CIS72-ALLOC-004. Keep repair separate. Use
-the base name for bcheck and preserve isam_check(path) for checking
+the base name for bcheck and preserve isam_check(env, path) for checking
 a physical data file alone. The caller must exclude writers.
 
 Use private, initially empty bitsets indexed from 1. Mark each

@@ -7,6 +7,7 @@
 #include "isam_check_internal.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
+#include "isam_env_internal.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -85,12 +86,13 @@ status_t isam_check_io(const struct isam_io_ops *ops, const char *path)
     return success;
 }
 
-status_t isam_check(const char *path)
+status_t isam_check(struct isam_env *p, const char *path)
 {
+    assert(p != NULL);
     assert(path != NULL);
     assert(*path != '\0');
 
-    return isam_check_io(isam_io_posix_ops(), path);
+    return isam_env_result(p, isam_check_io(isam_env_get_io_ops(p), path));
 }
 
 static status_t check_index(const struct isam_io_ops *ops, int dat_fd,

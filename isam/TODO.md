@@ -329,6 +329,8 @@ bcheck coverage and corruption tests with each persistent structure.
       the temporary write freeze in HI-CON-006.
 - [x] 0051k3: Report thread-local I/O diagnostics (HI-ERR-001).
       Preserve errno and primary context through cleanup.
+- [x] 0051k4: Isolate I/O details by environment and thread.
+      Save the original errno and cover both dimensions (HI-ERR-001).
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
       Retain failures until environment free (HI-ENV-002).

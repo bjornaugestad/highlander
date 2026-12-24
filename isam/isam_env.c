@@ -8,24 +8,40 @@
 #include <limits.h>
 #include <unistd.h>
 
+struct error_slot {
+    struct isam_error error;
+    struct error_slot *next;
+};
+
 struct isam_env {
     char *path;
     int directory_fd;
     bool readonly;
     const struct isam_io_ops *ops;
     pthread_mutex_t mutex;
+    pthread_key_t error_key;
+    struct error_slot *errors;
     struct isam_shared_file *files;
 };
 
 struct isam_env *isam_env_new(void)
 {
-    isam_error_begin(-1);
     struct isam_env *p = calloc(1, sizeof *p);
     if (p == NULL)
         return NULL;
 
     int rc = pthread_mutex_init(&p->mutex, NULL);
     if (rc != 0) {
+        free(p);
+        errno = rc;
+        return NULL;
+    }
+
+    rc = pthread_key_create(&p->error_key, NULL);
+    if (rc != 0) {
+        if (pthread_mutex_destroy(&p->mutex) != 0)
+            abort();
+
         free(p);
         errno = rc;
         return NULL;
@@ -41,10 +57,90 @@ void isam_env_free(struct isam_env *p)
     assert(p->path == NULL);
     assert(p->files == NULL);
 
+    if (pthread_key_delete(p->error_key) != 0)
+        abort();
+
+    while (p->errors != NULL) {
+        struct error_slot *slot = p->errors;
+        p->errors = slot->next;
+        free(slot);
+    }
+
     if (pthread_mutex_destroy(&p->mutex) != 0)
         abort();
 
     free(p);
+}
+
+const struct isam_error *isam_last_error(const struct isam_env *p)
+{
+    assert(p != NULL);
+
+    const struct error_slot *slot = pthread_getspecific(p->error_key);
+    if (slot == NULL || slot->error.operation == ISAM_IO_NONE)
+        return NULL;
+
+    return &slot->error;
+}
+
+void isam_env_clear_error(const struct isam_env *p)
+{
+    assert(p != NULL);
+
+    struct error_slot *slot = pthread_getspecific(p->error_key);
+    if (slot != NULL)
+        slot->error.operation = ISAM_IO_NONE;
+}
+
+/* Called only after releasing the pair latch and registry mutex.
+ * The thread owns the contents. The environment owns the allocation,
+ * even if the thread exits before the environment is destroyed. */
+static struct error_slot *new_slot(struct isam_env *p)
+{
+    assert(p != NULL);
+
+    struct error_slot *slot = malloc(sizeof *slot);
+    if (slot == NULL)
+        return NULL;
+
+    if (pthread_setspecific(p->error_key, slot) != 0) {
+        free(slot);
+        return NULL;
+    }
+
+    if (pthread_mutex_lock(&p->mutex) != 0)
+        abort();
+
+    slot->next = p->errors;
+    p->errors = slot;
+    if (pthread_mutex_unlock(&p->mutex) != 0)
+        abort();
+
+    return slot;
+}
+
+status_t isam_env_result(struct isam_env *p, status_t result)
+{
+    assert(p != NULL);
+    assert(result == success || result == failure);
+
+    int cause = errno;
+    const struct isam_error *error = result ? NULL : isam_io_pending();
+    if (error == NULL) {
+        isam_env_clear_error(p);
+    } else {
+        struct error_slot *slot = pthread_getspecific(p->error_key);
+        if (slot == NULL)
+            slot = new_slot(p);
+
+        if (slot != NULL) {
+            slot->error = *error;
+            slot->error.cause = cause;
+        }
+    }
+
+    errno = cause;
+    return result;
 }
 
 static status_t open_env(struct isam_env *p, const char *path, bool readonly)
@@ -86,7 +182,7 @@ status_t isam_env_open(struct isam_env *p, const char *path)
     assert(p != NULL && p->path == NULL);
     assert(path != NULL && *path != '\0');
 
-    return open_env(p, path, false);
+    return isam_env_result(p, open_env(p, path, false));
 }
 
 status_t isam_env_open_readonly(struct isam_env *p, const char *path)
@@ -94,7 +190,7 @@ status_t isam_env_open_readonly(struct isam_env *p, const char *path)
     assert(p != NULL && p->path == NULL);
     assert(path != NULL && *path != '\0');
 
-    return open_env(p, path, true);
+    return isam_env_result(p, open_env(p, path, true));
 }
 
 bool isam_env_is_readonly(const struct isam_env *p)
@@ -115,9 +211,10 @@ status_t isam_env_close(struct isam_env *p)
     free(p->path);
     p->path = NULL;
     if (close(p->directory_fd) == -1)
-        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
+        return isam_env_result(p,
+            isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DIR));
 
-    return success;
+    return isam_env_result(p, success);
 }
 
 const char *isam_env_get_path(const struct isam_env *p)

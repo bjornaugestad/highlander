@@ -2,6 +2,7 @@
 #include "isam.h"
 #include "isam_check_internal.h"
 #include <assert.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +20,10 @@
 } while (0)
 
 /* One operation at a time. Let cleanup calls through after the fault. */
-enum call { CALLOC, MALLOC, STRDUP, ASPRINTF, FSTAT, FSYNC, FLOCK, CLOSE };
+enum call {
+    CALLOC, MALLOC, STRDUP, ASPRINTF, KEY_CREATE, SET_SPECIFIC,
+    FSTAT, FSYNC, FLOCK, CLOSE
+};
 static enum call target;
 static size_t remaining;
 
@@ -49,6 +53,8 @@ int __real_fstat(int, struct stat *);
 int __real_fsync(int);
 int __real_flock(int, int);
 int __real_close(int);
+int __real_pthread_key_create(pthread_key_t *, void (*)(void *));
+int __real_pthread_setspecific(pthread_key_t, const void *);
 
 void *__wrap_calloc(size_t, size_t);
 void *__wrap_malloc(size_t);
@@ -58,6 +64,22 @@ int __wrap_fstat(int, struct stat *);
 int __wrap_fsync(int);
 int __wrap_flock(int, int);
 int __wrap_close(int);
+int __wrap_pthread_key_create(pthread_key_t *, void (*)(void *));
+int __wrap_pthread_setspecific(pthread_key_t, const void *);
+
+int __wrap_pthread_key_create(pthread_key_t *key, void (*destroy)(void *))
+{
+    assert(key != NULL);
+
+    return inject(KEY_CREATE) ? EAGAIN : __real_pthread_key_create(key, destroy);
+}
+
+int __wrap_pthread_setspecific(pthread_key_t key, const void *value)
+{
+    assert(value != NULL);
+
+    return inject(SET_SPECIFIC) ? ENOMEM : __real_pthread_setspecific(key, value);
+}
 
 void *__wrap_calloc(size_t count, size_t size)
 {
@@ -127,13 +149,14 @@ int __wrap_close(int fd)
     return result;
 }
 
-static void check_context(enum isam_io_operation operation,
+static void check_context(const struct isam_env *env,
+    enum isam_io_operation operation,
     enum isam_component component)
 {
-    assert(operation != ISAM_IO_NONE);
+    assert(env != NULL && operation != ISAM_IO_NONE);
 
-    const struct isam_error *e = isam_last_error();
-    CHECK(e && e->operation == operation && e->component == component);
+    const struct isam_error *e = isam_last_error(env);
+    CHECK(e && e->cause == EIO && e->operation == operation && e->component == component);
     CHECK(e->offset == -1);
 }
 
@@ -167,16 +190,22 @@ int main(void)
     CHECK(snprintf(idx, sizeof idx, "%s.idx", base) > 0);
 
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_env_new());
+    EXPECT_FAILURE(KEY_CREATE, 1, EAGAIN, isam_env_new());
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_new());
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_schema_new(4, 4));
     struct isam_env *env = isam_env_new();
     struct isam_file *file = isam_file_new();
     struct isam_schema *schema = isam_schema_new(4, 4);
     CHECK(env != NULL && file != NULL && schema != NULL);
+    /* Missing storage for a diagnostic must not replace the actual error. */
+    EXPECT_FAILURE(MALLOC, 1, ENOENT, isam_env_open(env, dat));
+    CHECK(!isam_last_error(env));
+    EXPECT_FAILURE(SET_SPECIFIC, 1, ENOENT, isam_env_open(env, dat));
+    CHECK(!isam_last_error(env));
     EXPECT_FAILURE(FLOCK, 1, EIO, isam_env_open_readonly(env, directory));
-    check_context(ISAM_IO_LOCK, ISAM_COMPONENT_DIR);
+    check_context(env, ISAM_IO_LOCK, ISAM_COMPONENT_DIR);
     EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_open(env, directory));
-    CHECK(!isam_last_error());
+    CHECK(!isam_last_error(env));
     CHECK(isam_env_open(env, directory));
 
     uint32_t index_id = 77;
@@ -203,13 +232,13 @@ int main(void)
 
     for (size_t i = 1; i <= 4; i++) {
         EXPECT_FAILURE(FSTAT, i, EIO, isam_file_open(file, env, "test"));
-        check_context(i <= 2 ? ISAM_IO_IDENTIFY : ISAM_IO_SIZE,
+        check_context(env, i <= 2 ? ISAM_IO_IDENTIFY : ISAM_IO_SIZE,
             i % 2 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
     }
 
     for (size_t i = 1; i <= 2; i++) {
         EXPECT_FAILURE(FLOCK, i, EIO, isam_file_open(file, env, "test"));
-        check_context(ISAM_IO_LOCK, i == 1 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
+        check_context(env, ISAM_IO_LOCK, i == 1 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
     }
 
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
@@ -219,7 +248,7 @@ int main(void)
     for (size_t i = 1; i <= 4; i++) {
         CHECK(isam_file_open(file, env, "test"));
         EXPECT_FAILURE(CLOSE, i, EIO, isam_file_close(file));
-        check_context(ISAM_IO_CLOSE, i % 2 ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT);
+        check_context(env, ISAM_IO_CLOSE, i % 2 ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT);
     }
 
     /* Schema, record bitset and page bitset. */
@@ -229,7 +258,7 @@ int main(void)
     check_posix(dat);
     CHECK(isam_check_pair(ops, base, &error));
     EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_close(env));
-    check_context(ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
+    check_context(env, ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
     CHECK(isam_env_open_readonly(env, directory));
     CHECK(isam_env_close(env));
     isam_file_free(file);
