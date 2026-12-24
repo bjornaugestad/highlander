@@ -4,10 +4,14 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <unistd.h>
 
 struct isam_env {
     char *path;
+    int directory_fd;
+    bool readonly;
     const struct isam_io_ops *ops;
     pthread_mutex_t mutex;
     struct isam_shared_file *files;
@@ -42,25 +46,54 @@ void isam_env_free(struct isam_env *p)
     free(p);
 }
 
+static status_t open_env(struct isam_env *p, const char *path, bool readonly)
+{
+    assert(p != NULL && p->path == NULL);
+    assert(path != NULL && *path != '\0');
+
+    char resolved[PATH_MAX];
+    if (realpath(path, resolved) == NULL)
+        return failure;
+
+    int fd = open(resolved, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd == -1)
+        return failure;
+
+    if (isam_lock_fd(fd, readonly))
+        p->path = strdup(resolved);
+
+    if (p->path == NULL) {
+        int cause = errno;
+        (void)close(fd);
+        return fail(cause);
+    }
+
+    p->directory_fd = fd;
+    p->readonly = readonly;
+    return success;
+}
+
 status_t isam_env_open(struct isam_env *p, const char *path)
 {
-    assert(p != NULL);
-    assert(p->path == NULL);
-    assert(path != NULL);
-    assert(*path != '\0');
+    assert(p != NULL && p->path == NULL);
+    assert(path != NULL && *path != '\0');
 
-    struct stat st;
-    if (stat(path, &st) != 0)
-        return failure;
+    return open_env(p, path, false);
+}
 
-    if (!S_ISDIR(st.st_mode))
-        return fail(ENOTDIR);
+status_t isam_env_open_readonly(struct isam_env *p, const char *path)
+{
+    assert(p != NULL && p->path == NULL);
+    assert(path != NULL && *path != '\0');
 
-    p->path = strdup(path);
-    if (p->path == NULL)
-        return failure;
+    return open_env(p, path, true);
+}
 
-    return success;
+bool isam_env_is_readonly(const struct isam_env *p)
+{
+    assert(p != NULL && p->path != NULL);
+
+    return p->readonly;
 }
 
 status_t isam_env_close(struct isam_env *p)
@@ -72,6 +105,9 @@ status_t isam_env_close(struct isam_env *p)
 
     free(p->path);
     p->path = NULL;
+    if (close(p->directory_fd) == -1)
+        return failure;
+
     return success;
 }
 
@@ -100,6 +136,7 @@ void isam_env_set_io_ops(struct isam_env *p, const struct isam_io_ops *ops)
     assert(ops->open != NULL && ops->close != NULL && ops->unlink != NULL);
     assert(ops->read_at != NULL && ops->write_at != NULL);
     assert(ops->identify != NULL);
+    assert(ops->pin != NULL && ops->unpin != NULL);
     assert(ops->get_size != NULL && ops->sync != NULL);
 
     p->ops = ops;
@@ -110,12 +147,14 @@ static bool same(struct isam_io_identity a, struct isam_io_identity b)
     return a.device == b.device && a.inode == b.inode;
 }
 
-/* Called with the registry locked. No backend calls under this lock. */
+/* Called with the registry locked. Only nonblocking ownership hooks. */
 static struct isam_shared_file *claim(struct isam_env *p,
-    struct isam_io_identity dat, struct isam_io_identity idx)
+    struct isam_io_identity dat, struct isam_io_identity idx,
+    int dat_fd, int idx_fd)
 {
     assert(p != NULL && p->path != NULL);
     assert(!same(dat, idx));
+    assert(dat_fd >= 0 && idx_fd >= 0);
 
     for (struct isam_shared_file *s = p->files; s; s = s->next) {
         bool data_match = same(s->dat, dat);
@@ -144,6 +183,24 @@ static struct isam_shared_file *claim(struct isam_env *p,
     if (rc != 0) {
         free(s);
         errno = rc;
+        return NULL;
+    }
+
+    const struct isam_io_ops *ops = p->ops;
+    s->dat_guard = ops->pin(ops->context, dat_fd, p->readonly);
+    if (s->dat_guard >= 0)
+        s->idx_guard = ops->pin(ops->context, idx_fd, p->readonly);
+
+    if (s->dat_guard < 0 || s->idx_guard < 0) {
+        int cause = errno;
+        if (s->dat_guard >= 0)
+            (void)ops->unpin(ops->context, s->dat_guard);
+
+        if (pthread_rwlock_destroy(&s->latch) != 0)
+            abort();
+
+        free(s);
+        errno = cause;
         return NULL;
     }
 
@@ -178,14 +235,14 @@ struct isam_shared_file *isam_env_attach(struct isam_env *p,
         return NULL;
     }
 
-    struct isam_shared_file *s = claim(p, dat, idx);
+    struct isam_shared_file *s = claim(p, dat, idx, dat_fd, idx_fd);
     if (pthread_mutex_unlock(&p->mutex) != 0)
         abort();
 
     return s;
 }
 
-void isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
+status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
 {
     assert(p != NULL && p->path != NULL);
     assert(shared != NULL);
@@ -195,6 +252,7 @@ void isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
 
     assert(shared->references > 0);
 
+    int cause = 0;
     shared->references--;
     if (shared->references == 0) {
         struct isam_shared_file **link = &p->files;
@@ -205,6 +263,13 @@ void isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
         }
 
         *link = shared->next;
+        const struct isam_io_ops *ops = p->ops;
+        if (!ops->unpin(ops->context, shared->idx_guard))
+            cause = errno;
+
+        if (!ops->unpin(ops->context, shared->dat_guard) && cause == 0)
+            cause = errno;
+
         if (pthread_rwlock_destroy(&shared->latch) != 0)
             abort();
 
@@ -213,4 +278,6 @@ void isam_env_detach(struct isam_env *p, struct isam_shared_file *shared)
 
     if (pthread_mutex_unlock(&p->mutex) != 0)
         abort();
+
+    return cause ? fail(cause) : success;
 }

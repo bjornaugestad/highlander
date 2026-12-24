@@ -516,8 +516,8 @@ Subdirectories must exist. The OS resolves repeated separators,
 dot, dot-dot and symbolic links. No containment is
 promised, and the caller is responsible for trusted paths. A leading
 slash in name does not override the environment prefix. Both strings
-must be nonempty; use "." for the current directory. Keep the working
-directory stable while using a relative environment path.
+must be nonempty. In 0051k2 resolve the environment directory at
+open so later working directory changes cannot redirect access.
 
 Create validates the schema and encodes the header before creating
 the file exclusively. It writes exactly the header and closes the
@@ -564,18 +564,12 @@ one environment. No such transaction is implemented yet.
 
 ### Concurrency and administration (0044a2)
 
-This revises 0044a. One process owns a live environment. Other
-processes can use the application service or a separate snapshot.
-This deliberately limits the direct multi-program access described
-in C-ISAM 7.2 (4-11 to 4-12). The Beep design routes requests through
-beepdbd. A single owner lets its workers share ordinary process-local
-state and lets recovery start with fresh state after process death.
-Enforce ownership across processes before recovery or normal use.
-For in-process operation locking see 0051l. See also 0051j9.
+The current ownership rule is 0051k2 below. Earlier single-owner
+rules still apply to writers. For operation latches see 0051l.
 
 ### Independent environments and failures (0051j9)
 
-**Decision, pending implementation.** Keep the registry, its mutex
+**Decision, updated in 0051k2.** Keep the registry, its mutex
 and each logical file's latch in one isam_env. Multiple instances
 can serve independent database areas in one process, including a
 migration source and destination. Each has its own configuration,
@@ -584,24 +578,70 @@ process_start(), process-wide file registry or global failure list.
 The application owns schema conversion and cutover. There is no
 cross-environment commit.
 
-#### Ownership (0051k2)
+#### Shared readers or one writer (0051k2)
 
-Extend 0044a2 and HI-CON-004 to competing instances in the same
-process. Acquire exclusive ownership of the database area before
-recovery or ordinary access. Release it on environment close after
-workers and handles have drained. A competing open returns EBUSY.
-Independent registries cannot safely admit the same physical file
-under different names. A directory claim alone cannot exclude
-shared components reached through links from another directory.
+C-ISAM 7.2 separates access (1-32, Figure 1-14) from exclusive
+use (1-33 and 4-8, ISEXCLLOCK until isclose). ISINPUT allows
+read-only access. C-ISAM also supports concurrent programs using
+record locks (4-11 to 4-12). Keeping the choices separate likely
+let programs avoid unnecessary exclusion. Our latches and future
+transaction state belong to one instance. We can share immutable
+data across instances but cannot coordinate independent writers
+or let external readers observe a writer's intermediate changes.
 
-Before implementation, demonstrate exclusion between two instances
-and two processes, including aliases. Review how the backend binds
-ownership to the opened objects, deals with overlapping paths and
-releases claims after a failed open or owner death. Do not depend
-on path spelling, a check followed by a separate claim, or a lock
-that treats all handles in one process as the same owner.
+This revises 0044a2 and 0051j9. Use isam_env_open() for exclusive
+read/write ownership. Use isam_env_open_readonly() for shared
+read-only ownership. The same rule applies within and across
+processes. Query an open instance with isam_env_is_readonly().
+Never convert a lock. Drain handles and close before changing
+modes. A failed open leaves a reusable closed object. Close
+consumes ownership even when reporting a late close error.
 
-#### Diagnostics (0051k3)
+On local Linux each instance independently opens the resolved
+directory with O_DIRECTORY and O_CLOEXEC. Use flock(2) with
+LOCK_NB and either LOCK_SH or LOCK_EX. Map EWOULDBLOCK to EBUSY.
+Keep other errors. An open file description gives independent
+claims even in one process. Directory locking needs no lock file
+or write access on a read-only mount. Whole-object claims require
+no byte ranges. No ownership syscall is needed per record.
+
+Directory aliases reach the same lock. Distinct directories can
+still name the same components. Before reading mutable metadata,
+the first attachment pins both actual descriptors in data then
+index order. POSIX duplicates each with F_DUPFD_CLOEXEC and takes
+the corresponding flock. Each duplicate shares its original open
+description. Other handles in the same instance share these two
+guards until the last detach, including pending validation. Failed
+setup unwinds partial claims. This costs one directory descriptor
+per instance and two guards per active pair.
+
+The registry mutex serializes publication and removal. Only the
+internal nonblocking pin and unpin hooks run under it. They must
+never wait for another owner, perform data transfers or reenter
+ISAM. Ordinary open, metadata validation, worker I/O and latch
+waits stay outside the mutex. The operation latch still protects
+workers sharing a writable instance.
+
+Locks are advisory. Use cooperating programs on local filesystems.
+Keep paths stable, use one common root for the entire database and
+exclude external creation, replacement and maintenance. No subtree
+lock or directory scan is implied. Component locks protect active
+pairs across roots, not unopened aliases or an offline copy made
+through another root. After fork, inherited open descriptions can
+retain locks until exec or exit. Do not use inherited handles.
+
+The bcheck CLI takes shared locks on the containing directory and
+both components. The benchmark releases its writer around the CLI.
+Low-level checks still require caller exclusion. Check a consistent
+copy or use the owner for online administration.
+
+**Status:** Implemented for the current pair. No disk changes.
+A future temporary freeze of a writer (HI-CON-006) must retain
+exclusive ownership. When recovery state exists, reject shared
+open if recovery is required. Only an exclusive owner may recover.
+There is no persistent recovery indicator or WAL today.
+
+#### Diagnostics (0051k3, planned)
 
 CIS72-ERR-001 supplies the useful distinction between cause,
 operation and component. Packing the latter two likely saved space
@@ -618,7 +658,7 @@ library call. Inspection must preserve errno. No logging callback,
 log destination, rotation or message history in libisam. The caller
 decides what to log. Review the accessor and field types in 0051k3.
 
-#### Failure lifetime (0051m)
+#### Failure lifetime (0051m, planned)
 
 Extend the active-only list in 0051k. Once HI-IDX-005 applies,
 mark the existing entry before releasing access. Keep the first
@@ -871,8 +911,8 @@ mutex, find the exact ordered pair or create a list entry. Reject
 any other overlap, including reversed roles, with EBUSY. Pin the
 entry before releasing the mutex. The list contains active pairs
 only. A linear search costs one scan per open or final detach and
-adds no lookup to record access. Never acquire a pair latch or do
-backend I/O while holding the registry mutex.
+adds no lookup to record access. Never acquire a pair latch or
+transfer data under the registry mutex. See 0051k2 for guard hooks.
 
 Hold the pair's read latch across validation of both components.
 On failure drop the reference, close both descriptors and report the

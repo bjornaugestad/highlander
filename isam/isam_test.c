@@ -55,10 +55,11 @@ static void check_env(void)
     check(isam_env_close(second) == success, "close second env");
     check(rmdir(directory) == 0, "rmdir failed");
     check_open_error(second, directory, ENOENT);
+    check_open_error(second, ".", EBUSY);
+    check(isam_env_close(first) == success, "close first env");
     check(isam_env_open(second, ".") == success, "reopen second env");
     check(isam_env_close(second) == success, "close reopened env");
     isam_env_free(second);
-    check(isam_env_close(first) == success, "close first env");
     isam_env_free(first);
 
     status_t result = isam_check(filename);
@@ -3898,7 +3899,7 @@ static void read_stored_schema(const char *directory, bool sparse)
 
     struct isam_env *env = isam_env_new();
     struct isam_file *file = isam_file_new();
-    check(env && file && isam_env_open(env, directory) &&
+    check(env && file && isam_env_open_readonly(env, directory) &&
         isam_file_open(file, env, "data"), "schema reader open");
     const struct isam_schema *schema = isam_file_get_schema(file);
     check(schema && isam_schema_get_min_len(schema) == 8 &&
@@ -4189,7 +4190,9 @@ static void check_stored_definitions(const char *program)
     check(isam_check_pair(&reader, base, &error) && !read_fault.interrupts &&
         isam_file_open(file, env, "data"), "all slots and short reads");
     check(isam_file_close(file) == success, "close full schema");
+    check(isam_env_close(env) == success, "release schema directory");
     run_persistence_process(program, "--schema-full", dir);
+    check(isam_env_open(env, dir) == success, "reclaim schema directory");
 
     /* Simulate gaps in a disposable file until drop is implemented. */
     fd = open(dat, O_RDWR);
@@ -4206,7 +4209,9 @@ static void check_stored_definitions(const char *program)
 
     check(close(fd) == 0 && isam_check_pair(&ops, base, &error),
         "check schema with gaps");
+    check(isam_env_close(env) == success, "release schema directory");
     run_persistence_process(program, "--schema-sparse", dir);
+    check(isam_env_open(env, dir) == success, "reclaim schema directory");
     check_roots(base, dat, idx, env);
     check(unlink(dat) == 0 && unlink(idx) == 0, "remove sparse schema");
     puts("ISAM schema discovery across exec, full and sparse: OK");

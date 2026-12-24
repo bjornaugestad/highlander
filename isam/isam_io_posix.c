@@ -1,9 +1,43 @@
 #include "isam_io.h"
+#include "isam_env_internal.h"
+#include <sys/file.h>
 #include <assert.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+status_t isam_lock_fd(int fd, bool readonly)
+{
+    assert(fd >= 0);
+
+    int mode = readonly ? LOCK_SH : LOCK_EX;
+    if (flock(fd, mode | LOCK_NB) == -1)
+        return errno == EWOULDBLOCK ? fail(EBUSY) : failure;
+
+    return success;
+}
+
+/* A duplicate keeps the first open description locked even if its
+ * original worker closes before the other handles in this pair. */
+static int posix_pin(void *context, int fd, bool readonly)
+{
+    assert(fd >= 0);
+
+    (void)context;
+    int guard = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (guard == -1)
+        return -1;
+
+    if (!isam_lock_fd(guard, readonly)) {
+        int cause = errno;
+        (void)close(guard);
+        errno = cause;
+        return -1;
+    }
+
+    return guard;
+}
 
 static status_t posix_open(
     void *context,
@@ -174,6 +208,8 @@ const struct isam_io_ops *isam_io_posix_ops(void)
         .read_at = posix_read_at,
         .write_at = posix_write_at,
         .identify = posix_identify,
+        .pin = posix_pin,
+        .unpin = posix_close,
         .get_size = posix_get_size,
         .sync = posix_sync
     };

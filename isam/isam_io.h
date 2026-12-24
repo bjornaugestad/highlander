@@ -61,6 +61,10 @@ struct isam_io_ops {
         size_t srclen,
         size_t *out_nwritten);
     status_t (*identify)(void *context, int fd, struct isam_io_identity *out);
+    /* Nonblocking ownership primitives only. Called under the registry
+     * mutex. Pin returns a separate guard lasting until unpin. */
+    int (*pin)(void *context, int fd, bool readonly);
+    status_t (*unpin)(void *context, int guard);
     status_t (*get_size)(void *context, int fd, off_t *out_size);
     status_t (*sync)(void *context, int fd);
 };

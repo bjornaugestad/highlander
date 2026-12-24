@@ -1116,10 +1116,10 @@ Explicit dirty reads opt out of isolation as specified in HI-CON-007.
 
 #### HI-CON-004 Owner death and recovery
 
-While one process owns the environment, a second process must fail
-to open it directly without changing its files. Verify handover
-after close. Kill the owner during an uncommitted change and again
-after an acknowledged commit. Recover under exclusive ownership.
+For shared readers and exclusive writers see HI-ENV-001. A
+conflicting owner must fail without changing any files. Test
+handover after close. Kill the writer during an uncommitted change
+and again after an acknowledged commit. Recover exclusively.
 Interrupt a rebuild, restart and repeat recovery. Compare live
 records, ID state, free slots and ordered indexes with the committed
 reference state. Check that a new owner can resume writes safely.
@@ -1138,6 +1138,8 @@ access to the affected files for the duration of maintenance.
 
 #### HI-CON-006 Read-only transition
 
+This future freeze retains the exclusive claim. It is separate
+from opening a shared read-only environment in HI-ENV-001.
 Pause a writer and request read-only mode. Reject new writes while
 the existing writer drains. Test both commit and rollback. Report
 success only once no writer remains. Reads must continue. Verify
@@ -1268,24 +1270,39 @@ external integers. isrecnum is a record number, not an I/O offset.
 The log memo layout includes LG_ISERRIO (D-10 to D-11). These
 definitions do not specify thread isolation or a logging policy.
 
-The following cases are acceptance criteria, pending implementation.
+HI-ENV-001 covers 0051k2. The later cases remain planned.
 
 ### HI-ENV-001 — ownership and isolation (0051k2)
 
-Revise check_env() in isam_test.c first. It currently accepts two
-simultaneous opens of ".". Require EBUSY on the second and success
-after the first closes. Keep the independent directory case.
-Race two owners using aliases, in one process and across exec.
-Hold the winning claim until the loser returns. Require exactly
-one winner and no changes to database contents by the loser.
-Test failed setup, clean handover and owner death separately.
+| Existing directory owners | New read-only | New read/write |
+| --- | --- | --- |
+| None | Success | Success |
+| One or more read-only | Success | EBUSY |
+| One read/write | EBUSY | EBUSY |
 
-Try distinct roots exposing a shared physical component through
-hard links, symbolic links or nested paths. Reject conflicting
-access before reading mutable state or writing. Exercise the same
-names in unrelated roots. Migrate records between different
-schemas and verify the source is unchanged. Closing one instance
-must leave the other operational.
+Apply the matrix to separate opens in one or more processes.
+Keep the winner open until both contenders have returned.
+Use directory aliases and repeat after exec. After one of two
+readers closes, the writer must still fail. Verify handover on
+last close, including a failed close that consumed its descriptor.
+Kill an idle writer and reclaim both directory and pair. Test
+recovery from interrupted mutations separately in HI-CON-004.
+
+Read-only mode requires O_RDONLY for both components and no
+creation of side files. Verify schema discovery, get and cursor
+access. Reject create, insert, update, delete, unique ID allocation
+and raising the next ID with EROFS. Check unchanged outputs, data
+and next ID. Reopen the same closed object in the other mode.
+
+Use two roots, nested paths, hard links and symbolic links.
+Before metadata reads reject conflicting active claims on either
+component. Verify the second worker retains both guards after
+the first closes. Inject failure at each claim and guard close,
+then retry. Test the CLI with shared and exclusive owners.
+See check_env(), isam_handles_test, isam_wrap_test and
+bcheck_test.sh. Copy a record between different schemas under
+the same table name in independent directories. Remove write
+permissions on the source and verify both records after the copy.
 
 ### HI-ERR-001 — error context (0051k3)
 

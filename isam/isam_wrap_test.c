@@ -19,7 +19,7 @@
 } while (0)
 
 /* One operation at a time. Let cleanup calls through after the fault. */
-enum call { CALLOC, MALLOC, STRDUP, ASPRINTF, FSTAT, FSYNC, CLOSE };
+enum call { CALLOC, MALLOC, STRDUP, ASPRINTF, FSTAT, FSYNC, FLOCK, CLOSE };
 static enum call target;
 static size_t remaining;
 
@@ -38,7 +38,7 @@ static bool inject(enum call call)
     if (remaining == 0 || call != target || --remaining != 0)
         return false;
 
-    errno = call == FSTAT || call == FSYNC || call == CLOSE ? EIO : ENOMEM;
+    errno = call >= FSTAT ? EIO : ENOMEM;
     return true;
 }
 
@@ -47,6 +47,7 @@ void *__real_malloc(size_t);
 char *__real_strdup(const char *);
 int __real_fstat(int, struct stat *);
 int __real_fsync(int);
+int __real_flock(int, int);
 int __real_close(int);
 
 void *__wrap_calloc(size_t, size_t);
@@ -55,6 +56,7 @@ char *__wrap_strdup(const char *);
 int __wrap_asprintf(char **, const char *, ...);
 int __wrap_fstat(int, struct stat *);
 int __wrap_fsync(int);
+int __wrap_flock(int, int);
 int __wrap_close(int);
 
 void *__wrap_calloc(size_t count, size_t size)
@@ -102,6 +104,13 @@ int __wrap_fsync(int fd)
     assert(fd >= 0);
 
     return inject(FSYNC) ? -1 : __real_fsync(fd);
+}
+
+int __wrap_flock(int fd, int op)
+{
+    assert(fd >= 0);
+
+    return inject(FLOCK) ? -1 : __real_flock(fd, op);
 }
 
 int __wrap_close(int fd)
@@ -154,6 +163,7 @@ int main(void)
     struct isam_file *file = isam_file_new();
     struct isam_schema *schema = isam_schema_new(4, 4);
     CHECK(env != NULL && file != NULL && schema != NULL);
+    EXPECT_FAILURE(FLOCK, 1, EIO, isam_env_open_readonly(env, directory));
     EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_open(env, directory));
     CHECK(isam_env_open(env, directory));
 
@@ -182,10 +192,17 @@ int main(void)
     for (size_t i = 1; i <= 4; i++)
         EXPECT_FAILURE(FSTAT, i, EIO, isam_file_open(file, env, "test"));
 
+    for (size_t i = 1; i <= 2; i++)
+        EXPECT_FAILURE(FLOCK, i, EIO, isam_file_open(file, env, "test"));
+
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     EXPECT_FAILURE(MALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     CHECK(isam_file_open(file, env, "test"));
     CHECK(isam_file_close(file));
+    for (size_t i = 3; i <= 4; i++) {
+        CHECK(isam_file_open(file, env, "test"));
+        EXPECT_FAILURE(CLOSE, i, EIO, isam_file_close(file));
+    }
 
     /* Schema, record bitset and page bitset. */
     for (size_t i = 1; i <= 3; i++)
@@ -193,6 +210,8 @@ int main(void)
 
     check_posix(dat);
     CHECK(isam_check_pair(ops, base, &error));
+    EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_close(env));
+    CHECK(isam_env_open_readonly(env, directory));
     CHECK(isam_env_close(env));
     isam_file_free(file);
     isam_env_free(env);

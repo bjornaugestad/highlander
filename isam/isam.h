@@ -136,8 +136,13 @@ const struct isam_key_part *isam_index_def_get_part(
 struct isam_env *isam_env_new(void);
 /* free requires a closed object. */
 void isam_env_free(struct isam_env *p);
-/* open requires a closed object and leaves it closed on failure. */
+/* Open a closed object for exclusive read/write or shared read-only
+ * use. A conflicting owner returns EBUSY. Failure leaves it closed.
+ * Mode is fixed until close. Query only while open. Read-only rejects
+ * file creation, CRUD writes and both ID operations with EROFS. */
 status_t isam_env_open(struct isam_env *p, const char *path);
+status_t isam_env_open_readonly(struct isam_env *p, const char *path);
+bool isam_env_is_readonly(const struct isam_env *p);
 status_t isam_env_close(struct isam_env *p);
 
 /*
@@ -164,8 +169,8 @@ void isam_file_free(struct isam_file *p);
  * scan physical slots and allocate application IDs concurrently.
  * Each call protects the pair. No snapshot spans calls. One worker
  * owns a handle and its cursors. Keep names stable and exclude
- * create, offline checks and access through other environments or
- * processes. An active component paired differently returns EBUSY.
+ * create, offline maintenance and uncoordinated external writes.
+ * Conflicting active components, including aliases, return EBUSY.
  */
 status_t isam_file_open(
     struct isam_file *p,

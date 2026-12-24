@@ -224,7 +224,13 @@ static void benchmark(struct isam_env *p, const char *program,
     }
 
     report(len, "reuse", 100, count, start);
+    if (!isam_file_close(file) || !isam_env_close(p))
+        die("release benchmark database");
+
     check_pair(program, len, count);
+
+    if (!isam_env_open(p, directory) || !isam_file_open(file, p, "data"))
+        die("reopen benchmark database");
 
     const unsigned ratios[] = {0, 25, 50, 90};
     unsigned previous = 0;

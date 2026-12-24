@@ -17,12 +17,17 @@ struct isam_shared_file {
     struct isam_io_identity dat;
     struct isam_io_identity idx;
     struct isam_shared_file *next;
+    int dat_guard;
+    int idx_guard;
     size_t references;
     pthread_rwlock_t latch;
 };
 
+/* Local Linux ownership, also used by the offline checker. */
+status_t isam_lock_fd(int fd, bool readonly);
+
 struct isam_shared_file *isam_env_attach(struct isam_env *p,
     int dat_fd, int idx_fd);
-void isam_env_detach(struct isam_env *p, struct isam_shared_file *shared);
+status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared);
 
 #endif

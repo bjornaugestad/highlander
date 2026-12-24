@@ -90,9 +90,9 @@ For adaptations, keep the source rule and link the new contract.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
       Review the 0051j8 .var layout. Define multi-file commit durability.
-- [ ] Specify enforcement of environment ownership, WAL ordering
-      and the recovery boundary. See 0051h for read and promotion
-      rules. Explain departures from C-ISAM in `DESIGN.md`.
+- [ ] Specify WAL ordering and the recovery boundary. See 0051h
+      for read and promotion rules. Explain departures from C-ISAM
+      in `DESIGN.md`.
 
 ## ISAM-04  Build and test the standalone library
 
@@ -322,8 +322,11 @@ bcheck coverage and corruption tests with each persistent structure.
       Review the candidate encoding before changing disk formats.
 - [x] 0051j9: Specify instance ownership, diagnostics, retained
       failures and .var header CRC16. No runtime or format change.
-- [ ] 0051k2: Test HI-ENV-001 first. Enforce exclusive ownership
-      across instances and processes, including alias conflicts.
+- [x] 0051k2: Share read-only ownership or admit one read/write
+      owner. Test aliases, independent instances, exec and bcheck.
+- [ ] Reject shared open when recovery is required once a durable
+      recovery indicator exists. Retain exclusive ownership during
+      the temporary write freeze in HI-CON-006.
 - [ ] 0051k3: Test HI-ERR-001 first. Add thread-local I/O context
       and preserve the original errno through cleanup.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test

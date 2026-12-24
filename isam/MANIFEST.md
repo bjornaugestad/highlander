@@ -2,8 +2,8 @@
 
 Working name: isam. Module: highlander/isam.
 Status: standalone prototype through 0043d (read-only schema discovery).
-0044a2 narrows the design to one owner process per environment.
-Process ownership remains unenforced.
+0051k2 allows shared readers or one exclusive read/write owner
+per database directory on local Linux. See HI-ENV-001.
 0044b specifies fixed-width B+ tree nodes.
 0044c implements the BTREE-1 codec in memory.
 0045 adds single-leaf operations and an
@@ -35,8 +35,9 @@ reads. Documentation only. Transaction calls still return ENOSYS.
 Use one stable environment and separate handles and cursors per worker.
 Open, CRUD, physical cursor calls and IDs share a latch per file pair.
 Keep creation, offline checks, path changes and teardown exclusive.
-No locking across processes or environments. Shared failure handling
-and qualification remain pending. See DESIGN.md and HI-MT-001 to 004.
+Separate instances now coordinate via flock, including across
+processes. Shared failure handling and qualification remain pending.
+See DESIGN.md and HI-MT-001 to 004.
 0051j9 records environment ownership, failure lifetime and thread-local
 diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
 future .var block headers (HI-VAR-006 and 007). Design only.
@@ -71,11 +72,11 @@ C-ISAM are not promised.
 
 ## Current state
 
-| Component | Implemented and tested through 0043d |
+| Component | Implemented behavior |
 | --------- | ----------------------------------- |
 | Build | Standalone GNU Make, GCC/Clang debug/release selection |
 | Public API | Opaque ADTs, local status_t, errno and assertions |
-| Environment | Allocate, open directory, close and free |
+| Environment | Shared read-only or exclusive read/write, close and free |
 | Schema | Length range, optional primary + 63 secondary slots, 16 individually ordered parts per index |
 | Index definitions | Unique/duplicates, bytes/signed/unsigned parts, DEF-1 codec |
 | Key extraction | Private isam_key.h, raw parts in definition order |
@@ -124,6 +125,20 @@ See HI-UNIQUE-001.
 
 ## Working with a file pair
 
+Open the common database directory with isam_env_open() for
+exclusive access or isam_env_open_readonly() for shared reads.
+Query the mode with isam_env_is_readonly(). A conflict returns
+EBUSY immediately. Close and reopen to change mode. Creation,
+record mutations and ID changes return EROFS on a reader.
+
+Use cooperating programs, stable paths and a local filesystem.
+The directory lock covers its root for the entire open interval.
+Active pairs also lock both components against conflicting aliases.
+Do not treat overlapping roots as separate copies. No recursive
+lock protects files reached through other roots between opens.
+The bcheck CLI requests shared ownership of the containing directory
+and both files. Close the writer before running it on that directory.
+
 For a logical file named users in environment /srv/db, pass users
 to isam_file_create and isam_file_open. Both /srv/db/users.dat and
 /srv/db/users.idx must be present at open. A lone data file from
@@ -171,8 +186,8 @@ manual-first workflow in AGENTS.md.
   keys, range searches and bidirectional cursors.
 - Text sorting with a configurable comparison callback and a
   persistent collation identity/version; no persisted addresses.
-- One environment owns each database area. A process can own
-  multiple independent environments. Transactions acquire
+- Multiple read-only environments or one writable environment can
+  own an area. Multiple areas may coexist. Transactions acquire
   shared or exclusive locks per logical file on demand. Writers
   on disjoint files can proceed concurrently. Conflicts return
   EAGAIN and require rollback of the explicit transaction.
@@ -252,7 +267,8 @@ toolcheck TOOLCHAIN=clang for Clang alone. The optional make
 fullcheck runs both toolchains and stops on failure.
 
 The regular suite runs isam_handles_test for concurrent open and
-close, alias matching, pending references and cleanup failures.
+close, alias matching, pending references, shared readers, exec,
+owner death and cleanup failures. The CLI test uses util-linux flock.
 
 The regular suite runs isam_mt_test. Use make mtprobe to run it
 alone. Expect success. Two workers contend at the pair latch during

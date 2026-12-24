@@ -46,6 +46,11 @@ check_pair()
     chmod 600 "$dat" "$idx"
 }
 
+# A competing writer excludes bcheck even before opening this pair.
+expect_status 1 flock -x "$directory" "$@" "$bcheck" "$base"
+expect_status 0 flock -s "$directory" "$@" "$bcheck" "$base"
+expect_status 1 flock -x "$idx" "$@" "$bcheck" "$base"
+
 # Reject the old dictionary and nonzero reserved bytes.
 printf '\001' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
 check_pair 1 "$@"

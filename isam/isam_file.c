@@ -60,6 +60,9 @@ status_t isam_file_create(
     assert(*name != '\0');
     assert(schema != NULL);
 
+    if (isam_env_is_readonly(p))
+        return fail(EROFS);
+
     const char *directory = isam_env_get_path(p);
     size_t record_len = isam_schema_get_min_len(schema);
     if (record_len == 0 || record_len != isam_schema_get_max_len(schema))
@@ -186,7 +189,9 @@ status_t isam_file_open(
         return failure;
 
     int dat_fd;
-    status_t result = isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &dat_fd);
+    enum isam_io_open_mode mode = isam_env_is_readonly(env)
+        ? ISAM_IO_OPEN_READONLY : ISAM_IO_OPEN_EXISTING;
+    status_t result = isam_io_open(ops, path, mode, &dat_fd);
     int cause = errno;
     free(path);
     if (!result)
@@ -199,7 +204,7 @@ status_t isam_file_open(
     }
 
     int idx_fd;
-    result = isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &idx_fd);
+    result = isam_io_open(ops, path, mode, &idx_fd);
     cause = errno;
     free(path);
     if (!result)
@@ -258,7 +263,7 @@ status_t isam_file_close(struct isam_file *p)
     isam_schema_free(p->schema);
     p->schema = NULL;
     p->indexed = false;
-    isam_env_detach(p->env, p->shared);
+    status_t released = isam_env_detach(p->env, p->shared);
     p->shared = NULL;
     p->env = NULL;
     p->dat_fd = -1;
@@ -270,7 +275,7 @@ status_t isam_file_close(struct isam_file *p)
     if (!data_result)
         return fail(data_cause);
 
-    return success;
+    return released;
 }
 
 const struct isam_schema *isam_file_get_schema(const struct isam_file *p)
@@ -295,6 +300,9 @@ status_t isam_file_read_lock(const struct isam_file *p)
 status_t isam_file_write_lock(const struct isam_file *p)
 {
     assert(p != NULL && p->shared != NULL);
+
+    if (isam_env_is_readonly(p->env))
+        return fail(EROFS);
 
     int rc = pthread_rwlock_wrlock(&p->shared->latch);
     return rc == 0 ? success : fail(rc);

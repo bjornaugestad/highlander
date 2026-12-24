@@ -66,7 +66,7 @@ $(out)/isam_test: isam_test.c isam_codec.h isam_key.h isam_bitset.h isam_io.h \
     isam_dat.h isam_idx.h isam_env_internal.h isam_file_internal.h isam_check_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/bcheck: bcheck.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
+$(out)/bcheck: bcheck.c isam_env_internal.h isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 $(out)/isam_stack_test: isam_stack_test.c isam_idx.h isam_io.h isam.h $(out)/libisam.a
@@ -90,7 +90,7 @@ $(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_check_internal.h is
 $(out)/isam_wrap_test: isam_wrap_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=calloc,--wrap=malloc,--wrap=strdup,--wrap=asprintf \
-	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=close $(LDLIBS) -o $@
+	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=flock,--wrap=close $(LDLIBS) -o $@
 
 $(out)/isam_handles_test: isam_handles_test.c isam_env_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
