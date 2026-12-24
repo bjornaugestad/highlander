@@ -15,8 +15,9 @@ the manual does not state it.
 Appendix D lists dictionary, key-description, remainder-storage, B+ tree,
 free-list, and audit-trail nodes as index-file node kinds (D-1). This
 document now covers dictionary and key-description nodes (D-2 to
-D-4), fixed-length data records (D-7), and the documented parts
-of B+ tree and free-list nodes (D-6). Extraction remains incremental.
+D-4), remainder storage (D-5), fixed and variable records (D-7),
+and the documented parts of B+ tree and free-list nodes (D-6).
+Extraction remains incremental.
 
 Chapter 2 says the `.idx` file contains one dictionary block, key-
 description nodes, index nodes, and list nodes; it describes the
@@ -136,9 +137,55 @@ is kept in the index-file dictionary. Offsets within each slot:
 | 0 | r | Application data |
 | r | 1 | Live marker 0x0a; deleted marker 0x00 |
 
-The variable-length extension described by D-7 has additional
-fields and is outside this extraction pass. The manual does not
-say that deleting a record scrubs the complete old payload.
+The manual does not say that deletion scrubs the complete payload.
+
+## CIS72-DAT-VAR — variable-length data records
+
+Source: D-7, Figure D-1 (PDF page 331). For a file with variable
+records the fixed portion has length r. The following offsets
+are relative to the start of a data slot.
+
+| Offset | Bytes | Meaning |
+| ------ | ----- | ------- |
+| 0 | r | Fixed portion |
+| r | 1 | Delete flag, zero for deleted |
+| r+1 | 2 | Valid remainder bytes, possibly less than allocated |
+| r+3 | 1 | Slot number of the first remainder fragment |
+| r+4 | 3 | Remainder node number |
+
+The last two rows split the four-byte locator. The resulting
+stride is r+7. Follow the node number into .idx and select the
+slot there. D-7 does not specify byte order or an empty locator.
+
+## CIS72-REMAINDER — remainder-storage node
+
+Sources: D-3, dictionary entries DICT-022 through DICT-026,
+and D-5, Remainder-Storage Node (PDF page 329). The dictionary
+has five four-byte group pointers at 55, 59, 63, 67 and 71.
+For a node of n bytes, D-5 gives the following layout.
+
+| Offset | Bytes | Meaning |
+| ------ | ----- | ------- |
+| 0 | 2 | Reserved |
+| 2 | 2 | Constant 7E26 |
+| 4 | 4 | Forward link in hashed free list of remainder pages |
+| 8 | 4 | Backward link in that list |
+| 12 | 2 | Available space (printed value 4, significance unclear) |
+| 14 | 2 | Offset of free space |
+| 16 | 4 | Pointer to further remainder space, if any |
+| 20 | 1 | Flags |
+| 21 | 1 | Allocated slot count |
+| 22 | 1 | Free-list hash group |
+| 23 | varies | Data storage |
+| follows data | varies | Free space |
+| follows free space | 4 each | Slot entries in order from lowest to highest |
+| n-6 | 4 | Highest entry, included in the preceding group |
+| n-2 | 1 | Type 7C |
+| n-1 | 1 | Reserved |
+
+The table does not resolve slot numbering, entry packing, group
+thresholds, fragment placement, continuation encoding or compaction.
+It does not suffice to implement a compatible remainder reader.
 
 ## CIS72-BTREE-NODE — B+ node
 
@@ -209,6 +256,5 @@ recreation of a data-record free list.
 
 ## Not covered in this task
 
-Remainder-storage nodes and variable-length records (D-5, D-7),
-audit and transaction formats (D-7 to D-12).
+Audit and transaction formats (D-7 to D-12).
 Exact free-list entry and chain encoding remain unknown.

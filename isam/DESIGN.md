@@ -38,22 +38,98 @@ the consistency of external media with transactions and backup are
 application-level concerns. ISAM does not need a dedicated media
 or large-object engine.
 
-Before designing the variable-length format, extract the C-ISAM
-fixed prefix and remainder reference (1-5 to 1-6, D-7), dictionary
-free-space groups (D-2 to D-3) and remainder-storage nodes (D-5).
-Study valid length versus allocated capacity, slot tables,
-continuation pointers and grouped free lists. Derive tests for growth,
-shrinkage, reuse, reopen, corruption and rollback.
+#### Variable storage decisions (0051j8)
 
-C-ISAM stores remainder bytes in the index file, so deleting that
-file can lose application data (1-6, 6-11). Our goal is rebuildable
-indexes. The 0043a decision assigns variable payloads to .var.
-Keep references in .dat and make all payloads retrievable without
-.idx. No .var layout, field widths, page size, allocation
-policy or pointer format is approved by this decision.
+CIS72-DAT-VAR and CIS72-REMAINDER separate the valid length from
+allocated space. A fixed stride likely made direct record access
+cheap while slotted pages let several short tails share space.
+We want direct access and reuse. Beep also needs to recover text
+after loss of .idx (CIS72-VAR-001). Keep the 0043a decision to
+store authoritative data in .dat and .var. Rebuilding .idx must
+require neither an old index nor any metadata held only there.
 
-**Status:** Requirements and methodology accepted. No new
-implementation or format change in 0029b.
+A record has a fixed prefix of min_len bytes and one opaque tail.
+max_len bounds the entire record. Applications encode any fields
+inside the tail. Only the prefix can contribute key parts. Use
+explicit lengths per call so workers share no current length.
+Fixed files keep their current two components and slot layout.
+
+In a variable file add one absolute byte offset per .dat slot to
+the .var block header. Zero means no tail and costs no block.
+Keep length and size class in the block. This costs a header read
+to discover length but avoids two copies of mutable metadata.
+One allocation bit selects the meaning of the same eight bytes.
+A live block names its physical record ID. A free block links to
+the next free block of its class. There is no separate .var index.
+
+#### Candidate encoding and allocation for review
+
+Use little-endian fields and an eight-byte .dat offset. Reserve
+4096 bytes at the start of .var, including 256 eight-byte free
+list heads (2048 bytes). Zero ends each list. Each block starts
+with this proposed 16-byte header, followed by its full capacity.
+
+| Offset | Bytes | Allocated | Free |
+| ------ | ----- | --------- | ---- |
+| 0 | 8 | Nonzero physical record ID | Next block offset or zero |
+| 8 | 4 | Valid tail length from 1 through capacity | Zero |
+| 12 | 1 | Class 0 through 255 | Same class |
+| 13 | 1 | Flags 0x01 | Flags 0x00 |
+| 14 | 2 | Reserved, zero | Reserved, zero |
+
+Reject other bits, nonzero reserved bytes and incompatible fields.
+The flag alone selects the interpretation, even for the last free
+block. A zero header can resemble a free block of class zero.
+Membership and extent checks are still required.
+
+For class c = 16g + i, with g and i each in 0..15, try capacities
+in bytes of 8(i+1) for g = 0 and (17+i) times 8 times 2^(g-1)
+otherwise. Classes 0, 15, 16, 31, 32 and 255 hold 8, 128, 136,
+256, 272 and 4194304 bytes respectively. This gives finer steps
+than powers of two. The proposed 4 MiB limit applies to the tail.
+Check schema bounds, offset conversion and extent arithmetic
+before writing. Both the header and capacity are multiples of 8.
+
+Choose the smallest fitting class for a new tail. Pop its head
+or append a complete extent at EOF. Push freed blocks onto their
+own lists. No splitting, coalescing or continuation chains. Space
+in another class can remain unused. Retain the block on nonempty
+shrink or growth within capacity. Expose only valid bytes. Ignore
+free payloads as for deleted data in 0051g. Clear the reference
+and release the block on emptying the tail or deleting the record.
+
+For growth beyond capacity, write a replacement, redirect the
+slot, then release the old block. This sequence is not atomic.
+For example, record 17 with 734 tail bytes in class 54 at offset
+4096 needs class 55 for 737 bytes. With no other blocks, the new
+header starts at 4848. Failure just before or after redirection
+can leave two allocated blocks naming 17. The slot identifies the
+referenced one. Neither owner ID nor file position proves commit.
+
+#### Checking and concurrency
+
+Walk .var from the header to exact EOF by class extent. Check
+all links against discovered block starts. Alignment and bounds
+alone admit forged headers inside payloads. Require a one-to-one
+match between live nonempty tails and allocated blocks, including
+the reverse owner check. Visit every free block exactly once on
+its own class list. Report corruption without repairing it. Stop
+if the next boundary cannot be established safely. Reused physical
+IDs cannot distinguish every stale reference to the same owner.
+
+Extend the shared logical file, its operation latch and HI-IDX-005
+failure state to cover .var. Hold the same latch through allocation,
+slot changes and release. Reject missing required components on
+ordinary open. Offline index rebuild is a separate operation.
+0051m can enforce the failure policy on today's pair first. Publish
+failure before releasing the latch, including when a later read
+fails after a write. Reopen must not bypass the failure state.
+This provides no crash recovery or transaction rollback by itself.
+
+**Status:** Design only. See HI-VAR-001 through HI-VAR-005 for
+planned tests. Review the class schedule, shrink policy, limits,
+exact file headers, component matching, versioning and slot offsets
+before coding. No change to disk bytes or supported schemas here.
 
 ## ISAM-03: Fixed-width integer types
 

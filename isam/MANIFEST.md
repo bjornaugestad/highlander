@@ -200,7 +200,9 @@ manual-first workflow in AGENTS.md.
   ISAM metadata is little-endian; application bytes are opaque.
 - Supply a base name to create and open. Both .dat and .idx are
   required. Variable-length records remain a requirement. The
-  future .var component will hold variable data. Its layout is open.
+  future .var component will hold variable data. See DESIGN.md
+  (0051j8) for decisions and candidate layout, and REQUIREMENTS.md
+  (HI-VAR-001 through HI-VAR-005) for the pending acceptance tests.
 - The owner handles live administration. Standalone tools can own
   an offline environment or inspect a consistent copy. The application
   handles authorization, deployment and schema migration. Beep is a

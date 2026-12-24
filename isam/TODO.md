@@ -31,7 +31,7 @@ Check column alignment and footnotes against the rendered pages.
 - [ ] D-1 to D-4. Independently recheck the existing extraction in
       CISAM-7.2-FORMAT.md. Map node types, dictionary, key descriptions,
       root references, key parts, flags and metadata.
-- [ ] D-5 and D-7. Trace a variable-length record from its data slot
+- [x] D-5 and D-7. Trace a variable-length record from its data slot
       to the remainder page and slot. Cover fixed records, deletion,
       valid length, allocated space and continuation pointers.
 - [x] 0037: Transcribe D-6 B+ node fields and unresolved encodings.
@@ -89,7 +89,7 @@ For adaptations, keep the source rule and link the new contract.
 - [x] Define current io_ops short I/O, error and sync contracts.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
-      Design .var allocation. Define multi-file commit durability.
+      Review the 0051j8 .var layout. Define multi-file commit durability.
 - [ ] Specify enforcement of environment ownership, WAL ordering
       and the recovery boundary. See 0051h for read and promotion
       rules. Explain departures from C-ISAM in `DESIGN.md`.
@@ -318,6 +318,8 @@ bcheck coverage and corruption tests with each persistent structure.
       and record selection independent of delay generation.
 - [x] 0051j7: Report expected ENOENT by operation in mtstress and
       reconcile live, free and reused slots after reopen.
+- [x] 0051j8: Document variable storage and acceptance tests.
+      Review the candidate encoding before changing disk formats.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
@@ -395,11 +397,12 @@ contracts before implementation. Keep index logic in libisam.
       check_unique_ids(), check_dat_header() and bcheck_test.sh.
 - [ ] ISAM-05: Extend 0051l ID tests to WAL redo, rollback without
       rewind and restore of older backups.
-- [ ] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
+- [x] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
       before selecting physical layout and free-space policy. Include
-      slot tables, valid/allocated lengths and continuation chains.
+      slot tables, valid/allocated lengths and continuation pointers.
+      See CIS72-DAT-VAR and CIS72-REMAINDER for remaining unknowns.
 - [ ] Implement variable-length records only after approval of the
-      design and test cases. Keep authoritative payloads independent
+      design and HI-VAR-001 through HI-VAR-005. Keep data independent
       of rebuilding the derived indexes.
 - [ ] Establish basic reader/writer synchronization and recovery; see
       ISAM-05. Sequence atomic index maintenance with transactions.

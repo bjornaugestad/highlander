@@ -1255,3 +1255,108 @@ tables. While an update and an opener contend on users, require
 CRUD on comments and close/open on posts to finish. Use separate
 handles, verify independent ID streams, check each pair and verify
 the live records after reopening. See isam_mt_multi.c.
+
+## Variable-length records (0051j8)
+
+### CIS72-VAR-001 — C-ISAM behavior
+
+Sources: 1-5 to 1-6, 1-19 and isbuild (8-16 to 8-17). With
+ISVARLEN, isreclen supplies the fixed minimum and the build
+argument gives the maximum total length. The manual gives
+1..32510 fixed bytes and 2..32511 total bytes. It describes
+a smallest record of one fixed and one variable byte, yet its
+example gives 84 as both fixed length and minimum for a maximum
+of 1284. Do not infer an empty-tail encoding from this example.
+
+isopen reports the maximum in isreclen (8-45). isread returns
+the actual length there (8-47). Supply the actual length for
+isrewcurr (8-53 to 8-54) and iswrite (8-68). Only fixed bytes
+can be indexed (3-8). Locking follows the fixed-record rules
+(4-7). After shrink, isrollback restores the original logical
+record, possibly at a different location (5-7). Losing .idx
+can destroy variable data (1-6, 6-11). Neither bcheck nor
+iscluster can reconstruct missing application bytes.
+
+### Highlander acceptance plan
+
+These are planned tests. Keep the existing ENOTSUP creation test
+until variable files are supported. Write failing tests for each
+stage before implementing it. Physical expectations below assume
+the candidate layout in DESIGN.md and need review with it.
+
+#### HI-VAR-001 — byte layout and limits
+
+Compare hand-built bytes for empty files, slots, allocated blocks
+and both terminal and linked free blocks. Include a sparse offset
+above 4 GiB. Check every class boundary at capacity minus one,
+capacity and capacity plus one against an independent table.
+Expect the smallest fitting class for a fresh allocation, no
+block for zero and rejection above the limit. Check arithmetic
+near the largest representable offset without growing a real file.
+Invalid requests must leave all components unchanged.
+
+#### HI-VAR-002 — record behavior and reuse
+
+Use the 84..1284 example. Round-trip 84, 85 and 1284 bytes with
+embedded zeros by ID and cursor, also after independent reopen.
+Reject 83 and 1285. Check ENOBUFS one byte short, unchanged
+output length on failure and untouched spare capacity on success.
+Accept a key ending at byte 84 (one-based). Reject one crossing
+into byte 85. Tail changes must leave extracted keys unchanged.
+
+Start without a tail. Grow to 734 tail bytes, shrink to one and
+regrow to 736 at the same offset. At 737 expect relocation and
+exactly one released block. Return to zero, delete and reuse the
+slot. Verify no old tail is returned. Free two blocks of one
+class and one of another. Reopen, reuse in LIFO order within
+each class and check that EOF stays fixed. Repeat with a live
+neighbor and compare its complete bytes after every transition.
+
+#### HI-VAR-003 — read-only consistency checks
+
+Start each case from a clean copy. Flip the allocation bit alone,
+set unknown bits, damage reserved bytes, length, class or owner,
+truncate a header or extent and append stray bytes. Forge aligned
+links inside a payload containing a plausible header. Exercise
+a self-link, longer cycle, wrong list, duplicate reference,
+unlisted free block, orphan allocation and a deleted slot still
+pointing to a block. Require bounded failure and byte-identical
+files after checking. Include a valid terminal free block and a
+zeroed orphan header to distinguish local from global validity.
+
+#### HI-VAR-004 — failures and worker access
+
+For 0051m use the existing pair first. Pause a writer after a
+successful mutation, queue a reader on another handle and fail
+the next I/O. Preserve the writer's error. The reader must fail
+without observing the partial change. Try a new handle and reopen
+after last close in the same environment. Neither may bypass
+HI-IDX-005. A rejected request before mutation leaves the file
+usable. An unrelated table must continue to make progress.
+
+Repeat with .var. Inject short transfers, ENOSPC, read, write
+and sync failures at each step of append, reuse, relocation and
+release. Require correct completion for recoverable short I/O.
+Fail immediately before and after redirecting record 17 in the
+DESIGN.md example. On intact headers expect opposite orphan
+offsets (4848 before, 4096 after). Never select a winner by ID.
+Use a fresh fixture per fault. Require the same failure policy
+for each component when partial changes are possible.
+
+Run seeded workers with separate handles, conflicting resizes,
+deletes and reuse. Force two workers to compete for one free
+head. Exactly one may consume that block. Use barriers for known
+orders and a watchdog for hangs. Compare lengths and complete
+payloads against an independent model after clean reopen, then
+run bcheck. Include fixed-file regression and optional jitter,
+TSan and Helgrind runs.
+
+#### HI-VAR-005 — later rebuild and recovery
+
+Remove .idx from a closed copy. Ordinary open must fail. Once
+offline rebuild exists, compare all records, keys and IDs with
+the original. Missing required .var must never mean empty tails.
+When WAL exists, interrupt each relocation phase and test commit,
+rollback and repeated recovery, including shrink followed by reuse.
+Compare logical bytes with the expected transaction outcome and
+check ownership independently of physical placement.
