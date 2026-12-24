@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #ifdef CHECK_ISAM
+#include "isam_mt_jitter.h"
 
 enum { USERS, POSTS, COMMENTS, VOTES, TABLES };
 enum { WRITERS = 6, SCANNER = WRITERS, REOPENER, WORKERS, MAX_BYTES = 1024 };
@@ -34,6 +35,7 @@ struct worker {
     struct isam_file *file[TABLES];
     pthread_t thread;
     _Atomic size_t progress;
+    struct jitter jitter;
     uint64_t *ids[TABLES];
     size_t count[TABLES];
 };
@@ -82,6 +84,8 @@ static void mark(struct worker *p, size_t table, enum action op)
 
     size_t step = atomic_load(&p->progress) / 100 + 1;
     atomic_store(&p->progress, step * 100 + table * 10 + op);
+    if (op != IDLE && op != PAUSED)
+        jitter_call();
 }
 
 static void *watch(void *arg)
@@ -149,7 +153,7 @@ static status_t write_at(void *context, int fd, off_t offset,
         meet(&release);
     }
 
-    return isam_io_posix_ops()->write_at(context, fd, offset, src, len, written);
+    return jitter_write(context, fd, offset, src, len, written);
 }
 
 int __real_pthread_rwlock_rdlock(pthread_rwlock_t *lock);
@@ -331,6 +335,7 @@ static void *run(void *arg)
     struct worker *p = arg;
     assert(p != NULL && p->index < WORKERS);
 
+    jitter_start(&p->jitter, p->index);
     meet(&start);
     for (size_t i = 0; i < rounds; i++) {
         if (p->index == SCANNER) {
@@ -415,21 +420,23 @@ static void verify(size_t t)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s rounds (4..1000000)\n", argv[0]);
+    if (argc != 2 && argc != 4) {
+        fprintf(stderr, "usage: %s rounds [seed jitter]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
-    char *end;
-    rounds = strtoul(argv[1], &end, 10);
-    if (*end || rounds < TABLES || rounds > 1000000) {
-        fprintf(stderr, "Expected 4..1000000 rounds, got %s\n", argv[1]);
-        return EXIT_FAILURE;
+    rounds = number(argv[1], TABLES, 1000000);
+    if (argc == 4) {
+        jitter_seed = number(argv[2], 0, UINT32_MAX);
+        jitter_enabled = number(argv[3], 0, 1) == 1;
     }
 
     CHECK(mkdtemp(directory) != NULL);
     struct isam_io_ops ops = *isam_io_posix_ops();
     ops.write_at = write_at;
+    if (jitter_enabled)
+        ops.read_at = jitter_read;
+
     env = isam_env_new();
     CHECK(env != NULL);
     isam_env_set_io_ops(env, &ops);
@@ -467,13 +474,16 @@ int main(int argc, char **argv)
         THREAD(pthread_join(workers[i].thread, NULL));
 
     THREAD(pthread_barrier_destroy(&start));
+    struct jitter total = {0};
     for (size_t i = 0; i < WORKERS; i++) {
+        jitter_collect(&total, &workers[i].jitter);
         for (size_t t = 0; t < TABLES; t++) {
             CHECK(isam_file_close(workers[i].file[t]));
             isam_file_free(workers[i].file[t]);
         }
     }
 
+    jitter_report(&total);
     for (size_t t = 0; t < TABLES; t++)
         verify(t);
 

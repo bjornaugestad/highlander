@@ -1,5 +1,6 @@
 #include "isam_check_internal.h"
 #include "isam_dat.h"
+#include "isam_env_internal.h"
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -10,6 +11,7 @@
 #include <unistd.h>
 
 #ifdef CHECK_ISAM
+#include "isam_mt_jitter.h"
 
 enum { INITIAL = 512, WORDS = 128 };
 enum operation { INSERT, GET, UPDATE, DELETE };
@@ -38,6 +40,7 @@ struct worker {
     pthread_t thread;
     size_t index;
     uint32_t random;
+    struct jitter jitter;
 };
 
 static char directory[] = "./isam-stress-XXXXXX";
@@ -65,22 +68,6 @@ static void report(int line, const char *expr, int cause)
     if (rc != 0) \
         report(__LINE__, #expr, rc); \
 } while (0)
-
-static uint32_t number(const char *s, uint32_t low, uint32_t high)
-{
-    assert(s != NULL && low <= high);
-
-    char *end;
-    errno = 0;
-    unsigned long value = strtoul(s, &end, 10);
-    if (*s < '0' || *s > '9' || *end || errno || value < low || value > high) {
-        fprintf(stderr, "Expected %" PRIu32 "..%" PRIu32 ", got '%s'\n",
-            low, high, s);
-        exit(EXIT_FAILURE);
-    }
-
-    return (uint32_t)value;
-}
 
 /* The stamp identifies one write across all workers, even after reuse. */
 static void fill(uint64_t *record, uint64_t stamp)
@@ -182,6 +169,7 @@ static void *run(void *arg)
         INSERT, INSERT, GET, UPDATE, DELETE, DELETE, GET, UPDATE
     };
     struct workload *w = p->work;
+    jitter_start(&p->jitter, p->index);
     int rc = pthread_barrier_wait(&w->start);
     CHECK(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
 
@@ -193,6 +181,7 @@ static void *run(void *arg)
         e->op = roles[role % (sizeof roles / sizeof roles[0])];
         e->worker = p->index;
         e->stamp = INITIAL + i + 1;
+        jitter_call();
         execute(p, e);
         n++;
     }
@@ -275,14 +264,16 @@ static void verify(const struct workload *w, struct isam_file *file,
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fprintf(stderr, "usage: %s threads operations seed\n", argv[0]);
+    if (argc != 4 && argc != 5) {
+        fprintf(stderr, "usage: %s threads operations seed [jitter]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
     unsigned threads = number(argv[1], 2, 64);
     size_t operations = number(argv[2], threads * 8, 10000000);
     uint32_t seed = number(argv[3], 0, UINT32_MAX);
+    jitter_seed = seed;
+    jitter_enabled = argc == 5 && number(argv[4], 0, 1) == 1;
     printf("ISAM mtstress: threads=%u operations=%zu seed=%" PRIu32 "\n",
         threads, operations, seed);
     alarm(600);
@@ -302,7 +293,15 @@ int main(int argc, char **argv)
     struct isam_env *env = isam_env_new();
     uint64_t record[WORDS];
     struct isam_schema *schema = isam_schema_new(sizeof record, sizeof record);
-    CHECK(env && schema && isam_env_open(env, directory));
+    CHECK(env && schema);
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    if (jitter_enabled) {
+        ops.read_at = jitter_read;
+        ops.write_at = jitter_write;
+        isam_env_set_io_ops(env, &ops);
+    }
+
+    CHECK(isam_env_open(env, directory));
     CHECK(isam_file_create(env, "data", schema));
     for (size_t i = 0; i < threads; i++) {
         struct worker *p = &workers[i];
@@ -327,8 +326,13 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < threads; i++)
         THREAD(pthread_join(workers[i].thread, NULL));
 
-    for (size_t i = 0; i < threads; i++)
+    struct jitter total = {0};
+    for (size_t i = 0; i < threads; i++) {
+        jitter_collect(&total, &workers[i].jitter);
         CHECK(isam_file_close(workers[i].file));
+    }
+
+    jitter_report(&total);
 
     struct isam_check_error error = {0};
     if (!isam_check_pair(isam_io_posix_ops(), base, &error)) {

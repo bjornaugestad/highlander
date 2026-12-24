@@ -44,9 +44,9 @@ help.clean         := Remove all build artifacts
 help.coverage      := Run tests and report GCC code coverage
 help.fullcheck     := Run toolcheck with both GCC and Clang
 help.help          := List targets and their descriptions
-help.mtmulti       := Exercise concurrent access to four tables
+help.mtmulti       := Exercise concurrent access to four tables (MT_JITTER=1 optional)
 help.mtprobe       := Test lock contention, cursors and ID allocation
-help.mtstress      := Stress-test concurrent CRUD on one table
+help.mtstress      := Stress-test concurrent CRUD on one table (MT_JITTER=1 optional)
 help.run-benchmark := Run the benchmark with the selected build
 help.sanitize      := Run tests with AddressSanitizer and UBSan
 help.toolcheck     := Run debug, release, sanitizer and Valgrind tests
@@ -105,23 +105,26 @@ mtprobe: $(out)/isam_mt_test
 	$(runner) $<
 
 MT_ROUNDS ?= 1000
+MT_SEED ?= 42
+MT_JITTER ?= 0
 
 mtmulti: $(out)/isam_mt_multi
-	$(runner) $< "$(MT_ROUNDS)"
+	$(runner) $< "$(MT_ROUNDS)" "$(MT_SEED)" "$(MT_JITTER)"
 
-$(out)/isam_mt_multi: isam_mt_multi.c isam_env_internal.h isam_check_internal.h \
+$(out)/isam_mt_multi: isam_mt_multi.c isam_mt_jitter.h \
+    isam_env_internal.h isam_check_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@
 
 MT_THREADS ?= 8
 MT_OPERATIONS ?= 20000
-MT_SEED ?= 42
 
 mtstress: $(out)/isam_mt_stress
-	$(runner) $< "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)"
+	$(runner) $< "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)" "$(MT_JITTER)"
 
-$(out)/isam_mt_stress: isam_mt_stress.c isam_check_internal.h isam_dat.h \
+$(out)/isam_mt_stress: isam_mt_stress.c isam_mt_jitter.h \
+    isam_env_internal.h isam_check_internal.h isam_dat.h \
     isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_unlock $(LDLIBS) -o $@
@@ -180,8 +183,8 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_wrap_test
 	$(runner) $(out)/isam_handles_test
 	$(runner) $(out)/isam_mt_test
-	$(runner) $(out)/isam_mt_stress 8 512 42
-	$(runner) $(out)/isam_mt_multi 8
+	$(runner) $(out)/isam_mt_stress 8 512 "$(MT_SEED)" "$(MT_JITTER)"
+	$(runner) $(out)/isam_mt_multi 8 "$(MT_SEED)" "$(MT_JITTER)"
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

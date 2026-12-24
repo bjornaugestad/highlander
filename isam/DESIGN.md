@@ -849,6 +849,29 @@ distinguish slow I/O, starvation and a cycle of waits. Opposite
 routes exercise independent calls. Transaction conflicts and retry
 behavior need separate tests once transaction locks exist.
 
+### Optional timing jitter (0051j6, HI-MT-004)
+
+The barriers in 0051l through 0051j4 exercise known interleavings.
+To explore others, enable jitter only for the mixed workers in
+mtstress and mtmulti. At a call boundary the worker can lose its
+turn before acquiring a latch. Delaying a read_at or write_at
+callback can extend a critical section while peers contend.
+Neither pause establishes ordering. Keep the same model, watchdogs
+and postconditions. No production code or disk format changes.
+
+Each worker has separate 32-bit generators for call boundaries
+and I/O. Delay decisions never consume the record selection stream.
+The upper byte selects a requested sleep of 1 to 50 microseconds
+for zero, sched_yield for 1 through 7 and no action otherwise.
+Retry interrupted sleeps and preserve errno. The scheduler can
+resume a yielding worker immediately or extend a short sleep.
+
+For fixed parameters and seed, call decisions repeat. The number
+of I/O callbacks can vary with slot reuse and cursor visibility.
+The seed cannot reproduce an OS schedule. Collect counters only
+after joining the workers. Setup, controlled probes, verification
+and the offline checker do not participate.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode

@@ -277,6 +277,14 @@ of mixed work. Use make mtmulti for 1000 rounds or override MT_ROUNDS
 The watchdog reports worker, table and operation on a stall.
 See DESIGN.md 0051j4 for the ID checks and progress criteria.
 
+Timing jitter is off by default. Use `make mtstress MT_JITTER=1`
+or `make mtmulti MT_JITTER=1 MT_SEED=42`. The same settings apply
+to the mixed smoke runs in make check. MT_JITTER accepts 0 or 1.
+The seed defaults to 42. The jitter line reports yields/sleeps
+before worker operations (calls) and inside read/write callbacks
+(io). A seed repeats delay decisions for a given stream of calls.
+It does not fix the thread schedule. See DESIGN.md 0051j6.
+
 The check target requires a linker supporting GNU ld --wrap.
 isam_wrap_test injects allocation and POSIX failures. isam_mt_test
 observes latch acquisition and injects lock errors. isam_mt_stress
