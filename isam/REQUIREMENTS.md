@@ -1249,3 +1249,9 @@ Use controlled schedules for conflicting writes where completion
 order alone is ambiguous. Reopen and run paired bcheck after clean
 runs. Race detectors supplement these checks. Two positional writes
 to the same disk offset can lose data without a C memory race.
+
+0051j4 exercises HI-MT-001, HI-MT-002 and HI-MT-004 across four
+tables. While an update and an opener contend on users, require
+CRUD on comments and close/open on posts to finish. Use separate
+handles, verify independent ID streams, check each pair and verify
+the live records after reopening. See isam_mt_multi.c.

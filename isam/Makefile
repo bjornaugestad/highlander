@@ -83,6 +83,17 @@ $(out)/isam_mt_test: isam_mt_test.c isam_env_internal.h isam_check_internal.h \
 mtprobe: $(out)/isam_mt_test
 	$(runner) $<
 
+MT_ROUNDS ?= 1000
+
+.PHONY: mtmulti
+mtmulti: $(out)/isam_mt_multi
+	$(runner) $< "$(MT_ROUNDS)"
+
+$(out)/isam_mt_multi: isam_mt_multi.c isam_env_internal.h isam_check_internal.h \
+    isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
+	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@
+
 MT_THREADS ?= 8
 MT_OPERATIONS ?= 20000
 MT_SEED ?= 42
@@ -139,7 +150,7 @@ valgrind:
 check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test \
     $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
     $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test \
-    $(out)/isam_mt_stress $(out)/isam_handles_test
+    $(out)/isam_mt_stress $(out)/isam_handles_test $(out)/isam_mt_multi
 	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
@@ -152,6 +163,7 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_handles_test
 	$(runner) $(out)/isam_mt_test
 	$(runner) $(out)/isam_mt_stress 8 512 42
+	$(runner) $(out)/isam_mt_multi 8
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

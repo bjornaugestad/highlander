@@ -269,10 +269,19 @@ The ranges are 2 to 64 threads, 8 calls per thread minimum to
 space for logs and temporary data under the working directory. See
 DESIGN.md 0051j1 for the model and limits on reproducibility.
 
+make check runs the controlled four-table schedule and eight rounds
+of mixed work. Use make mtmulti for 1000 rounds or override MT_ROUNDS
+(4 to 1000000). For example, use
+`make mtmulti BUILD=release MT_ROUNDS=20000`. Each round includes
+14 temporary records across six writers plus a scan and a reopen.
+The watchdog reports worker, table and operation on a stall.
+See DESIGN.md 0051j4 for the ID checks and progress criteria.
+
 The check target requires a linker supporting GNU ld --wrap.
 isam_wrap_test injects allocation and POSIX failures. isam_mt_test
 observes latch acquisition and injects lock errors. isam_mt_stress
-records order at unlock. No test hooks are compiled into libisam.
+records order at unlock. isam_mt_multi observes both kinds of
+latch contention. No test hooks are compiled into libisam.
 
 Run make coverage separately with GCC, matching gcov and awk. Each
 run replaces .build/gcc/coverage/ and runs check with -O0 and NDEBUG.

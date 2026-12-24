@@ -814,6 +814,41 @@ eight times, starting with three live slots.
    IDs in either order. After all handles close, reopen, require
    ID 33, check all eleven payloads and run the paired check offline.
 
+### Multiple tables in one environment (0051j4)
+
+C-ISAM 7.2 describes file and record locking (4-9 to 4-12).
+Our test concerns the process-local registry and operation latches
+in 0051k and 0051l. No transaction holds two file locks yet.
+
+1. Stop a users update inside write_at. A second update and an
+   open must each observe EBUSY on the users latch before calling
+   the blocking pthread primitive. Test-only linker wrappers signal
+   those observations to the coordinator. The open path is included
+   because it must release the registry mutex before waiting.
+2. Complete insert, get, update, get and delete on comments and a
+   close and open on posts before allowing the first writer to finish.
+   Check that the second users update wins. Holding the registry
+   mutex across the open wait would block the posts close and prevent
+   the coordinator from releasing the first writer.
+3. Start eight workers with separate handles on users (128 bytes),
+   posts (512), comments (1024) and votes (32). Six writers visit
+   three routes in opposite pairs. Each owns its temporary record
+   until deletion. Check both versions byte for byte. The other
+   workers scan and reopen in opposite table orders. A temporary
+   slot may disappear between cursor movement and get.
+4. Each writer requests a per-table ID on its first visit and
+   every 64 rounds thereafter to limit sync costs. After joining,
+   check each stream, the complete set per table and the next ID
+   after reopen. Check both components offline. Only the reference
+   record at slot 1 may remain live in each table.
+
+The watchdog samples atomic progress counters every 30 seconds.
+A full interval without progress for an active worker or the group
+fails the run and reports the active calls. A timeout alone cannot
+distinguish slow I/O, starvation and a cycle of waits. Opposite
+routes exercise independent calls. Transaction conflicts and retry
+behavior need separate tests once transaction locks exist.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode
