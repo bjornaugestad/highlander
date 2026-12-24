@@ -35,6 +35,7 @@ reads. Documentation only. Transaction calls still return ENOSYS.
 of 0052. See DESIGN.md and HI-MT-001 through HI-MT-004. Continue
 to serialize externally until the implementation is qualified.
 0051j adds pthread tests for HI-MT-002. No library locking yet.
+0051j1 adds seeded CRUD stress with external serialization per call.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -248,6 +249,16 @@ file. Use make mtprobe separately to reproduce the missing internal
 protection on temporary files. At 0051j expect a nonzero exit and
 HI-MT-002 reporting IDs=1,1 and slots=1,1. A timeout or another
 failure is not evidence of that race. See DESIGN.md 0051j.
+
+make check includes a 512-call smoke run. Use make mtstress for
+8 workers, 20000 total calls and seed 42. For a longer run use
+`make mtstress BUILD=release MT_OPERATIONS=1000000`. Override
+`MT_THREADS` and `MT_SEED` to change worker count and seed.
+The ranges are 2 to 64 threads, 8 calls per thread minimum to
+10000000 total calls, and an unsigned 32-bit decimal seed. A
+600-second alarm bounds hangs. Large runs can consume substantial
+space for logs and temporary data under the working directory. See
+DESIGN.md 0051j1 for the model and limits on reproducibility.
 
 The check target requires a linker supporting GNU ld --wrap. Only
 isam_wrap_test uses it to inject allocation and POSIX failures.

@@ -668,6 +668,33 @@ point signal contention at the operation boundary instead of waiting
 for B to finish behind a lock held by A. Remove caller serialization
 from the regression test and retain its result checks.
 
+### Mixed worker stress (0051j1, HI-MT-004)
+
+The caller still serializes individual operations on the shared
+file. A barrier starts all workers after serial setup. Each worker
+owns a handle, a request stream and a result log. With eight workers
+two insert, two read, two update and two delete. Repeat that role
+sequence for larger groups. Below five workers, rotate roles to
+exercise all four calls. Start with 512 records. Pick physical IDs
+through the highest slot seen so far, including deleted slots.
+
+Each insert and update writes a distinct stamp derived from worker
+and request number. Verify all 1024 bytes of every successful read.
+Record the order of calls under the caller mutex. After joining,
+close all handles and run the read-only paired checker. Reopen and
+replay the logs in that order against an independent slot array and
+LIFO stack. Check allocation, ENOENT, observed versions, file size
+and every remaining slot. The model takes linear space in the number
+of calls. The seed fixes worker request streams. Scheduling affects
+the slot range, selected records, reuse counts and final state.
+
+This establishes a serialized baseline. It cannot detect missing
+internal locks. For 0051l capture the actual order under library
+protection or use a controlled schedule for conflicting calls.
+Do not use completion order or retain the caller mutex to certify
+library exclusion. The current test exercises the record free list
+in .idx. Indexed CRUD and concurrent tree changes remain separate.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode

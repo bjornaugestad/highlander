@@ -294,11 +294,16 @@ bcheck coverage and corruption tests with each persistent structure.
       through HI-MT-004. Documentation only. Keep WAL in ISAM-05.
 - [x] 0051j: Add synchronized worker fixtures and deterministic
       allocation tests. Reproduce both failures with make mtprobe.
+- [x] 0051j1: Add seeded mixed CRUD, per-worker logs, model replay
+      and paired checks across reopen. Keep caller serialization.
+- [ ] 0051j2: Force record stack page boundaries and page recycling.
+- [ ] 0051j3: Add cursor and ID workers and vary record sizes.
 - [ ] 0051k: Share file identity and lifetime across worker handles.
       Test aliases, metadata validation and environment bookkeeping.
 - [ ] 0051l: Protect CRUD, physical cursor calls and ID operations.
       Replace the diagnostic schedule and caller mutex in 0051j
-      with contention at the library operation boundary.
+      with contention at the library operation boundary. Adapt 0051j1
+      to observe ordering without serializing library calls externally.
       Test short transfers and progress on disjoint files.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.

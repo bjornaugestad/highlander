@@ -79,6 +79,18 @@ $(out)/isam_mt_test: isam_mt_test.c isam_env_internal.h isam_check_internal.h \
 mtprobe: $(out)/isam_mt_test
 	$(runner) $< --probe
 
+MT_THREADS ?= 8
+MT_OPERATIONS ?= 20000
+MT_SEED ?= 42
+
+.PHONY: mtstress
+mtstress: $(out)/isam_mt_stress
+	$(runner) $< "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)"
+
+$(out)/isam_mt_stress: isam_mt_stress.c isam_check_internal.h isam_dat.h \
+    isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
+
 BENCH_RECORDS ?= 10000
 
 benchmark:
@@ -121,7 +133,8 @@ valgrind:
 
 check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test \
     $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
-    $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test
+    $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test \
+    $(out)/isam_mt_stress
 	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
@@ -132,6 +145,7 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_growth_test
 	$(runner) $(out)/isam_wrap_test
 	$(runner) $(out)/isam_mt_test
+	$(runner) $(out)/isam_mt_stress 8 512 42
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:
