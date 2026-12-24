@@ -788,6 +788,32 @@ Verify every returned ID in reverse order, all restored payloads
 and the first append after exhaustion. This exercises the record
 stack and free index pages. No B+ tree is involved.
 
+### Physical cursor and ID workers (0051j3)
+
+Use the physical slot semantics in 0033 and the per-file counter
+in HI-UNIQUE-001. C-ISAM 7.2 describes isdelcurr (8-25) and
+isuniqueid (8-64). Independent worker cursors and the schedule
+below are Highlander tests. Each fixture uses fixed records of
+1, 127, 4095, 4096, 4097 or 8193 bytes. The state byte counts
+toward the slot size, outside the payload.
+
+Five workers share one pair through separate handles. Barriers
+separate phases without ordering calls within a phase. Repeat
+eight times, starting with three live slots.
+
+1. Both readers hold a position on slot 2. Scan with independent
+   cursors in opposite directions during deletion. A scan can see
+   the old bytes, skip the slot or lose it between move and get.
+2. While the slot is empty, require ENOENT at the saved position
+   and a complete scan skipping exactly that slot in each direction.
+3. Reuse slot 2 with a new byte pattern. Without repositioning,
+   read its entire replacement. Scan while appending. Either the
+   old or new tail can be observed. No other slot may be missed.
+4. Two issuers each request an ID during deletion and again during
+   append. Each phase must return its two consecutive application
+   IDs in either order. After all handles close, reopen, require
+   ID 33, check all eleven payloads and run the paired check offline.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode

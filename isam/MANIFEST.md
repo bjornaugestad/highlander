@@ -255,6 +255,9 @@ A different file must progress while a writer is paused.
 0051j2 forces contention during record stack page publication and
 release. It runs in the same test, including offline checks and
 reopen after each fill and drain.
+0051j3 runs two physical cursor readers, a writer and two ID
+issuers on each of six fixed record sizes in the same test.
+Check the next ID and every live slot after reopening.
 
 make check includes a 512-call smoke run. Use make mtstress for
 8 workers, 20000 total calls and seed 42. For a longer run use

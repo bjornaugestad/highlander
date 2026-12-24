@@ -1226,8 +1226,11 @@ Keep concurrent indexed mutations out until 0053.
 0051l evidence for HI-MT-002 and HI-MT-003: isam_mt_test checks
 allocation conflicts, reader overlap, lock errors and contention
 during a 3+5 byte update with get and cursor positioning. The
-mixed worker model covers competing CRUD. Further cursor schedules
-and record sizes remain in 0051j3.
+mixed worker model covers competing CRUD. In 0051j3 two readers
+scan in opposite directions while another handle deletes, reuses
+and appends. Check a separate position across deletion and reuse,
+including unchanged output scalars on ENOENT. Two more handles
+issue application IDs. Verify each pair and the next ID on reopen.
 
 ### HI-MT-004 Shared failure and qualification
 

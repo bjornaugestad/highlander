@@ -305,7 +305,14 @@ bcheck coverage and corruption tests with each persistent structure.
       Test short transfers and progress on disjoint files.
       Race metadata validation against a paused append (HI-MT-001).
 - [x] 0051j2: Force record stack page boundaries and page recycling.
-- [ ] 0051j3: Add cursor and ID workers and vary record sizes.
+- [x] 0051j3: Add cursor and ID workers and vary record sizes.
+- [ ] 0051j4: Exercise multiple tables in one environment. Mix CRUD,
+      cursors, ID allocation and handle reopen in opposite table
+      orders. Check each table independently. Pause a writer, force
+      same-table contention and require CRUD and open/close elsewhere
+      to finish before release. Report stalled workers and operations.
+      Keep long runs optional. Test transaction conflicts separately
+      once transaction locks exist.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
