@@ -252,6 +252,9 @@ The regular suite runs isam_mt_test. Use make mtprobe to run it
 alone. Expect success. Two workers contend at the pair latch during
 allocation, a partial append and a short write. Readers can overlap.
 A different file must progress while a writer is paused.
+0051j2 forces contention during record stack page publication and
+release. It runs in the same test, including offline checks and
+reopen after each fill and drain.
 
 make check includes a 512-call smoke run. Use make mtstress for
 8 workers, 20000 total calls and seed 42. For a longer run use

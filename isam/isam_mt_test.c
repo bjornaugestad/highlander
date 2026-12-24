@@ -1,6 +1,7 @@
 #include "isam_check_internal.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
+#include "isam_idx.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,9 @@ static void report(int line, const char *expr, int cause)
         report(__LINE__, #expr, rc); \
 } while (0)
 
-enum operation { ISSUE, INSERT_SLOT, DELETE_SLOT, APPEND, REPLACE, READ_SLOT };
+enum operation { ISSUE, INSERT_SLOT, DELETE_SLOT, APPEND, REPLACE, READ_SLOT,
+    PUSH_PAGE, POP_PAGE };
+enum { PER_PAGE = 510, SLOTS = 3 * PER_PAGE + 1 };
 
 struct worker {
     struct isam_file *file;
@@ -37,6 +40,7 @@ struct worker {
     bool partial;
     bool reader;
     pthread_barrier_t gate;
+    uint64_t target;
     uint64_t result;
     char payload;
     uint64_t other_id;
@@ -112,6 +116,41 @@ static status_t read_at(void *context, int fd, off_t offset,
     return isam_io_posix_ops()->read_at(context, fd, offset, dest, len, received);
 }
 
+/* A recycled allocation may update the free-page head first.
+ * Pause only at publication of the new record head. On pop,
+ * observe detachment before pausing at the first release write. */
+static bool stack_pause(struct worker *p, int fd, off_t offset,
+    const void *src, size_t len)
+{
+    assert(p != NULL && p->file != NULL && p->target > 0);
+    assert(p->op == PUSH_PAGE || p->op == POP_PAGE);
+    assert(fd >= 0 && offset >= 0 && src != NULL && len > 0);
+
+    if (fd != p->file->idx_fd)
+        return false;
+
+    uint64_t page = 1 + (p->target - 1) / PER_PAGE;
+    CHECK(len == ISAM_IDX_PAGE_SIZE);
+    if (offset != 0) {
+        if (p->op == PUSH_PAGE)
+            return false;
+
+        CHECK(p->partial && (uint64_t)offset == page * ISAM_IDX_PAGE_SIZE);
+        return true;
+    }
+
+    struct isam_idx_header header;
+    CHECK(isam_idx_header_decode(src, len, &header));
+    if (p->op == POP_PAGE) {
+        CHECK(header.free_record_head == page - 1);
+        p->partial = true;
+        return false;
+    }
+
+    p->partial = header.free_record_head == page;
+    return p->partial;
+}
+
 static status_t write_at(void *context, int fd, off_t offset,
     const void *src, size_t len, size_t *written)
 {
@@ -120,6 +159,10 @@ static status_t write_at(void *context, int fd, off_t offset,
 
     if (armed != NULL) {
         struct worker *p = armed;
+        if ((p->op == PUSH_PAGE || p->op == POP_PAGE) &&
+            !stack_pause(p, fd, offset, src, len))
+            return isam_io_posix_ops()->write_at(context, fd, offset, src, len, written);
+
         if (p->op == APPEND && !p->partial) {
             CHECK(len == 1);
             p->partial = true;
@@ -163,11 +206,15 @@ static void *run(void *arg)
         CHECK(isam_unique_id(p->file, &p->result));
         break;
     case APPEND:
+    case POP_PAGE:
     case INSERT_SLOT:
         CHECK(isam_record_insert(p->file, &p->payload, 1, &p->result));
         break;
     case REPLACE:
         CHECK(isam_record_update(p->file, 1, "newbytes", 8));
+        break;
+    case PUSH_PAGE:
+        CHECK(isam_record_delete(p->file, p->target));
         break;
     case DELETE_SLOT:
         CHECK(isam_record_delete(p->file, 1));
@@ -179,7 +226,7 @@ static void *run(void *arg)
 }
 
 enum request { NEXT_ID, INSERT_BYTE, DELETE_AGAIN, RAISE_FLOOR, EXHAUSTED,
-    OPEN, FETCH, SCAN };
+    OPEN, FETCH, SCAN, DELETE_TARGET };
 
 static void compete(struct worker *p, struct isam_file *b,
     struct isam_file *other, enum request request,
@@ -230,6 +277,9 @@ static void compete(struct worker *p, struct isam_file *b,
     case INSERT_BYTE:
         CHECK(isam_record_insert(b, "B", 1, result));
         break;
+    case DELETE_TARGET:
+        CHECK(isam_record_delete(b, p->target));
+        break;
     case DELETE_AGAIN:
         CHECK(!isam_record_delete(b, 1) && errno == ENOENT);
         break;
@@ -270,6 +320,88 @@ static void check_pair(const char *name)
     CHECK(unlink(path) == 0);
     strcpy(path + n, ".idx");
     CHECK(unlink(path) == 0);
+}
+
+static void reopen_stack(struct isam_file *a, struct isam_file *b, bool full)
+{
+    assert(a != NULL && b != NULL && a->env == b->env);
+
+    struct isam_env *env = a->env;
+    CHECK(isam_file_close(a));
+    CHECK(isam_file_close(b));
+    char path[sizeof directory + sizeof "/stack"];
+    snprintf(path, sizeof path, "%s/stack", directory);
+    struct isam_check_error error;
+    CHECK(isam_check_pair(isam_io_posix_ops(), path, &error));
+    CHECK(isam_file_open(a, env, "stack"));
+    CHECK(isam_file_open(b, env, "stack"));
+
+    struct isam_idx_header header;
+    uint64_t pages;
+    CHECK(isam_idx_read_metadata(isam_io_posix_ops(), b->idx_fd, &header, &pages));
+    CHECK(pages == 5);
+    CHECK(header.free_record_head == (full ? 4 : 0));
+    CHECK(header.free_page_head == (full ? 0 : 4));
+}
+
+/* IDX-RECORD-1 holds 510 IDs. Cross three full pages and leave
+ * exactly one ID on the fourth. Use real CRUD for every transition. */
+static void check_stack(struct worker *a, struct isam_file *b,
+    struct isam_file *other, const struct isam_schema *schema)
+{
+    assert(a != NULL && a->file != NULL && b != NULL);
+    assert(other != NULL && schema != NULL);
+
+    struct isam_env *env = other->env;
+    CHECK(isam_file_create(env, "stack", schema));
+    CHECK(isam_file_open(a->file, env, "stack"));
+    CHECK(isam_file_open(b, env, "stack"));
+    uint64_t slot;
+    for (uint64_t id = 1; id <= SLOTS; id++) {
+        CHECK(isam_record_insert(b, "x", 1, &slot));
+        CHECK(slot == id);
+    }
+
+    for (size_t round = 0; round < 2; round++) {
+        a->op = PUSH_PAGE;
+        for (uint64_t id = 1; id <= SLOTS; id++) {
+            if ((id - 1) % PER_PAGE == 0) {
+                /* B must reuse the ID A is about to publish. */
+                a->target = id;
+                compete(a, b, other, INSERT_BYTE, &slot);
+                CHECK(a->partial && slot == id);
+                check_byte(b, id, 'B');
+            }
+
+            CHECK(isam_record_delete(b, id));
+        }
+
+        reopen_stack(a->file, b, true);
+        a->op = POP_PAGE;
+        for (uint64_t id = SLOTS; id > 0; id--) {
+            if ((id - 1) % PER_PAGE == 0) {
+                /* B deletes A's new occupant, forcing the detached
+                 * page straight back onto the record stack. */
+                a->target = id;
+                compete(a, b, other, DELETE_TARGET, &slot);
+                CHECK(a->partial && a->result == id);
+            }
+
+            CHECK(isam_record_insert(b, "R", 1, &slot));
+            CHECK(slot == id);
+        }
+
+        reopen_stack(a->file, b, false);
+        for (uint64_t id = 1; id <= SLOTS; id++)
+            check_byte(b, id, 'R');
+    }
+
+    CHECK(isam_record_insert(b, "z", 1, &slot));
+    CHECK(slot == SLOTS + 1);
+    CHECK(isam_file_close(a->file));
+    CHECK(isam_file_close(b));
+    check_pair("stack");
+    puts("ISAM competing stack page publication, release and reuse: OK");
 }
 
 int main(void)
@@ -354,6 +486,7 @@ int main(void)
     CHECK(isam_file_close(b));
     CHECK(isam_file_close(a.file));
 
+    check_stack(&a, b, other, schema);
     isam_schema_free(schema);
     schema = isam_schema_new(8, 8);
     CHECK(schema && isam_file_create(env, "wide", schema));

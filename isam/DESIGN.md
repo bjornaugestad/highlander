@@ -763,6 +763,31 @@ after three of eight bytes. Check open, get and cursor positioning
 against the paused writer. Hold a reader in I/O while a second reader
 completes. Reject lock requests and verify unchanged results.
 
+### Record stack page contention (0051j2)
+
+C-ISAM describes slot reuse (1-37). The page boundaries below
+follow our IDX-RECORD-1 layout (0030d). A random workload need
+not reach a full page or contend during a change of ownership.
+
+isam_mt_test fills and drains the stack twice via public CRUD.
+1531 deleted slots occupy three full pages and one single-entry
+page. At depths 1, 511, 1021 and 1531 use the 0051l barriers:
+
+1. Pause delete before publishing the new record head. Ignore any
+   earlier dictionary write that only removes a free page. B must
+   contend, then insert into exactly the slot A deleted. Delete it
+   again to continue filling.
+2. Pause insert after detaching the last entry's page and before
+   writing its free marker. B must contend, then delete the slot A
+   just reused. Insert again and verify the same ID before draining
+   the next page.
+
+Check the pair offline after each fill and drain. Reopen and check
+both heads and the five-page file size including the dictionary.
+Verify every returned ID in reverse order, all restored payloads
+and the first append after exhaustion. This exercises the record
+stack and free index pages. No B+ tree is involved.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode

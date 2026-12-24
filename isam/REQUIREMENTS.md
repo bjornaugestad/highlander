@@ -165,6 +165,9 @@ on error. Reclaim and reuse emptied pages before growing the file.
 Reject malformed local metadata before mutation.
 Test: isam_stack_test.c, including independent bytes, multi-page
 reopen, deterministic model comparisons and injected I/O failures.
+0051j2 adds isam_mt_test coverage through public delete and insert.
+Verify exclusion during page publication and release, LIFO order
+across reopen and a second fill without file growth.
 
 ### HI-IDX-004 — automatic index maintenance
 

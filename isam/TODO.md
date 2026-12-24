@@ -304,7 +304,7 @@ bcheck coverage and corruption tests with each persistent structure.
       to observe ordering without serializing library calls externally.
       Test short transfers and progress on disjoint files.
       Race metadata validation against a paused append (HI-MT-001).
-- [ ] 0051j2: Force record stack page boundaries and page recycling.
+- [x] 0051j2: Force record stack page boundaries and page recycling.
 - [ ] 0051j3: Add cursor and ID workers and vary record sizes.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
