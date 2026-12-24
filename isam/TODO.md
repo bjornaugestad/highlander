@@ -292,11 +292,13 @@ bcheck coverage and corruption tests with each persistent structure.
       before 0052. Record the file lock and read contracts. No code.
 - [x] 0051i: Audit existing worker access and specify HI-MT-001
       through HI-MT-004. Documentation only. Keep WAL in ISAM-05.
-- [ ] 0051j: Add synchronized worker fixtures and deterministic
-      allocation tests. Reproduce failure before implementing fixes.
+- [x] 0051j: Add synchronized worker fixtures and deterministic
+      allocation tests. Reproduce both failures with make mtprobe.
 - [ ] 0051k: Share file identity and lifetime across worker handles.
       Test aliases, metadata validation and environment bookkeeping.
 - [ ] 0051l: Protect CRUD, physical cursor calls and ID operations.
+      Replace the diagnostic schedule and caller mutex in 0051j
+      with contention at the library operation boundary.
       Test short transfers and progress on disjoint files.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.

@@ -642,6 +642,32 @@ HI-CON-004 remains required. Private tree helpers still require
 caller exclusion. Integrate them under the operation boundary in
 0052 and 0053 rather than exposing raw page calls to workers.
 
+### Allocation test schedule (0051j, HI-MT-002)
+
+isam_mt_test uses two threads and separate handles opened serially.
+The main thread acts as B. A pauses in its first write_at callback
+before forwarding the write. Only A arms the thread-local hook.
+Two barrier rounds announce the pause and release A. B reserves an
+ID on a different file during every pause. An alarm bounds hangs.
+No sleep or elapsed-time threshold establishes contention.
+
+The normal test uses caller serialization as required by 0051i.
+B observes EBUSY on the caller's mutex, releases A at the second
+barrier and takes that mutex before accessing the same file. Check
+both returned IDs and both slots, reopen, compare each payload and
+issue ID 3. Exercise competing deletes, reuse followed by append,
+raising the ID floor and exhaustion. Run the paired checker offline.
+
+The optional mtprobe target deliberately bypasses that mutex for B.
+On today's unprotected library B completes the conflicting call
+before releasing A. The same checks reject duplicate IDs and lost
+appends, even if both API calls and the paired checker succeed.
+Use only these disposable fixtures. This schedule depends on missing
+exclusion. Retire it when adding internal locking in 0051l. At that
+point signal contention at the operation boundary instead of waiting
+for B to finish behind a lock held by A. Remove caller serialization
+from the regression test and retain its result checks.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode

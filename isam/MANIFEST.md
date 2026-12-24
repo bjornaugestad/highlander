@@ -34,6 +34,7 @@ reads. Documentation only. Transaction calls still return ENOSYS.
 0051i audits worker access and moves per-call synchronization ahead
 of 0052. See DESIGN.md and HI-MT-001 through HI-MT-004. Continue
 to serialize externally until the implementation is qualified.
+0051j adds pthread tests for HI-MT-002. No library locking yet.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -241,6 +242,12 @@ verification use make toolcheck. It runs debug, release, ASan with
 UBSan and Valgrind for one toolchain (GCC by default). Use make
 toolcheck TOOLCHAIN=clang for Clang alone. The optional make
 fullcheck runs both toolchains and stops on failure.
+
+The regular suite runs isam_mt_test with external serialization per
+file. Use make mtprobe separately to reproduce the missing internal
+protection on temporary files. At 0051j expect a nonzero exit and
+HI-MT-002 reporting IDs=1,1 and slots=1,1. A timeout or another
+failure is not evidence of that race. See DESIGN.md 0051j.
 
 The check target requires a linker supporting GNU ld --wrap. Only
 isam_wrap_test uses it to inject allocation and POSIX failures.
