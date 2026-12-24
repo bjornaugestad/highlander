@@ -28,10 +28,32 @@ sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
     isam_dat.c isam_idx.c isam_page.c isam_bitset.c isam_node.c
 objects = $(sources:%.c=$(out)/%.o)
 
-.PHONY: all bcheck check toolcheck fullcheck benchmark run-benchmark sanitize valgrind clean
+targets := all bcheck benchmark check clean coverage fullcheck help \
+    mtmulti mtprobe mtstress run-benchmark sanitize toolcheck valgrind
+
+.PHONY: $(targets)
 all: $(out)/libisam.a $(out)/bcheck
 
 bcheck: $(out)/bcheck
+
+help.all           := Build libisam.a and bcheck (default)
+help.bcheck        := Build the read-only consistency checker
+help.benchmark     := Run the benchmark with a release build
+help.check         := Run the test suite for the selected build
+help.clean         := Remove all build artifacts
+help.coverage      := Run tests and report GCC code coverage
+help.fullcheck     := Run toolcheck with both GCC and Clang
+help.help          := List targets and their descriptions
+help.mtmulti       := Exercise concurrent access to four tables
+help.mtprobe       := Test lock contention, cursors and ID allocation
+help.mtstress      := Stress-test concurrent CRUD on one table
+help.run-benchmark := Run the benchmark with the selected build
+help.sanitize      := Run tests with AddressSanitizer and UBSan
+help.toolcheck     := Run debug, release, sanitizer and Valgrind tests
+help.valgrind      := Run debug tests under Valgrind Memcheck
+
+help:
+	@printf '%-15s %s\n' $(foreach t,$(targets),$(t) '$(help.$(t))')
 
 $(out)/%.o: %.c isam.h
 	@mkdir -p $(@D)
@@ -79,13 +101,11 @@ $(out)/isam_mt_test: isam_mt_test.c isam_env_internal.h isam_check_internal.h \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@
 
-.PHONY: mtprobe
 mtprobe: $(out)/isam_mt_test
 	$(runner) $<
 
 MT_ROUNDS ?= 1000
 
-.PHONY: mtmulti
 mtmulti: $(out)/isam_mt_multi
 	$(runner) $< "$(MT_ROUNDS)"
 
@@ -98,7 +118,6 @@ MT_THREADS ?= 8
 MT_OPERATIONS ?= 20000
 MT_SEED ?= 42
 
-.PHONY: mtstress
 mtstress: $(out)/isam_mt_stress
 	$(runner) $< "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)"
 
@@ -125,7 +144,6 @@ toolcheck:
 	$(MAKE) sanitize
 	$(MAKE) valgrind
 
-.PHONY: coverage
 coverage:
 	rm -rf .build/gcc/coverage
 	$(MAKE) check TOOLCHAIN=gcc BUILD=coverage
