@@ -29,6 +29,8 @@ and full ancestors on sequential splits.
 0051e compares mixed mutations with live slots across reopen.
 0051f checks retained child links and exercises deletion I/O failures.
 0051g leaves deleted .dat payloads intact until reuse.
+0051h specifies transaction-owned file locks and separate dirty
+reads. Documentation only. Transaction calls still return ENOSYS.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -160,12 +162,13 @@ manual-first workflow in AGENTS.md.
   keys, range searches and bidirectional cursors.
 - Text sorting with a configurable comparison callback and a
   persistent collation identity/version; no persisted addresses.
-- One process owns each live environment. Independent worker threads
-  may write in parallel. Ordinary CRUD must never take a table lock
-  or escalate to one. See HI-CON-001 through HI-CON-006.
-- Ordinary reads must not require explicit transaction begin/end.
-  Optional explicit read locks or transactions for consistent groups
-  of reads; ownership, visibility and upgrade rules need design.
+- One process owns each live environment. Transactions acquire
+  shared or exclusive locks per logical file on demand. Writers
+  on disjoint files can proceed concurrently. Conflicts return
+  EAGAIN and require rollback of the explicit transaction.
+- Ordinary reads need no explicit transaction. Protect reads by
+  default. Separate dirty reads can be mixed with protected reads
+  in one transaction. See DESIGN.md 0051h and HI-CON-001 to 007.
 - Explicit transactions spanning multiple ISAM files in one
   environment, atomic index maintenance, commit, rollback, recovery,
   checkpoints, backup and restore.

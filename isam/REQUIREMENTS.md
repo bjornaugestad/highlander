@@ -1035,7 +1035,7 @@ record bounds, all IDs, gaps, flags, part order, offsets, lengths,
 types, direction and resolved byte order. Also verify the schema
 after a failed open followed by a successful retry.
 
-## ISAM-03: Concurrency and administration (0044a2)
+## ISAM-03: Concurrency and administration (0044a2, revised 0051h)
 
 ### C-ISAM 7.2 reference (October 2001, 000-7897B)
 
@@ -1059,6 +1059,13 @@ after a failed open followed by a successful retry.
    for reading. ISEXCLLOCK requests exclusive use. Manual islock
    allows other programs to read while preventing their updates.
    HI-CON-006 adds a coordinated environment-wide transition.
+5. Pages 5-10, 8-23, 8-39 and 8-47. Manual islock permits reads
+   but excludes other writers. A modified file stays locked to
+   transaction end. iscommit records completion and releases locks.
+   Changes take effect during the calls. isread without ISLOCK can
+   read locked data. ISLOCK requests record protection and a lock
+   conflict can return ELOCKED without ISWAIT. The manual does not
+   specify how old unique keys are protected during rollback.
 
 ### Highlander acceptance cases
 
@@ -1066,36 +1073,43 @@ Accepted targets, unimplemented. Coordinate worker threads with
 barriers. Use a second process to test ownership and restart. A
 watchdog detects hangs. Timing alone cannot establish overlap.
 
-#### HI-CON-001 Independent writers
+#### HI-CON-001 File ownership across handles (0051h)
 
-Allow concurrent CRUD without table locks or automatic escalation.
-Pause A after it updates record 100 and releases internal latches,
-before commit. B must be able to update and commit unrelated record
-200 in the same file while A remains paused. Roll A back. Verify
-both records and their indexes. Repeat with a large write set in A
-to expose escalation. Use disjoint keys and no logical conflicts.
+Supersedes the 0044a2 requirement for independent writers in one
+file. Pause A after updating record 100 and releasing physical
+latches. B must get EAGAIN updating record 200 through another
+handle to the same logical file. A third transaction must be able
+to commit on a disjoint file while A remains paused. Roll back A,
+retry B in a fresh transaction and verify both files and indexes.
+Repeat with A committing. Include a large write set and check that
+all locks are released on each successful transaction end.
 
-#### HI-CON-002 Ownership and contention
+#### HI-CON-002 Ownership and contention (0051h)
 
-Exercise two compatible readers and an incompatible writer.
-Only an owner may promote its read lock. Race two promotions of the
-same record. No unprotected read-to-write gap, lost update or
-indefinite mutual wait is allowed. Test a conflict on a unique key
-that was absent when both transactions began. At most one insert
-may commit for that key. Specify retry and abort results before
-writing executable tests.
+Acquire shared or exclusive file locks on demand. Test compatible
+readers, repeated acquisition and sole-reader promotion. Race two
+promotions while both readers retain their locks. Both must fail
+with EAGAIN if neither has rolled back. No reader loses protection
+during promotion. After a conflict require rollback before retry.
+Repeat with A and B acquiring two files in opposite order. Neither
+may wait for the other to finish or commit a partial transaction.
 
-#### HI-CON-003 Atomic multi-file transactions
+Race two inserts of a previously absent unique key. Only one may
+commit. Rename boa to bjorn in A. B's insert of boa must fail with
+EAGAIN before A finishes. On a fresh retry expect a duplicate after
+A rolls back and success after A commits. Repeat with deletion and
+with keys equal under the index comparator.
 
-Provide ACID transactions across files within one environment.
-Use a synthetic user and comment cascade. Coordinate a
-concurrent comment insert on the same user so that no committed
-orphan remains. A different user's independent transaction must be
-able to commit. Inject failure between files and during index
-maintenance. After rollback or recovery, verify all records and
-indexes against a valid committed outcome. Ordinary reads must
-remain possible without an explicit caller transaction. Define
-their isolation and cursor visibility before implementation.
+#### HI-CON-003 Atomic multi-file transactions (0051h)
+
+Provide ACID transactions across files within one environment for
+protected access. Use a synthetic user and comment cascade. Protect
+the parent check and insert in one transaction. Race deletion with
+an insert for that user. No committed orphan may remain. A different
+user can still conflict on the same file. Verify successful retry
+after release. Inject failures between files and during index
+maintenance. Check records and indexes after rollback and recovery.
+Explicit dirty reads opt out of isolation as specified in HI-CON-007.
 
 #### HI-CON-004 Owner death and recovery
 
@@ -1127,3 +1141,24 @@ success only once no writer remains. Reads must continue. Verify
 that record changes, ID reservations and schema changes fail with
 EROFS on existing and new handles while frozen. Verify normal writes
 after an authorized return to read/write mode.
+
+#### HI-CON-007 Protected and dirty reads (0051h)
+
+1. Pause A after a completed update before commit. A protected
+   read by B must fail with EAGAIN, even for another record in the
+   file. An explicit dirty read can return A's new value. Roll A
+   back and verify that a fresh protected read sees the original.
+   Repeat with commit and verify the new value.
+2. In one transaction protect a lookup in file X, including a miss,
+   and read Y dirty. A competing writer can modify Y but must get
+   EAGAIN on X. Reading X dirty must preserve the earlier lock.
+   Repeat in a write transaction with an exclusive lock on X.
+   Verify that the owner can read its own changes through both calls.
+3. A protected read outside a transaction requires no begin or end.
+   Pause during the copy, check that a writer conflicts, then allow
+   the write after return. Repeat with a lookup that finds no record.
+4. Interleave dirty reads with partial transfers, splits, deletion,
+   rollback and slot reuse. Verify complete record images and valid
+   key/ID pairs, or a valid miss or error. No stale page access,
+   torn reads or bypass of HI-IDX-005. Include duplicate keys on
+   different pages and a cursor paused between calls.

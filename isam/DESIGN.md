@@ -489,28 +489,84 @@ state and lets recovery start with fresh state after process death.
 Enforce ownership across processes before recovery or normal use.
 The prototype still requires external serialization.
 
-Independent writer threads must make progress within the same file.
-Ownership lasts for the environment lifetime. It gives no worker
-exclusive use of the tables. Ordinary CRUD must never take a table
-lock, escalate to one or hold a global writer mutex for a transaction.
-Brief synchronization of a page, allocator or log position is allowed.
+### File locks and read visibility (0051h)
 
-**Rationale.** C-ISAM 7.2 illustrates the cost of file locking with
-updates to unrelated records (4-12). A short page latch protects a
-physical change such as a split. A transaction may need to protect
-a logical key long after that latch is released. Holding the page
-for the transaction would also block unrelated keys stored on it.
-A saved cursor path can become stale after a split or page reuse.
-Before reusing it, protect or revalidate the position under the
-chosen isolation rules.
+This replaces the same-file writer and promotion rules of 0044a2.
+The first implementation trades parallel writes within one file for
+a simpler rollback protocol. A long transaction can block unrelated
+updates in that file, including updates to different users. Measure
+this cost with the Beep workload before changing granularity.
 
-**Promotion.** Only the lock holder may request an upgrade. A successful
-upgrade retains protection continuously. Two readers that both wait
-for the other to release can deadlock. Define a conflict outcome
-before implementing promotion. Update locks, wait policy, deadlock
-handling and the mapping of owners to threads and transactions
-remain open. Keep promotion on one resource distinct from escalation
-to a larger resource.
+C-ISAM 7.2 offers manual file locking and per-read ISLOCK. We keep
+the choice per read, automate file locking and make protection the
+default to avoid accidental dirty reads. See the manual references
+and acceptance cases in REQUIREMENTS.md, HI-CON-001 to HI-CON-003
+and HI-CON-007. These are design decisions only. The prototype still
+requires external serialization. No API or disk format changes here.
+
+**Ownership.** Begin without declaring files. Acquire locks as the
+transaction touches them. All handles for one logical file share
+one lock state covering .dat, .idx and any future variable data.
+The transaction owns its locks across calls. A worker thread, file
+descriptor or individual handle is insufficient to identify the
+owner. Transactions on disjoint files can write concurrently.
+
+| Operation | Required logical lock | Lifetime |
+| --- | --- | --- |
+| Ordinary protected read outside a transaction | Shared | One call |
+| Protected transaction read | Shared or own exclusive | Transaction |
+| Explicit dirty read | No new lock | Preserve all existing locks |
+| Mutation in a write transaction | Exclusive | Transaction |
+
+Acquire protection before searching, including unsuccessful lookups.
+A transaction may read its own changes. Repeated requests by the same
+owner reuse its lock. Promote shared to exclusive atomically only
+when the requester is the sole reader. Never drop protection to try
+an upgrade. No downgrade is needed. Release transaction locks only
+after commit or completed rollback, across all affected files.
+
+**Conflicts.** Allow multiple readers or one writer. A conflicting
+logical lock request fails immediately with EAGAIN. The caller must
+roll back the explicit transaction and retry the entire unit of work
+if appropriate. Keep prior locks until rollback finishes. A caller
+outside a transaction can retry the read. No waiting for transaction
+locks means no cycles of lock waits. Repeated retries can still
+starve. Never retry an uncertain commit as a lock conflict.
+
+**Read choice.** Keep isam_tx_record_get() protected and plan a
+separate isam_tx_record_get_dirty() with the same arguments. Both
+read and write transactions can mix the two calls. A transaction
+mode alone cannot express this choice. For example, check a block
+under protection and read a provisional vote count in the same
+transaction. Dirty results can disappear on rollback. A later
+protected read must check the data again before relying on it for
+authorization, integrity or a write. A dirty read gives no snapshot
+or guarantee of consistency across calls or files.
+
+**Physical access.** Even dirty reads must synchronize with physical
+changes. Protect the path from index lookup through copying the
+record, or revalidate it under protection. A reader may observe a
+completed change before commit, never a torn record, half a split
+or an index entry paired with an unrelated slot occupant. A dirty
+read can wait briefly for this work. HI-IDX-005 still applies.
+
+For 0052, keep traversal independent of a permanent page address.
+Use the full key and record ID to distinguish duplicates even after
+a partial search. A cached path may become stale after a split,
+deletion or page reuse. Revalidate or seek again before using it.
+Keep the first cursor tests serialized. Decide cursor binding,
+lifetime and separate dirty entry points before concurrent use.
+
+**Immediate update.** Apply record and index changes during the
+operation. If A renames boa to bjorn, B cannot insert boa in that
+file until A finishes. This protects undo without a separate key
+reservation table or collation-aware lock hashing. Normal uniqueness
+checks still use the index comparator. Rollback must undo
+the transaction's later operations first, including slot reuse.
+Keep the existing recovery direction below. The WAL protocol, sync
+ordering and handling of interrupted recovery remain open.
+
+### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode
 change. To freeze an environment, stop admitting writes, drain
@@ -539,8 +595,8 @@ internal locking algorithm. Keep the initial tree tests serialized.
 Fixed entries make offsets and capacity directly testable. A search
 path suffices for traversal without maintaining extra links during
 splits and deletion. Revisit this choice if tests show a need.
-Before choosing synchronization, trace splits, stale paths, page
-reuse and rollback after another writer commits on a split page.
+Trace splits, stale paths, page reuse and rollback with dirty readers
+before choosing the physical latch protocol.
 Only try another algorithm to resolve a failing case or a measured
 bottleneck. Compare branches with the same tests and guarantees.
 
@@ -742,7 +798,8 @@ ISAM does not interpret foreign keys or application relationships.
 The application must identify dependent records while the relevant
 keys remain available, delete dependents before their parent, and
 include the entire cascade in one transaction spanning all affected
-ISAM files. No intermediate state may be visible to other callers.
+ISAM files. Protected readers must never see intermediate changes.
+Explicit dirty reads may see them (0051h).
 Cycles or shared dependents require an application-defined policy.
 
 Acceptance tests must cover:

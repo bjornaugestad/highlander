@@ -90,9 +90,9 @@ For adaptations, keep the source rule and link the new contract.
 - [ ] Define remaining handle/error contracts, comparisons and cursor
       lifetime. Record any future change to the current no-ID pairing policy.
       Design .var allocation. Define multi-file commit durability.
-- [ ] Decide read isolation, promotion and environment ownership
-      enforcement. Specify WAL ordering and the recovery boundary. List
-      each departure from C-ISAM with its reason in `DESIGN.md`.
+- [ ] Specify enforcement of environment ownership, WAL ordering
+      and the recovery boundary. See 0051h for read and promotion
+      rules. Explain departures from C-ISAM in `DESIGN.md`.
 
 ## ISAM-04  Build and test the standalone library
 
@@ -288,10 +288,12 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051f: Exercise I/O failures and corruption, review coverage.
 - [x] 0051g: Leave deleted .dat payloads untouched, skip them during
       checks and reuse, and retain index zeroing.
-- [ ] Before 0052, review concurrency, transaction ownership and
-      recovery together, including cursor lifetime and page reuse.
+- [x] 0051h: Review transaction ownership, concurrency and recovery
+      before 0052. Record the file lock and read contracts. No code.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
+      Use logical positions. Test duplicate runs and page reuse.
+      Keep access serialized until concurrency support is tested.
 - [ ] Before public indexed mutations, enforce HI-IDX-005 across handles.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
@@ -384,10 +386,12 @@ contracts before implementation. Keep index logic in libisam.
 
 ## ISAM-05  Qualify transactions and operations
 
-- [ ] Decide transaction lifecycle, read isolation and lock ownership.
-      Ordinary record operations must not require explicit read
-      transactions. Specify promotion, conflict and retry outcomes.
-      Test independent writers and contention (HI-CON-001/002).
+- [ ] Implement transaction lifecycle and dynamic file locks (0051h).
+      Test HI-CON-001/002/007 first, including promotion, no-wait
+      conflicts, rollback, disjoint writers and mixed reads. Keep
+      isam_tx_record_get protected. Add isam_tx_record_get_dirty.
+      Define transaction binding, lifetime and separate dirty calls
+      for cursors before enabling concurrent traversal.
 - [ ] Define multi-file commit and WAL sequencing (including per-thread
       logs or buffers), recovery, logical full-record CUD images and
       replication order. Separate physical tree recovery from index
