@@ -624,7 +624,7 @@ Disjoint files must progress while one worker is stopped in I/O.
 Keep environment bookkeeping separate from file I/O. Resolve both
 open components and join the shared state before validating mutable
 metadata. An fd, pathname or handle address alone is insufficient.
-io_ops currently exposes no backend identity operation. For 0051k
+At 0051i io_ops lacked a backend identity operation. For 0051k
 review a backend identity query on open descriptors (POSIX device
 and inode for each component). Alias pairs must share protection.
 Reject conflicting pairs sharing just one component. Account for
@@ -695,6 +695,53 @@ Do not use completion order or retain the caller mutex to certify
 library exclusion. The current test exercises the record free list
 in .idx. Indexed CRUD and concurrent tree changes remain separate.
 
+### Shared file identity and handle lifetime (0051k)
+
+C-ISAM 7.2 describes opening and closing files (1-32 to 1-33)
+and the trade-off between file and record locks (4-9 to 4-12).
+These sections do not prescribe a pthread registry. Highlander
+shares the identity and operation latch within one environment.
+Descriptors, schemas and cursor counts stay local to each handle.
+
+Open both descriptors before reading either header. The backend
+identify callback must return equal identities for aliases and
+distinct identities for different open files. POSIX uses fstat on
+each descriptor and compares device and inode field by field.
+This follows the objects actually opened, including through hard
+links and symbolic links. A missing .idx can now fail open before
+a damaged .dat header is examined.
+
+Reject one object used for both roles with EIO. Under the environment
+mutex, find the exact ordered pair or create a list entry. Reject
+any other overlap, including reversed roles, with EBUSY. Pin the
+entry before releasing the mutex. The list contains active pairs
+only. A linear search costs one scan per open or final detach and
+adds no lookup to record access. Never acquire a pair latch or do
+backend I/O while holding the registry mutex.
+
+Hold the pair's read latch across validation of both components.
+On failure drop the reference, close both descriptors and report the
+original error. A successful open retains the reference until close.
+A cursor prevents close of its own handle. Once close consumes the
+descriptors, drop the reference even on close error. A reference
+covers a pending opener too, so the last detach can safely destroy
+the latch. The environment must outlive every call and handle.
+
+The registry cannot detect a swapped compatible pair after its last
+reference disappears. There is no new on-disk identity. Do not use
+this lifetime alone for the failure state planned in 0051m. CRUD
+and ID operations still need external serialization against opens
+and each other until 0051l. Keep create, path changes, environment
+configuration and teardown outside concurrent access.
+
+Evidence: isam_handles_test races eight handles over sixteen rounds.
+A barrier holds an opener at its first metadata read while the last
+published handle closes. Check exclusion, reject a mixed pair and
+open an unrelated pair before releasing the reader. Exercise failed
+validation, failed close, alias paths and cursor lifetime. The wrapped
+tests inject failure at both identity queries, both size queries
+and the registry allocation.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode
@@ -732,7 +779,8 @@ bottleneck. Compare branches with the same tests and guarantees.
 Keep file operations independent of WAL or transaction policy.
 io_ops is the boundary for byte-level reads and writes; a future
 transactional backend may use it to stage or log byte modifications.
-No transactional backend, lock or checkpoint thread exists today.
+0051k adds handle synchronization. Transaction locks, a transactional
+backend and a checkpoint thread remain future work.
 
 ## ISAM-04: Record retrieval (0024)
 

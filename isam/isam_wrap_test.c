@@ -179,6 +179,10 @@ int main(void)
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_check_pair(ops, base, &error));
     }
 
+    for (size_t i = 1; i <= 4; i++)
+        EXPECT_FAILURE(FSTAT, i, EIO, isam_file_open(file, env, "test"));
+
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     EXPECT_FAILURE(MALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
     CHECK(isam_file_open(file, env, "test"));
     CHECK(isam_file_close(file));

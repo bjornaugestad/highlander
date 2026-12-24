@@ -5,6 +5,7 @@
 
 struct isam_file {
     struct isam_env *env;
+    struct isam_shared_file *shared;
     int dat_fd;
     int idx_fd;
     size_t record_len;

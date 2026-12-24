@@ -4,6 +4,12 @@
 #include "isam.h"
 #include <sys/types.h>
 
+/* Stable identity of an open component within a backend. Never persisted. */
+struct isam_io_identity {
+    dev_t device;
+    ino_t inode;
+};
+
 enum isam_io_open_mode {
     ISAM_IO_OPEN_EXISTING,
     ISAM_IO_CREATE_NEW,
@@ -18,6 +24,10 @@ enum isam_io_open_mode {
  * must not create or truncate a file. OPEN_READONLY opens an existing
  * file for reading only. A descriptor is nonnegative.
  * Close consumes it; callers must not retry close after failure.
+ * Environment backends must identify open components consistently
+ * across handles and aliases. Distinct files need distinct pairs.
+ * Shared contexts must support concurrent open, identify, metadata
+ * reads and close on separate handles.
  *
  * Each callback attempts one transfer of a nonzero length no greater
  * than SSIZE_MAX, at a nonnegative offset. On success
@@ -50,6 +60,7 @@ struct isam_io_ops {
         const void *src,
         size_t srclen,
         size_t *out_nwritten);
+    status_t (*identify)(void *context, int fd, struct isam_io_identity *out);
     status_t (*get_size)(void *context, int fd, off_t *out_size);
     status_t (*sync)(void *context, int fd);
 };

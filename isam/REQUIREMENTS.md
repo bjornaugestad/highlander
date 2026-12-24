@@ -1165,7 +1165,7 @@ after an authorized return to read/write mode.
 
 ## ISAM-04: Worker access before transactions (0051i)
 
-Future acceptance cases for ordinary calls in one open environment.
+Acceptance cases for ordinary calls in one open environment.
 Use the 0051h file boundary. No transaction calls or WAL required.
 Each successful call must have an effect consistent with a serial
 order respecting non-overlapping calls on the same file. A sequence
@@ -1182,6 +1182,12 @@ open and close callbacks. Check clean teardown and subsequent reopen.
 Exercise aliases of both components and reject a mismatched pair
 sharing one component with an active pair. Race open with a paused
 append. No handle may validate a transient partial slot.
+
+0051k covers concurrent handle lifetime in isam_handles_test and
+identity errors in isam_wrap_test. Reject the same component used
+twice with EIO and conflicting active pairs with EBUSY. A failed
+open must release its reference without masking the original error.
+The paused append case requires writer protection in 0051l.
 
 ### HI-MT-002 Allocation across handles
 

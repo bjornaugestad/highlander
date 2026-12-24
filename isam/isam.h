@@ -159,7 +159,10 @@ void isam_file_free(struct isam_file *p);
 
 /* Open uses the same path rules as create, and borrows env until close.
  * Both components must exist with matching record lengths. No shared
- * identity is stored. Failed open leaves p closed.
+ * identity is stored. Failed open leaves p closed. Separate worker
+ * handles in one open environment may open and close concurrently.
+ * An active component paired differently returns EBUSY. Keep file
+ * names stable and serialize mutations against open and other calls.
  */
 status_t isam_file_open(
     struct isam_file *p,

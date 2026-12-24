@@ -3,7 +3,7 @@
 Working name: isam. Module: highlander/isam.
 Status: standalone prototype through 0043d (read-only schema discovery).
 0044a2 narrows the design to one owner process per environment.
-Ownership and concurrency are future requirements. Keep serializing
+Process ownership is a future requirement. Keep serializing data
 access externally. 0044b specifies fixed-width B+ tree nodes.
 0044c implements the BTREE-1 codec in memory.
 0045 adds single-leaf operations and an
@@ -36,6 +36,10 @@ of 0052. See DESIGN.md and HI-MT-001 through HI-MT-004. Continue
 to serialize externally until the implementation is qualified.
 0051j adds pthread tests for HI-MT-002. No library locking yet.
 0051j1 adds seeded CRUD stress with external serialization per call.
+0051k shares physical file identity and a metadata latch across
+worker handles. Concurrent open and close require separate handles
+in one stable environment. Serialize mutations against opens and
+other calls until 0051l. No locking across processes.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -110,7 +114,7 @@ Record IDs start at 1. Deleted slots are reused via the disk-backed
 list in .idx. A failed mutation can desynchronize the pair.
 The append boundary is the file size. A failed insert may leave a
 partial slot; later open or append rejects inconsistent geometry.
-No concurrent access, atomic transaction, crash recovery, backup
+No concurrent mutation, atomic transaction, crash recovery, backup
 or power-loss durability guarantee exists in this prototype.
 
 Application IDs are independent of physical slots. Recreate scratch
@@ -243,6 +247,9 @@ verification use make toolcheck. It runs debug, release, ASan with
 UBSan and Valgrind for one toolchain (GCC by default). Use make
 toolcheck TOOLCHAIN=clang for Clang alone. The optional make
 fullcheck runs both toolchains and stops on failure.
+
+The regular suite runs isam_handles_test for concurrent open and
+close, alias matching, pending references and cleanup failures.
 
 The regular suite runs isam_mt_test with external serialization per
 file. Use make mtprobe separately to reproduce the missing internal

@@ -118,6 +118,22 @@ static status_t posix_write_at(
     return success;
 }
 
+static status_t posix_identify(void *context, int fd,
+    struct isam_io_identity *out)
+{
+    assert(fd >= 0);
+    assert(out != NULL);
+
+    (void)context;
+    struct stat st;
+    if (fstat(fd, &st) == -1)
+        return failure;
+
+    out->device = st.st_dev;
+    out->inode = st.st_ino;
+    return success;
+}
+
 static status_t posix_get_size(
     void *context,
     int fd,
@@ -157,6 +173,7 @@ const struct isam_io_ops *isam_io_posix_ops(void)
         .unlink = posix_unlink,
         .read_at = posix_read_at,
         .write_at = posix_write_at,
+        .identify = posix_identify,
         .get_size = posix_get_size,
         .sync = posix_sync
     };
