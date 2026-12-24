@@ -1256,6 +1256,75 @@ CRUD on comments and close/open on posts to finish. Use separate
 handles, verify independent ID streams, check each pair and verify
 the live records after reopening. See isam_mt_multi.c.
 
+## Independent environments and diagnostics (0051j9)
+
+### CIS72-ERR-001 — system call failures
+
+C-ISAM 7.2, isam.h, F-5 to F-6 (PDF pages 347 and 348). For
+system call failures iserrno carries the system error. iserrio
+adds the operation code to the file code. For example, IO_WRIT
+(0x50) plus IO_DAT (0x02) yields 0x52. F-6 declares both as
+external integers. isrecnum is a record number, not an I/O offset.
+The log memo layout includes LG_ISERRIO (D-10 to D-11). These
+definitions do not specify thread isolation or a logging policy.
+
+The following cases are acceptance criteria, pending implementation.
+
+### HI-ENV-001 — ownership and isolation (0051k2)
+
+Revise check_env() in isam_test.c first. It currently accepts two
+simultaneous opens of ".". Require EBUSY on the second and success
+after the first closes. Keep the independent directory case.
+Race two owners using aliases, in one process and across exec.
+Hold the winning claim until the loser returns. Require exactly
+one winner and no changes to database contents by the loser.
+Test failed setup, clean handover and owner death separately.
+
+Try distinct roots exposing a shared physical component through
+hard links, symbolic links or nested paths. Reject conflicting
+access before reading mutable state or writing. Exercise the same
+names in unrelated roots. Migrate records between different
+schemas and verify the source is unchanged. Closing one instance
+must leave the other operational.
+
+### HI-ERR-001 — error context (0051k3)
+
+Synchronize two workers after different injected failures, before
+either inspects the result. Check the original errno, operation,
+component and offset on each thread. Distinguish a failure at
+offset zero from a failed sync with no offset. Inject a cleanup
+error after the primary fault. Repeat inspection without changing
+errno. Follow an I/O failure with an absent record and verify that
+ENOENT cannot be mistaken for the previous transfer failure.
+
+### HI-ENV-002 — failure lifetime (0051m)
+
+Extend HI-MT-004. Disable allocation after opening. Fail a mutation
+after partial progress. Inspect the first cause after worker exit,
+last detach and environment close. Reopen the same object. Require
+ordinary access through aliases to remain blocked. Verify cleanup
+and administrative checking still work. Free the closed object and
+check for leaks. No process-wide state survives to protect another
+instance. Test a fresh owner on a separately verified fixture.
+
+Have two readers encounter corruption under shared latches. Require
+bounded completion, one retained first cause and rejection of later
+ordinary access. Also pause an opener before validation and publish
+failure before it acquires the latch. It must not admit a handle.
+
+### HI-ENV-003 — qualification and startup
+
+In 0051n run eight independent environments with eight workers
+each as an optional stress test. Inject ENOSPC after partial
+progress in one. While it is stalled require the other seven to
+complete CRUD and open/close calls. Use barriers and a watchdog.
+Reconcile each healthy model after reopen and run paired checks.
+
+At Beep integration, give the service a missing table, mismatched
+schema or damaged index, one case at a time. Require startup to
+fail before serving any requests if validation fails. Test a clean
+database as a control. Keep HI-CON-004 recovery tests separate.
+
 ## Variable-length records (0051j8)
 
 ### CIS72-VAR-001 — C-ISAM behavior
@@ -1315,14 +1384,15 @@ neighbor and compare its complete bytes after every transition.
 #### HI-VAR-003 — read-only consistency checks
 
 Start each case from a clean copy. Flip the allocation bit alone,
-set unknown bits, damage reserved bytes, length, class or owner,
+set unknown bits, damage the CRC, length, class or owner,
 truncate a header or extent and append stray bytes. Forge aligned
 links inside a payload containing a plausible header. Exercise
 a self-link, longer cycle, wrong list, duplicate reference,
 unlisted free block, orphan allocation and a deleted slot still
 pointing to a block. Require bounded failure and byte-identical
 files after checking. Include a valid terminal free block and a
-zeroed orphan header to distinguish local from global validity.
+zeroed orphan header. Also test an unlinked free block of class
+zero with a valid CRC to isolate the membership check.
 
 #### HI-VAR-004 — failures and worker access
 
@@ -1360,3 +1430,30 @@ When WAL exists, interrupt each relocation phase and test commit,
 rollback and repeated recovery, including shrink followed by reuse.
 Compare logical bytes with the expected transaction outcome and
 check ownership independently of physical placement.
+
+#### HI-VAR-006 — header damage and reuse (0051j9)
+
+Verify independent CRC16 vectors for live and free headers. Flip
+each of the 128 bits separately in each fixture. Reject every
+single-bit change before following a link or exposing bytes.
+Recompute the CRC on malformed fixtures to exercise semantic checks.
+A plausible stale header can pass a CRC. Do not claim otherwise.
+
+Fill a block with a recognizable pattern. Shrink a 700-byte tail
+to 520 bytes in place. Flip the length bit that gives 648 without
+changing the CRC. Reject the read without exposing the old suffix.
+For reuse, free a 530-byte tail and insert 520 bytes in its class
+under the proposed schedule. Verify the offset is reused and old bytes
+never appear in the returned record.
+
+#### HI-VAR-007 — space usage and interrupted writes (0051j9)
+
+Cycle a fixed population through successive classes, deleting
+each population before the next. Record live bytes, allocated
+capacity, free bytes and EOF separately. Repeat one class and
+check reuse without growth. Include a large tail shrunk to one
+byte. Measure before revising allocation policy.
+
+On disposable copies, kill a writer at controlled relocation
+boundaries. Record what the checker detects and what remains
+ambiguous before WAL. Process death does not simulate power loss.

@@ -37,6 +37,9 @@ Open, CRUD, physical cursor calls and IDs share a latch per file pair.
 Keep creation, offline checks, path changes and teardown exclusive.
 No locking across processes or environments. Shared failure handling
 and qualification remain pending. See DESIGN.md and HI-MT-001 to 004.
+0051j9 records environment ownership, failure lifetime and thread-local
+diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
+future .var block headers (HI-VAR-006 and 007). Design only.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -168,7 +171,8 @@ manual-first workflow in AGENTS.md.
   keys, range searches and bidirectional cursors.
 - Text sorting with a configurable comparison callback and a
   persistent collation identity/version; no persisted addresses.
-- One process owns each live environment. Transactions acquire
+- One environment owns each database area. A process can own
+  multiple independent environments. Transactions acquire
   shared or exclusive locks per logical file on demand. Writers
   on disjoint files can proceed concurrently. Conflicts return
   EAGAIN and require rollback of the explicit transaction.
@@ -202,7 +206,7 @@ manual-first workflow in AGENTS.md.
   required. Variable-length records remain a requirement. The
   future .var component will hold variable data. See DESIGN.md
   (0051j8) for decisions and candidate layout, and REQUIREMENTS.md
-  (HI-VAR-001 through HI-VAR-005) for the pending acceptance tests.
+  (HI-VAR-001 through HI-VAR-007) for the pending acceptance tests.
 - The owner handles live administration. Standalone tools can own
   an offline environment or inspect a consistent copy. The application
   handles authorization, deployment and schema migration. Beep is a

@@ -75,12 +75,20 @@ with this proposed 16-byte header, followed by its full capacity.
 | 8 | 4 | Valid tail length from 1 through capacity | Zero |
 | 12 | 1 | Class 0 through 255 | Same class |
 | 13 | 1 | Flags 0x01 | Flags 0x00 |
-| 14 | 2 | Reserved, zero | Reserved, zero |
+| 14 | 2 | CRC16 of bytes 0..13 | CRC16 of bytes 0..13 |
 
-Reject other bits, nonzero reserved bytes and incompatible fields.
-The flag alone selects the interpretation, even for the last free
-block. A zero header can resemble a free block of class zero.
-Membership and extent checks are still required.
+0051j9 assigns the two reserved bytes to a little-endian CRC16
+over the serialized header fields. Check it before using the class
+to step to the next block or trusting a length or free link. A
+length bit flip can expose old bytes while still fitting capacity.
+Cover both live and free headers. Reject unknown flag bits and
+inconsistent fields even with a valid CRC. Only the allocation bit
+selects the interpretation. Still check membership and extents.
+
+The CRC detects accidental header damage. It cannot verify payloads,
+identify a stale but valid header or establish commit. No checksum
+is added elsewhere. Agree on the CRC parameters and independent
+test vectors before implementing the codec.
 
 For class c = 16g + i, with g and i each in 0..15, try capacities
 in bytes of 8(i+1) for g = 0 and (17+i) times 8 times 2^(g-1)
@@ -126,7 +134,7 @@ failure before releasing the latch, including when a later read
 fails after a write. Reopen must not bypass the failure state.
 This provides no crash recovery or transaction rollback by itself.
 
-**Status:** Design only. See HI-VAR-001 through HI-VAR-005 for
+**Status:** Design only. See HI-VAR-001 through HI-VAR-007 for
 planned tests. Review the class schedule, shrink policy, limits,
 exact file headers, component matching, versioning and slot offsets
 before coding. No change to disk bytes or supported schemas here.
@@ -563,7 +571,83 @@ in C-ISAM 7.2 (4-11 to 4-12). The Beep design routes requests through
 beepdbd. A single owner lets its workers share ordinary process-local
 state and lets recovery start with fresh state after process death.
 Enforce ownership across processes before recovery or normal use.
-For in-process operation locking see 0051l.
+For in-process operation locking see 0051l. See also 0051j9.
+
+### Independent environments and failures (0051j9)
+
+**Decision, pending implementation.** Keep the registry, its mutex
+and each logical file's latch in one isam_env. Multiple instances
+can serve independent database areas in one process, including a
+migration source and destination. Each has its own configuration,
+I/O backend and future transaction, log and recovery domain. No
+process_start(), process-wide file registry or global failure list.
+The application owns schema conversion and cutover. There is no
+cross-environment commit.
+
+#### Ownership (0051k2)
+
+Extend 0044a2 and HI-CON-004 to competing instances in the same
+process. Acquire exclusive ownership of the database area before
+recovery or ordinary access. Release it on environment close after
+workers and handles have drained. A competing open returns EBUSY.
+Independent registries cannot safely admit the same physical file
+under different names. A directory claim alone cannot exclude
+shared components reached through links from another directory.
+
+Before implementation, demonstrate exclusion between two instances
+and two processes, including aliases. Review how the backend binds
+ownership to the opened objects, deals with overlapping paths and
+releases claims after a failed open or owner death. Do not depend
+on path spelling, a check followed by a separate claim, or a lock
+that treats all handles in one process as the same owner.
+
+#### Diagnostics (0051k3)
+
+CIS72-ERR-001 supplies the useful distinction between cause,
+operation and component. Packing the latter two likely saved space
+and let callers decode one integer. We have no ABI constraint.
+Keep errno for the cause. Supply operation, component and byte
+offset when known in a thread-local diagnostic for the failing
+public call. Distinguish an unknown offset from offset zero.
+Include sync and close failures, and .var when supported.
+
+Capture the original failure before cleanup. Do not expose stale
+I/O details on a later logical error. Read the diagnostic on the
+calling thread immediately after failure, before another ordinary
+library call. Inspection must preserve errno. No logging callback,
+log destination, rotation or message history in libisam. The caller
+decides what to log. Review the accessor and field types in 0051k3.
+
+#### Failure lifetime (0051m)
+
+Extend the active-only list in 0051k. Once HI-IDX-005 applies,
+mark the existing entry before releasing access. Keep the first
+cause with the identity for inspection, even after the reporting
+thread exits. Retain failed entries at zero references. Recording
+failure must not depend on allocating memory or writing to disk.
+Healthy entries still disappear on last detach.
+
+Stop ordinary access to the affected logical file, including
+pending opens. Keep cleanup, administrative inspection and unrelated
+files available. Serialize publication even between readers holding
+shared latches. Avoid upgrading a held read latch. Specify the
+outcome for readers already admitted before coding 0051m.
+
+Environment close releases ownership but preserves failure state
+for inspection and reopen on the same object. Close and free must
+still require quiescence. Replace the empty-list assumption with
+a check for outstanding users, and reclaim retained entries at
+isam_env_free(). Keep diagnostics independent of borrowed paths
+and backend storage. Review backend changes and identity reuse
+across reopen before relying on retained identities.
+
+This deliberately ends protection at the object boundary. A new
+owner does not inherit the previous owner's memory. An application
+must collect diagnostics before free. The Beep service must obtain
+ownership, run recovery when available, then validate all expected
+tables and schemas before admitting clients. Exit on failure. Reuse
+the paired checker behind bcheck. A successful structural check
+cannot prove that a multi-file transaction committed.
 
 ### File locks and read visibility (0051h)
 
@@ -705,8 +789,8 @@ review a backend identity query on open descriptors (POSIX device
 and inode for each component). Alias pairs must share protection.
 Reject conflicting pairs sharing just one component. Account for
 pending opens and failed closes before retiring shared state. Do not
-clear a known failure by detaching the last handle. Decide how to
-retain failed identities before 0051m. No persistent ID is added.
+clear a known failure by detaching the last handle. See 0051j9 for
+retention through environment close. No persistent ID is added.
 
 Open the environment and create files before starting workers.
 Keep paths and backend configuration stable. A shared callback

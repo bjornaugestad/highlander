@@ -320,10 +320,18 @@ bcheck coverage and corruption tests with each persistent structure.
       reconcile live, free and reused slots after reopen.
 - [x] 0051j8: Document variable storage and acceptance tests.
       Review the candidate encoding before changing disk formats.
+- [x] 0051j9: Specify instance ownership, diagnostics, retained
+      failures and .var header CRC16. No runtime or format change.
+- [ ] 0051k2: Test HI-ENV-001 first. Enforce exclusive ownership
+      across instances and processes, including alias conflicts.
+- [ ] 0051k3: Test HI-ERR-001 first. Add thread-local I/O context
+      and preserve the original errno through cleanup.
 - [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
       partial mutations and sync failures before releasing access.
+      Retain failures until environment free (HI-ENV-002).
 - [ ] 0051n: Qualify worker access with fault injection, seeded
-      stress, TSan and Helgrind. Keep routine checks fast.
+      stress, TSan and Helgrind. Include the optional eight-instance
+      test in HI-ENV-003. Keep routine checks fast.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.
@@ -402,12 +410,14 @@ contracts before implementation. Keep index logic in libisam.
       slot tables, valid/allocated lengths and continuation pointers.
       See CIS72-DAT-VAR and CIS72-REMAINDER for remaining unknowns.
 - [ ] Implement variable-length records only after approval of the
-      design and HI-VAR-001 through HI-VAR-005. Keep data independent
+      design and HI-VAR-001 through HI-VAR-007. Keep data independent
       of rebuilding the derived indexes.
 - [ ] Establish basic reader/writer synchronization and recovery; see
       ISAM-05. Sequence atomic index maintenance with transactions.
 
 - [ ] Add memory, transactional and other test backends as needed.
+- [ ] Select CRC16 parameters and independent vectors before the
+      .var codec. Run HI-VAR-006 and HI-VAR-007 with the allocator.
 - [ ] Test variable-length growth, shrinkage and reuse across reopen.
 - [ ] Force splits, empty-page removal and root changes at low capacity.
       Compare lookups and scans with a sorted reference after each
@@ -459,6 +469,8 @@ contracts before implementation. Keep index logic in libisam.
 
 - [ ] Exercise parallel `user_add()` and `user_get()` through the
       existing service API. Plan migration and rollback separately.
+- [ ] Gate Beep startup on ownership, recovery when available,
+      table checks and schema validation (HI-ENV-003).
 - [ ] Test `meta_process` startup failure, checkpoint failure and
       SIGTERM. Drain workers before closing the database.
 - [ ] Track full-text indexing and external media files in the
