@@ -31,6 +31,9 @@ and full ancestors on sequential splits.
 0051g leaves deleted .dat payloads intact until reuse.
 0051h specifies transaction-owned file locks and separate dirty
 reads. Documentation only. Transaction calls still return ENOSYS.
+0051i audits worker access and moves per-call synchronization ahead
+of 0052. See DESIGN.md and HI-MT-001 through HI-MT-004. Continue
+to serialize externally until the implementation is qualified.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.

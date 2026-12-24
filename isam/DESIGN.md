@@ -554,7 +554,7 @@ For 0052, keep traversal independent of a permanent page address.
 Use the full key and record ID to distinguish duplicates even after
 a partial search. A cached path may become stale after a split,
 deletion or page reuse. Revalidate or seek again before using it.
-Keep the first cursor tests serialized. Decide cursor binding,
+Start with serialized cursor tests, then test workers. Decide binding,
 lifetime and separate dirty entry points before concurrent use.
 
 **Immediate update.** Apply record and index changes during the
@@ -565,6 +565,82 @@ checks still use the index comparator. Rollback must undo
 the transaction's later operations first, including slot reuse.
 Keep the existing recovery direction below. The WAL protocol, sync
 ordering and handling of interrupted recovery remain open.
+
+### Worker handles and operation safety (0051i)
+
+Audit of 0051h. This is a plan, not permission to run current code
+concurrently. Qualify existing calls before 0052. C-ISAM 7.2 describes
+file and record locking (4-9 to 4-12) and per-file ID generation
+(isuniqueid, 8-64). Those sections do not define how pthread workers
+share Highlander objects. One handle per worker keeps cursor state
+and borrowed schema lifetimes local. It does not isolate file bytes.
+
+**Observed failure.** A scratch probe against 0051h opened two handles
+serially on a new file with one-byte records. Two workers each called
+isam_unique_id and then inserted a different byte. A write_at wrapper
+rendezvoused both workers immediately before the first write of each
+operation. In ten out of ten runs both ID calls returned 1 and both
+inserts reported slot 1. The file held one slot (32770 bytes) and
+paired bcheck passed. The final bytes cannot reveal a lost successful
+insert. This deliberately violates today's serialization requirement.
+The probe is diagnostic only. A correct implementation cannot let both
+workers reach that barrier. See HI-MT-002 for the regression test.
+
+**Where protection is missing**
+
+1. isam_env.c increments and decrements nfiles without synchronization.
+   Separate handles still race on that counter during open and close.
+   isam_file_open reads data metadata before opening the index. An
+   overlapping append or allocator write can expose transient geometry
+   or a mismatched pair before the new handle is even published.
+2. isam_record_insert samples size and peeks at the free list before
+   appending or popping. Two writers can select the same offset or ID.
+   Append writes the live byte before the payload. Delete marks the
+   slot before pushing its ID. Reuse pops before writing the payload
+   and publishing the live byte. Protect both files as one unit.
+3. Get and update check state separately from the payload transfer.
+   Short transfers can mix versions. A delete and reuse in the gap
+   can redirect a write to a different occupant. Positional I/O and
+   protection around individual callbacks do not close these gaps.
+4. isam_dat.c reads the last ID, writes two copies and syncs. Both
+   isam_unique_id and isam_set_unique need the same exclusion through
+   sync. Matching copies cannot detect a lost increment.
+5. isam_cursor.c scans size and state separately. Protect each move.
+   Cursor get delegates to record get. Acquire protection once to
+   avoid recursive locking. Between calls a physical slot can still
+   disappear or acquire a new occupant. No cursor owns a snapshot.
+6. isam_file_internal.h has no shared failure state. Releasing a lock
+   after a partial write can expose damage to the next worker. Mark
+   the pair unavailable under protection first (HI-IDX-005).
+
+**Proposed implementation boundary.** Start with one operation latch
+per logical file shared by all its handles. Protect a whole public
+call including validation, short transfers and error handling. Keep
+the latch independent of the transaction locks in 0051h. Contention
+on a short internal latch can wait. No transaction, retry of a
+partially written operation or WAL is required to test exclusion.
+Disjoint files must progress while one worker is stopped in I/O.
+
+Keep environment bookkeeping separate from file I/O. Resolve both
+open components and join the shared state before validating mutable
+metadata. An fd, pathname or handle address alone is insufficient.
+io_ops currently exposes no backend identity operation. For 0051k
+review a backend identity query on open descriptors (POSIX device
+and inode for each component). Alias pairs must share protection.
+Reject conflicting pairs sharing just one component. Account for
+pending opens and failed closes before retiring shared state. Do not
+clear a known failure by detaching the last handle. Decide how to
+retain failed identities before 0051m. No persistent ID is added.
+
+Open the environment and create files before starting workers.
+Keep paths and backend configuration stable. A shared callback
+context must tolerate concurrent calls, including on different
+files. Join workers and close handles before environment teardown.
+Keep offline checks, external file changes, other environments on
+the same files and competing processes outside this first test.
+HI-CON-004 remains required. Private tree helpers still require
+caller exclusion. Integrate them under the operation boundary in
+0052 and 0053 rather than exposing raw page calls to workers.
 
 ### Administration and recovery (0044a2)
 

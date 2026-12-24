@@ -1162,3 +1162,71 @@ after an authorized return to read/write mode.
    key/ID pairs, or a valid miss or error. No stale page access,
    torn reads or bypass of HI-IDX-005. Include duplicate keys on
    different pages and a cursor paused between calls.
+
+## ISAM-04: Worker access before transactions (0051i)
+
+Future acceptance cases for ordinary calls in one open environment.
+Use the 0051h file boundary. No transaction calls or WAL required.
+Each successful call must have an effect consistent with a serial
+order respecting non-overlapping calls on the same file. A sequence
+of calls such as get followed by update is not atomic.
+
+### HI-MT-001 Handle ownership and lifetime
+
+Use a separate file handle per worker per open file. Keep cursors
+and borrowed schema references within the owning handle's lifetime.
+Race opens of the same pair through equivalent paths. Check that one
+worker closing its handle cannot invalidate another worker's schema
+or cursor. EBUSY on a borrowed handle leaves it open. Inject failed
+open and close callbacks. Check clean teardown and subsequent reopen.
+Exercise aliases of both components and reject a mismatched pair
+sharing one component with an active pair. Race open with a paused
+append. No handle may validate a transient partial slot.
+
+### HI-MT-002 Allocation across handles
+
+Pause A before the first write using a synchronized I/O fixture.
+Have B start the same operation through a second handle. Coordinate
+at the operation boundary, never require both workers to enter the
+protected I/O path together. Release A and check both results. Use
+barriers or condition variables for ordering and a watchdog for
+hangs. Do not infer exclusion from elapsed time. While A is paused,
+complete an operation on another file.
+
+1. Start empty. Expect two distinct application IDs (1 and 2) and
+   two distinct slots (1 and 2). Check each returned slot against
+   that worker's payload. Close, reopen, verify both and issue ID 3.
+2. Race isam_set_unique with issuance. Accept either serial order.
+   Never rewind or repeat. Race two issuers at UINT64_MAX. Exactly
+   one succeeds and the other reports EOVERFLOW without publishing.
+3. Repeat inserts with one deleted slot. Reuse it once and append
+   once. Race two deletes of one live ID. Expect one success and
+   one ENOENT. Verify the free list and neighboring records.
+
+### HI-MT-003 Record and cursor visibility
+
+Force short transfers and pause in the middle of replacing a record.
+A successful get returns a complete old or new payload. Race update
+with delete and reuse. Check the observed order against whole calls.
+Exercise both physical scan directions during append and deletion.
+Between positioning and get, delete the current slot. Expect ENOENT,
+then the new occupant after reuse, as required by the physical API.
+Keep concurrent indexed mutations out until 0053.
+
+### HI-MT-004 Shared failure and qualification
+
+Pause a mutation after partial progress, then fail a later transfer.
+Preserve the original error. A competing handle must never consume
+the damaged state. Apply HI-IDX-005 before admitting another call.
+Test an index push failure after marking a slot deleted and a failed
+ID sync. Check that close and reopen cannot silently resume service.
+Deleting an absent ID must leave the pair usable.
+Review single-handle tests that retry after partial writes when
+introducing the failure policy. Use disposable files for each fault.
+
+Run seeded mixed CRUD with independent worker logs. Reconcile each
+successful ID, slot and payload against the model after joining.
+Use controlled schedules for conflicting writes where completion
+order alone is ambiguous. Reopen and run paired bcheck after clean
+runs. Race detectors supplement these checks. Two positional writes
+to the same disk offset can lose data without a C memory race.

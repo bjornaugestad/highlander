@@ -290,11 +290,23 @@ bcheck coverage and corruption tests with each persistent structure.
       checks and reuse, and retain index zeroing.
 - [x] 0051h: Review transaction ownership, concurrency and recovery
       before 0052. Record the file lock and read contracts. No code.
+- [x] 0051i: Audit existing worker access and specify HI-MT-001
+      through HI-MT-004. Documentation only. Keep WAL in ISAM-05.
+- [ ] 0051j: Add synchronized worker fixtures and deterministic
+      allocation tests. Reproduce failure before implementing fixes.
+- [ ] 0051k: Share file identity and lifetime across worker handles.
+      Test aliases, metadata validation and environment bookkeeping.
+- [ ] 0051l: Protect CRUD, physical cursor calls and ID operations.
+      Test short transfers and progress on disjoint files.
+- [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
+      partial mutations and sync failures before releasing access.
+- [ ] 0051n: Qualify worker access with fault injection, seeded
+      stress, TSan and Helgrind. Keep routine checks fast.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.
-      Keep access serialized until concurrency support is tested.
-- [ ] Before public indexed mutations, enforce HI-IDX-005 across handles.
+      Test serialized behavior first, then exercise worker handles.
+- [ ] Extend HI-IDX-005 to public indexed mutations before release.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
@@ -311,7 +323,7 @@ including reopen, slot reuse, index mutations and later updates.
 Check the complete ordered sequence of keys and IDs, failed lookups
 and counts. Avoid sharing the tree's comparison implementation.
 
-After 0053, review the B+ tree before adding concurrency. Try
+After 0053, review the B+ tree under concurrent CRUD. Try
 alternatives on separate Git branches only when needed. Reuse the
 same model, workload, seeds, fault cases and durability assumptions.
 
@@ -361,8 +373,8 @@ contracts before implementation. Keep index logic in libisam.
       separate from reusable slot IDs.
 - [x] 0042r2: Implement HI-UNIQUE-001 in DAT-HEADER-2. Check
       check_unique_ids(), check_dat_header() and bcheck_test.sh.
-- [ ] ISAM-05: Serialize ID reservations across writers. Test WAL
-      redo, rollback without rewind and restore of older backups.
+- [ ] ISAM-05: Extend 0051l ID tests to WAL redo, rollback without
+      rewind and restore of older backups.
 - [ ] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
       before selecting physical layout and free-space policy. Include
       slot tables, valid/allocated lengths and continuation chains.
