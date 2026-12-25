@@ -45,6 +45,9 @@ future .var block headers (HI-VAR-006 and 007). Design only.
 0051k5 adds make profile for MT workers. See Worker profiles below.
 0051k6 measures latch holds, percentile bounds and mixed CRUD
 scaling. Compare ID sync modes only in the profile program.
+0051k7a specifies fixed stack tops (HI-IDX-006). See DESIGN.md,
+Fixed stack tops. The format change and bcheck updates are pending
+0051k7b. Current files still use IDX-DICT-2.
 The shared WAL and checkpoint plan is design only. 0051m is
 deferred pending rollback design. See DESIGN.md, Transactions
 and checkpoints.

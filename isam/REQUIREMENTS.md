@@ -199,6 +199,39 @@ the file usable. Recover authoritative data before rebuilding indexes.
 Status: Required before public indexed mutations. No runtime change
 in the in-memory split.
 
+### HI-IDX-006 — fixed stack tops (0051k7a)
+
+Accepted for 0051k7b. Apply CIS72-ALLOC-002/003 and HI-IDX-001
+through 003 with the new geometry and marker rules in IDX-DICT-3,
+IDX-RECORD-2 and IDX-FREE-2. Retire the two movable heads and
+adjust page-number fixtures. Keep HI-IDX-005 separate.
+
+1. Check independent byte fixtures for an empty 12 KiB index,
+   reserved bytes, root offsets, missing tops and old versions.
+   Verify that stack operations preserve page zero and all roots.
+2. For both stacks compare with an independent LIFO model across
+   reopen at depths 0, 1, 509, 510, 511, 512, 1021, 1022 and 1023.
+   Drain and refill without growth. Repeat the two-delete and
+   two-insert cycle without allocating or releasing a list page.
+3. Free pages 3 through 513 in order. Page 513 holds the full
+   copy. Check that page 2 has count zero and next 513. Allocate
+   513 first, then 512 through 3, each once and entirely zero.
+   Verify unchanged markers across both moves. Reuse former list
+   pages as ordinary free pages and as list pages again.
+4. Reject a wrong selected slot, link, type or fill before writing.
+   Check repeated release, reserved IDs and invalid successors.
+   For records retain the live-slot check before overwriting data.
+5. Check both chains and all trees together in bcheck. Reject
+   cycles, duplicate ownership and unreachable pages. Free pages
+   3 through 1024 in order, then change the empty top's link from
+   1024 to 513. Expect bcheck to report lost ownership even though
+   the selected successor is locally valid. Check read-only bytes.
+6. Inject short transfers and failures across both page boundaries.
+   Preserve errno and output IDs on failure. Compare file images
+   when no write succeeded. Repeat paired worker and reopen tests
+   against the new publication order. Measure profiles separately
+   from correctness checks.
+
 ### HI-ALLOC-004
 
 Source: C-ISAM 7.2 pp. 1-14/15, 1-37, 8-45 and maintainer review.

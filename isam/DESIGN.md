@@ -1688,6 +1688,78 @@ I/O faults. Each fault run restores a clean image and fails one
 callback in sequence including partial transfers. It checks errno,
 unchanged output, and unchanged bytes before the first write.
 
+## ISAM-03: Fixed stack tops (0051k7a, HI-IDX-006)
+
+Accepted for 0051k7b. The implementation still uses IDX-DICT-2,
+IDX-RECORD-1 and IDX-FREE-1.
+
+C-ISAM 7.2 reuses deleted slots (1-37) and consumes free index
+blocks before extending the file (2-22 to 2-24, Free Block List).
+The dictionary (D-2) points to separate lists. The Free-List Node
+table (D-6) distinguishes data and index lists. The manual leaves
+empty-list retention, ordering and marker ownership unspecified.
+Chaining likely kept working memory bounded as files grew.
+
+Keep LIFO and chaining. In the 0051k6 single-worker profile, two
+inserts repeatedly drain the two slots freed by two deletes. The
+old design returns the record-list page to the page allocator and
+immediately needs it back. Spend 8 KiB per table to keep both tops
+at known addresses. Neither stack needs to update the dictionary.
+
+### IDX-DICT-3
+
+Keep the 4096-byte pages and unsigned little-endian fields. Set
+the version at offset 8 to 3. Reserve bytes 24 through 39 as zero
+in place of both heads. Keep all other IDX-DICT-2 offsets, including
+the 64 roots at offset 40. Reject earlier versions. No migration.
+The .dat format and public API stay unchanged.
+
+Create page 0 (dictionary), page 1 (RECORDS) and page 2 (LIST).
+Both tops start with count and next zero. Never release these pages
+or use them as roots, children, list links or free page IDs. Page 3
+is the first dynamic page. Record numbers still start at 1.
+
+### IDX-RECORD-2 and IDX-FREE-2
+
+Keep the 16-byte prefix and 510 unsigned 64-bit entries. Clear
+unused bytes. Only a permanent top may contain fewer than 510 IDs.
+
+| Offset | Bytes | RECORDS or LIST | LISTED |
+| ------ | ----- | --------------- | ------ |
+| 0 | 4 | RECORDS (3) or LIST (1) | 2 |
+| 4 | 4 | Count, 0 through 510 | Zero-based slot |
+| 8 | 8 | Next page or zero | Containing LIST's next value |
+| 16 | 4080 | IDs followed by zeros | Zeros |
+
+Push at count and pop from count minus one. On a full top, copy
+its entire image to a dynamic page before publishing the new top.
+On promotion, validate a full successor of the expected type and
+copy it back before reusing its storage. Keep the two cases distinct.
+
+1. For records, allocate the overflow page from the page stack.
+   Start the new top with the incoming record ID and link to the
+   copy. When removing the last ID with a successor, promote that
+   successor and release its detached page. Otherwise retain the
+   empty top. Empty peek and pop return zero without writing.
+2. For pages, the incoming free page itself holds the overflow copy.
+   The new top has count zero and links to that copy. A zero count
+   with a link means the next allocation promotes the successor and
+   returns its former page, cleared. Append only when both fields
+   are zero. Never allocate a page to store a free page.
+
+On ordinary page release, scrub the page and write LISTED before
+publishing its ID. On reuse, check type, slot, next and zero fill
+before removing the ID, then clear the page before returning it.
+In a valid chain each next value occurs once, including zero.
+Moving a full group preserves its next and all slot numbers. This
+avoids rewriting 510 markers when the physical owner changes.
+
+The marker checks one selection. An empty top has no marker to
+verify its link. A link that skips a full group can leave pages
+unreachable. Keep complete ownership checks in bcheck. Retain the
+existing serialized access and I/O error rules. No crash atomicity
+is implied by write order.
+
 ## ISAM-03: Paired files and slot reuse (0030e)
 
 C-ISAM 7.2 pp. 1-14/15 and 8-45 use one base name for the data

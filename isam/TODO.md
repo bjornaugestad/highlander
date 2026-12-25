@@ -335,6 +335,25 @@ bcheck coverage and corruption tests with each persistent structure.
       worker I/O and latch acquisition (HI-PROF-001).
 - [x] 0051k6: Compare sync modes, latch hold times, latency
       percentiles and mixed CRUD scaling (HI-PROF-002).
+- [x] 0051k7a: Specify fixed stack tops and HI-IDX-006. Design only.
+- [ ] 0051k7b: Write failing fixtures first. Implement IDX-DICT-3,
+      IDX-RECORD-2 and IDX-FREE-2 together with bcheck. Update
+      allocation, tree and paired-file tests in the same patch.
+- [ ] 0051k7c: Exercise page transitions with concurrent workers
+      and injected I/O failures. Compare syscall counts and latch
+      times with 0051k6 using the same workloads and sync modes.
+- [ ] 0051k8: Start examples/ with hello.c and a representative
+      Beep schema in examples/beep/. Use only the public isam.h
+      API and standard C/POSIX facilities. Keep libisam independent
+      of Beep and Berkeley DB. Add users.c and comments.c as indexed
+      operations become available. Grow the Beep example with
+      seeded data, CRUD, transactions and benchmarks over time.
+- [ ] 0051k9: Evaluate block reservation of unique application IDs
+      per logical file, shared across worker handles. Persist the
+      high watermark before issuing IDs. Allow gaps after restart.
+      Test concurrent allocation, isam_set_unique, exhaustion, failed
+      sync, crash and reopen without duplicates. Compare against
+      0051k6 using the same durability guarantees.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
       stress, TSan and Helgrind. Include the optional eight-instance
       test in HI-ENV-003. Keep routine checks fast.
@@ -414,12 +433,6 @@ contracts before implementation. Keep index logic in libisam.
       separate from reusable slot IDs.
 - [x] 0042r2: Implement HI-UNIQUE-001 in DAT-HEADER-2. Check
       check_unique_ids(), check_dat_header() and bcheck_test.sh.
-- [ ] Evaluate block reservation of unique application IDs per
-      logical file, shared across worker handles. Persist the high
-      watermark before issuing IDs. Allow unused gaps after restart.
-      Test concurrent allocation, isam_set_unique, exhaustion, failed
-      sync, crash and reopen without duplicates. Compare against
-      0051k6 using the same durability guarantees.
 - [ ] ISAM-05: Extend 0051l ID tests to WAL redo, rollback without
       rewind and restore of older backups.
 - [x] Extract variable-length design (1-5 to 1-6, D-2, D-3, D-5, D-7)
