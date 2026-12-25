@@ -29,7 +29,7 @@ sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
 objects = $(sources:%.c=$(out)/%.o)
 
 targets := all bcheck benchmark check clean coverage fullcheck help \
-    mtmulti mtprobe mtstress profile run-benchmark sanitize toolcheck valgrind
+    mtmulti mtprobe mtstress profile profile-scale run-benchmark sanitize toolcheck valgrind
 
 .PHONY: $(targets)
 all: $(out)/libisam.a $(out)/bcheck
@@ -47,7 +47,8 @@ help.help          := List targets and their descriptions
 help.mtmulti       := Exercise concurrent access to four tables (MT_JITTER=1 optional)
 help.mtprobe       := Test lock contention, cursors and ID allocation
 help.mtstress      := Stress-test concurrent CRUD on one table (MT_JITTER=1 optional)
-help.profile       := Time worker I/O and file latch acquisition (use BUILD=release)
+help.profile       := Profile locks and I/O (MT_SYNC=fsync, fdatasync or none)
+help.profile-scale := Profile mixed CRUD with 1, 2, 4, 8, 16 and 32 workers
 help.run-benchmark := Run the benchmark with the selected build
 help.sanitize      := Run tests with AddressSanitizer and UBSan
 help.toolcheck     := Run debug, release, sanitizer and Valgrind tests
@@ -136,22 +137,32 @@ $(out)/isam_mt_stress: isam_mt_stress.c isam_mt_jitter.h \
 	    -Wl,--wrap=pthread_rwlock_unlock $(LDLIBS) -o $@
 
 # Profile the same archive as the normal workers, without jitter.
-profile_wrap = -Wl,--wrap=isam_file_read_lock,--wrap=isam_file_write_lock \
-    -Wl,--wrap=pread,--wrap=pwrite,--wrap=fstat,--wrap=fsync
+MT_SYNC ?= fsync
+profile_wrap = -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock \
+    -Wl,--wrap=pthread_rwlock_unlock,--wrap=pread,--wrap=pwrite,--wrap=fstat,--wrap=fsync
 
-$(out)/profile_stress: profile_hooks = -Wl,--wrap=pthread_rwlock_unlock
-$(out)/profile_multi: profile_hooks = -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock
+$(out)/isam_profile_test: isam_profile_test.c isam_profile.c isam_profile.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< isam_profile.c \
+	    $(LDFLAGS) $(profile_wrap) $(LDLIBS) -o $@
 
 $(out)/profile_%: isam_mt_%.c isam_profile.c isam_profile.h isam_mt_jitter.h \
     isam_env_internal.h isam_file_internal.h isam_check_internal.h \
     isam_dat.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM -DISAM_PROFILE $< isam_profile.c \
-	    $(out)/libisam.a $(LDFLAGS) $(profile_hooks) $(profile_wrap) $(LDLIBS) -o $@
+	    $(out)/libisam.a $(LDFLAGS) $(profile_wrap) $(LDLIBS) -o $@
 
 profile: $(out)/profile_stress $(out)/profile_multi
+	@case "$(MT_SYNC)" in fsync|fdatasync|none) ;; *) echo "Invalid MT_SYNC" >&2; exit 1 ;; esac
 	@echo "=== $(TOOLCHAIN) $(BUILD) profile (no jitter) ==="
 	$(runner) $(out)/profile_stress "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)" 0
-	$(runner) $(out)/profile_multi "$(MT_ROUNDS)" "$(MT_SEED)" 0
+	MT_SYNC="$(MT_SYNC)" $(runner) $(out)/profile_multi "$(MT_ROUNDS)" "$(MT_SEED)" 0
+
+profile-scale: $(out)/profile_stress
+	@echo "=== $(TOOLCHAIN) $(BUILD) mixed CRUD scaling (no jitter or sync) ==="
+	@set -e; for n in 1 2 4 8 16 32; do \
+	    $(runner) $< "$$n" "$(MT_OPERATIONS)" "$(MT_SEED)" 0 scale; \
+	done
 
 BENCH_RECORDS ?= 10000
 
@@ -196,7 +207,7 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
     $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
     $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test \
     $(out)/isam_mt_stress $(out)/isam_error_test $(out)/isam_handles_test \
-    $(out)/isam_mt_multi $(out)/profile_stress $(out)/profile_multi
+    $(out)/isam_mt_multi $(out)/profile_stress $(out)/profile_multi $(out)/isam_profile_test
 	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
@@ -211,8 +222,12 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_mt_test
 	$(runner) $(out)/isam_mt_stress 8 512 "$(MT_SEED)" "$(MT_JITTER)"
 	$(runner) $(out)/isam_mt_multi 8 "$(MT_SEED)" "$(MT_JITTER)"
+	$(runner) $(out)/isam_profile_test
+	$(runner) $(out)/profile_stress 1 256 42 0 scale
 	$(runner) $(out)/profile_stress 8 512 42 0
-	$(runner) $(out)/profile_multi 65 42 0
+	MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
+	MT_SYNC=fdatasync $(runner) $(out)/profile_multi 4 42 0
+	MT_SYNC=none $(runner) $(out)/profile_multi 4 42 0
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:

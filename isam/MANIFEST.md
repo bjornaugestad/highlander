@@ -43,6 +43,8 @@ diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
 future .var block headers (HI-VAR-006 and 007). Design only.
 0051k3 and 0051k4 implement isam_last_error(env) and HI-ERR-001.
 0051k5 adds make profile for MT workers. See Worker profiles below.
+0051k6 measures latch holds, percentile bounds and mixed CRUD
+scaling. Compare ID sync modes only in the profile program.
 The shared WAL and checkpoint plan is design only. 0051m is
 deferred pending rollback design. See DESIGN.md, Transactions
 and checkpoints.
@@ -302,7 +304,7 @@ make check includes a 512-call smoke run. Use make mtstress for
 8 workers, 20000 total calls and seed 42. For a longer run use
 `make mtstress BUILD=release MT_OPERATIONS=1000000`. Override
 `MT_THREADS` and `MT_SEED` to change worker count and seed.
-The ranges are 2 to 64 threads, 8 calls per thread minimum to
+The ranges are 1 to 64 threads, 8 calls per thread minimum to
 10000000 total calls, and an unsigned 32-bit decimal seed. A
 600-second alarm bounds hangs. Large runs can consume substantial
 space for logs and temporary data under the working directory. See
@@ -357,32 +359,44 @@ follows exec and reports memory errors with exit status 99 so they
 cannot satisfy expected bcheck errors. Run these targets separately
 from other jobs building the same configuration.
 
-### Worker profiles (0051k5)
+### Worker profiles (0051k5, 0051k6)
 
-    make -s -j8 BUILD=release profile MT_OPERATIONS=100000 MT_ROUNDS=1000
+    make -s -j8 BUILD=release profile MT_SYNC=fsync
+    make -s BUILD=release profile MT_SYNC=fdatasync
+    make -s BUILD=release profile MT_SYNC=none
+    make -s BUILD=release profile-scale MT_OPERATIONS=100000
 
-This runs two extra executables linked with the normal archive.
-The first uses MT_THREADS (default 8), MT_OPERATIONS (20000)
-and MT_SEED (42). The second always uses eight workers, four
-tables and MT_ROUNDS (1000). Jitter is off in both. Compare with
-mtstress and mtmulti using the same build, inputs and MT_JITTER=0.
-Run separately on the same filesystem. Timers perturb scheduling.
-
-Read the call counts, total milliseconds, mean and worst observed
-microseconds, and share of summed worker time. Wall time spans
-the first worker start to the last finish after the start barrier.
-Worker time sums overlapping intervals, including descheduling.
-Lock rows time entry to the read/write helpers through acquisition
-for CRUD, cursor scans and application IDs. Direct open locking,
-unlock, test bookkeeping, clock overhead and unmeasured operations
-fall under other. I/O rows include worker reopen calls. The initial
-probe, setup, replay and verification are outside the intervals.
-
-mtstress does not sync. mtmulti calls fsync on ID issuance, once
-per writer route entry every 64 rounds starting with the first.
-A high write lock share can include waiting behind that sync.
+Run separately on the same filesystem and rotate the order on repeats.
+Both executables use the normal archive and disable jitter. mtstress
+uses MT_THREADS (8), MT_OPERATIONS (20000) and MT_SEED (42). It never
+syncs. mtmulti uses eight workers, four tables and MT_ROUNDS (1000).
+Only the latter measures ID sync, once per writer route entry every
+64 rounds starting with the first. MT_SYNC defaults to fsync. The
+none control is deliberately non-durable and counts skipped requests.
+The four verification IDs outside the timer always use real fsync.
 Neither workload measures WAL, checkpointing or durable CRUD.
-Use the short checks in make check for correctness only.
+
+profile-scale runs only mixed CRUD at 1, 2, 4, 8, 16 and 32 workers.
+Use a multiple of 32 from 256 through 10000000. Each worker rotates
+through all roles. Each run checks equal counts of the four operations.
+The target range, successful operations and reuse depend on scheduling.
+Use CRUD attempts per wall second for comparisons within this series.
+The usual profile target retains the original roles for comparison
+with mtstress and mtmulti at MT_JITTER=0. Timers perturb scheduling.
+
+Wall time spans the first start to the last finish after the barrier.
+Worker percentages use summed elapsed worker time, including scheduling
+delays. The first table includes pthread latch acquisition, including
+direct opens, and worker I/O. Other includes unlock and bookkeeping.
+Setup, controlled probes, replay and verification are outside the timer.
+
+The second table counts individual latch holds by operation. CURSOR
+includes both moves and gets, OPEN covers validation under the latch.
+Nested I/O including sync also appears in the first table. Never add
+the tables together. Compare absolute times as well as percentages.
+Percentiles are upper bounds from power-of-two nanosecond buckets
+capped at the observed maximum. With few samples p99.9 can be the max.
+Use make check for correctness only.
 
 ### Performance baseline (0035)
 

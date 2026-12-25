@@ -88,6 +88,16 @@ static void mark(struct worker *p, size_t table, enum action op)
 {
     assert(p != NULL && table < TABLES && op <= PAUSED);
 
+#ifdef ISAM_PROFILE
+    static const enum profile_event events[] = {
+        [OPEN] = HOLD_OPEN, [INSERT] = HOLD_INSERT, [GET] = HOLD_GET,
+        [UPDATE] = HOLD_UPDATE, [DELETE] = HOLD_DELETE,
+        [ISSUE] = HOLD_ID, [SCAN] = HOLD_CURSOR
+    };
+    if (op != IDLE && op != CLOSE && op != PAUSED)
+        profile_operation(events[op]);
+
+#endif
     size_t step = atomic_load(&p->progress) / 100 + 1;
     atomic_store(&p->progress, step * 100 + table * 10 + op);
     if (op != IDLE && op != PAUSED)
@@ -178,7 +188,11 @@ int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t *lock)
         meet(&ready);
     }
 
+#ifdef ISAM_PROFILE
+    return profile_lock(lock, false);
+#else
     return __real_pthread_rwlock_rdlock(lock);
+#endif
 }
 
 int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock)
@@ -192,8 +206,23 @@ int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock)
         meet(&ready);
     }
 
+#ifdef ISAM_PROFILE
+    return profile_lock(lock, true);
+#else
     return __real_pthread_rwlock_wrlock(lock);
+#endif
 }
+
+#ifdef ISAM_PROFILE
+int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock);
+
+int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock)
+{
+    assert(lock != NULL);
+
+    return profile_unlock(lock);
+}
+#endif
 
 static void reopen(struct worker *p, size_t t)
 {
@@ -437,6 +466,19 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
+#ifdef ISAM_PROFILE
+    const char *mode = getenv("MT_SYNC");
+    if (mode == NULL)
+        mode = "fsync";
+
+    if (!profile_configure(mode)) {
+        fprintf(stderr, "MT_SYNC must be fsync, fdatasync or none\n");
+        return EXIT_FAILURE;
+    }
+
+    printf("ISAM mtmulti: MT_SYNC=%s%s\n", mode,
+        strcmp(mode, "none") == 0 ? " (non-durable control)" : "");
+#endif
     rounds = number(argv[1], TABLES, 1000000);
     if (argc == 4) {
         jitter_seed = number(argv[2], 0, UINT32_MAX);
@@ -506,6 +548,13 @@ int main(int argc, char **argv)
     /* Four visits each to users, posts and comments, two to votes. */
     size_t ids = 14 * ((rounds + PERIOD - 1) / PERIOD);
     CHECK(summary.item[PROFILE_SYNC].calls == ids);
+    CHECK(summary.item[HOLD_OPEN].calls == rounds);
+    CHECK(summary.item[HOLD_ID].calls == ids);
+    CHECK(summary.item[HOLD_CURSOR].calls >= 3 * rounds);
+    CHECK(summary.item[HOLD_GET].calls == 28 * rounds);
+    CHECK(summary.item[HOLD_INSERT].calls == 14 * rounds);
+    CHECK(summary.item[HOLD_UPDATE].calls == 14 * rounds);
+    CHECK(summary.item[HOLD_DELETE].calls == 14 * rounds);
     CHECK(summary.item[PROFILE_WRITE].calls == 3 * 14 * rounds + ids);
     profile_report(&summary, "mtmulti");
 #endif

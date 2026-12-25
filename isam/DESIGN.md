@@ -1196,19 +1196,34 @@ HI-IDX-005 for detected corruption, incomplete physical changes and
 failed undo. Resolve containment before releasing access to other
 workers. No current guarantee of recovery after partial mutation.
 
-### Worker profiling (0051k5, HI-PROF-001)
+### Worker profiling (0051k5 and 0051k6, HI-PROF-001/002)
 
-Use GNU linker wrapping only in the profile executables. Measure
-elapsed CLOCK_MONOTONIC intervals around the internal file
-latch helpers and four POSIX calls. The helpers include acquisition,
-diagnostic setup and scheduling delays. They exclude time holding
-the latch after return. The open path takes its latch directly.
-Do not wrap nested spans or add a shared counter to the hot path.
-Copy thread-local counters at worker exit and reduce after join.
-The sum of worker durations is the denominator. A writer waiting
+Use linker wrapping only in the profile programs. Time pthread
+rwlock acquisition directly so the open path is included. The
+0051k5 helper timings also included diagnostic setup and missed
+open. Do not compare their counts as identical measurements.
+Mark operations in the workload. Associate a successful acquisition
+with the same thread's next unlock of that latch. Measure from
+acquisition return to just before unlock, including any stress
+model bookkeeping under the latch. Update both histograms after
+unlock. The workloads never nest latches. Measure CLOCK_MONOTONIC
+intervals and merge thread-local counts after join. No shared hot
+counter or allocation per sample.
+
+Report acquisition separately from hold time. A writer waiting
 for a peer doing fsync contributes lock time while the peer counts
-sync time. These percentages cannot predict the speedup from
-removing one cost. See MANIFEST.md for controls and interpretation.
+sync time. The hold includes that sync. Times are elapsed, not CPU
+usage. Compute nearest ranks after merging all workers, using the
+upper endpoint of each bucket limited by the exact maximum.
+
+Compare fsync with fdatasync on the same 16-byte ID overwrite.
+On Linux fdatasync still synchronizes data and metadata required
+to retrieve it, including changes to file size (fsync(2)). Both
+can flush other writes to the data file. Results do not establish
+the cost of a growing WAL. The none control skips only measured
+sync calls. Keep the same ID allocations, writes, locks and data
+checks. Use the control to study sensitivity, never as a production
+durability setting. See MANIFEST.md for workload differences.
 
 ### Administration and recovery (0044a2)
 

@@ -1505,3 +1505,15 @@ one sync per ID, including a second batch at round 65. Exclude setup,
 controlled probes, joins, verification and the extra IDs on reopen.
 Check that measured intervals fit in worker lifetimes. Preserve
 errno. Never require a particular speed or ranking in a test.
+
+## HI-PROF-002 — sync, latch hold times and scaling (0051k6)
+
+1. Compare fsync, fdatasync and a labelled non-durable control in
+   profile_multi only. Reject unknown modes before setup. Count each
+   measured ID exactly once. Keep real sync outside the measured loop.
+2. Match acquisition and hold counts per worker, including direct open
+   and cursor calls. Report holds separately from nested I/O. Verify
+   merged histograms and percentile bounds with known samples.
+3. Scale mixed CRUD from one to 32 workers at fixed total work.
+   Verify the same operation counts, replay, paired check and reopen
+   for every run. Keep the original fixed-role workload available.

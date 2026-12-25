@@ -109,6 +109,27 @@ static uint64_t read_stamp(struct isam_file *p, uint64_t id)
 static _Thread_local struct workload *active;
 static _Thread_local struct event *pending;
 
+#ifdef ISAM_PROFILE
+static bool scale;
+
+int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t *lock);
+int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock);
+
+int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t *lock)
+{
+    assert(lock != NULL);
+
+    return profile_lock(lock, false);
+}
+
+int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t *lock)
+{
+    assert(lock != NULL);
+
+    return profile_lock(lock, true);
+}
+#endif
+
 int __real_pthread_rwlock_unlock(pthread_rwlock_t *lock);
 int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock);
 
@@ -126,7 +147,11 @@ int __wrap_pthread_rwlock_unlock(pthread_rwlock_t *lock)
         active = NULL;
     }
 
+#ifdef ISAM_PROFILE
+    return profile_unlock(lock);
+#else
     return __real_pthread_rwlock_unlock(lock);
+#endif
 }
 
 static void execute(struct worker *p, struct event *e)
@@ -145,6 +170,13 @@ static void execute(struct worker *p, struct event *e)
     current = *e;
     pending = e;
     active = w;
+#ifdef ISAM_PROFILE
+    static const enum profile_event events[] = {
+        [INSERT] = HOLD_INSERT, [GET] = HOLD_GET,
+        [UPDATE] = HOLD_UPDATE, [DELETE] = HOLD_DELETE
+    };
+    profile_operation(events[e->op]);
+#endif
     switch (e->op) {
     case INSERT:
         CHECK(isam_record_insert(p->file, record, sizeof record, &e->id));
@@ -187,6 +219,11 @@ static void *run(void *arg)
         p->random = p->random * UINT32_C(1664525) + UINT32_C(1013904223);
         struct event *e = &p->log[n];
         size_t role = w->threads < 5 ? p->index + n : p->index;
+#ifdef ISAM_PROFILE
+        if (scale)
+            role = p->index + n;
+
+#endif
         e->op = roles[role % (sizeof roles / sizeof roles[0])];
         e->worker = p->index;
         e->stamp = INITIAL + i + 1;
@@ -289,13 +326,29 @@ static void verify(const struct workload *w, struct isam_file *file,
 
 int main(int argc, char **argv)
 {
+#ifdef ISAM_PROFILE
+    if (argc == 6 && strcmp(argv[5], "scale") == 0) {
+        scale = true;
+        argc--;
+    }
+
+#endif
     if (argc != 4 && argc != 5) {
         fprintf(stderr, "usage: %s threads operations seed [jitter]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
-    unsigned threads = number(argv[1], 2, 64);
+    unsigned threads = number(argv[1], 1, 64);
     size_t operations = number(argv[2], threads * 8, 10000000);
+#ifdef ISAM_PROFILE
+    if (scale && (operations < 256 || operations % 32 != 0 ||
+        threads > 32 || (threads & (threads - 1)) != 0)) {
+        fprintf(stderr, "Scaling requires powers of two up to 32 and "
+            "MT_OPERATIONS >= 256 divisible by 32\n");
+        return EXIT_FAILURE;
+    }
+
+#endif
     uint32_t seed = number(argv[3], 0, UINT32_MAX);
     jitter_seed = seed;
     jitter_enabled = argc == 5 && number(argv[4], 0, 1) == 1;
@@ -368,7 +421,15 @@ int main(int argc, char **argv)
     CHECK(summary.item[PROFILE_READ].calls +
         summary.item[PROFILE_WRITE].calls == operations);
     CHECK(summary.item[PROFILE_SYNC].calls == 0);
+    if (scale) {
+        for (size_t i = HOLD_INSERT; i <= HOLD_DELETE; i++)
+            CHECK(summary.item[i].calls == operations / 4);
+    }
+
     profile_report(&summary, "mtstress");
+    double seconds = (double)(summary.end - summary.start) / 1e9;
+    printf("CRUD workers=%u ops/s=%.0f\n", threads,
+        seconds > 0 ? (double)operations / seconds : 0);
 #endif
 
     struct isam_check_error error = {0};
