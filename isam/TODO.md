@@ -342,6 +342,11 @@ bcheck coverage and corruption tests with each persistent structure.
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.
       Test serialized behavior first, then exercise worker handles.
+  - [ ] Evaluate an fopen/fclose-style cursor API. Have
+        isam_cursor_open() return a new cursor or NULL and
+        isam_cursor_close() release its resources and free it.
+        Compare with reusing a cursor across batches. Check open
+        failures and early close with a partially read result.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
