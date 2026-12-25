@@ -11,6 +11,8 @@ order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and
 [DESIGN.md](DESIGN.md) for decisions. Verify HEAD, then check the
 source and tests before assuming a proposal has shipped. Keep this
 summary current when closing a milestone.
+See [PROJECT-PLAN.md](PROJECT-PLAN.md) for the proposed sequence
+from the allocator to a standalone release and Beep trials.
 
 ### What works at this checkpoint
 
