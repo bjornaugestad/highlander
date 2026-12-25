@@ -1,79 +1,137 @@
 # Highlander ISAM
 
-Working name: isam. Module: highlander/isam.
-Status: standalone prototype through 0043d (read-only schema discovery).
-0051k2 allows shared readers or one exclusive read/write owner
-per database directory on local Linux. See HI-ENV-001.
-0044b specifies fixed-width B+ tree nodes.
-0044c implements the BTREE-1 codec in memory.
-0045 adds single-leaf operations and an
-independent model. 0046 checks separator order and routes within
-one internal node. 0047 adds private read-only tree lookup with
-a caller-supplied root. 0048 inserts into existing non-full leaves.
-0049a and 0049b split leaves and internal nodes in memory.
-0049c propagates splits one level at a time into caller buffers.
-0049d1 validates a stable tree with a caller-supplied root and
-shared page ownership set. 0049d2 stores roots in IDX-DICT-2 and
-checks all trees and both lists together. Recreate old scratch
-files. 0049e inserts into one persisted tree, including the first
-leaf, parent updates and root growth. Keep access exclusive.
-0049f checks both trees against independent sorted arrays across
-reopen and injects faults throughout cascading splits. 0050a keeps
-the original leaf full on append. 0050b propagates the leaf decision
-through full ancestors. 0050c skips writes of the original leaf
-and full ancestors on sequential splits.
-0051a lowers bounds and removes children in one in-memory branch.
-0051b removes a pair from a persisted tree when the leaf survives.
-0051c detaches empty leaves and childless branches before page reuse.
-0051d contracts or removes the persistent root and reuses pages.
-0051e compares mixed mutations with live slots across reopen.
-0051f checks retained child links and exercises deletion I/O failures.
-0051g leaves deleted .dat payloads intact until reuse.
-0051h specifies transaction-owned file locks and separate dirty
-reads. Documentation only. Transaction calls still return ENOSYS.
-0051i through 0051l cover worker handles and per-call synchronization.
-Use one stable environment and separate handles and cursors per worker.
-Open, CRUD, physical cursor calls and IDs share a latch per file pair.
-Keep creation, offline checks, path changes and teardown exclusive.
-Separate instances now coordinate via flock, including across
-processes. Shared failure handling and qualification remain pending.
-See DESIGN.md and HI-MT-001 to 004.
-0051j9 records environment ownership, failure lifetime and thread-local
-diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
-future .var block headers (HI-VAR-006 and 007). Design only.
-0051k3 and 0051k4 implement isam_last_error(env) and HI-ERR-001.
-0051k5 adds make profile for MT workers. See Worker profiles below.
-0051k6 measures latch holds, percentile bounds and mixed CRUD
-scaling. Compare ID sync modes only in the profile program.
-0051k7a specifies fixed stack tops (HI-IDX-006). See DESIGN.md,
-Fixed stack tops. The format change and bcheck updates are pending
-0051k7b. Current files still use IDX-DICT-2.
-The shared WAL and checkpoint plan is design only. 0051m is
-deferred pending rollback design. See DESIGN.md, Transactions
-and checkpoints.
-HI-IDX-004 requires automatic index maintenance at CRUD integration.
-0042r2 records duplicate and seek rules, index erasure and logical IDs.
-HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
-Documentation checkpoint 0031 covers the 0030f baseline.
-Fixed-length CRUD, slot reuse and paired bcheck are implemented.
-Physical cursors (selector 0) support both directions and live slot reuse.
-See REQUIREMENTS.md, CIS72-ID-001 and CIS72-CUR-001 through 005.
+## Start here
 
-Read this file, [AGENTS.md](AGENTS.md), [TODO.md](TODO.md) and the
-relevant sections of [DESIGN.md](DESIGN.md) before making changes.
-The committed source and tests are authoritative for what works.
-Do not restart the project or redesign the API on session changes.
+**Baseline:** 0051k7a, commit `95f0c947`. **Next:** 0051k7b.
+0051k7a approved a storage change. This handoff (0051k7a1) changes
+documentation only. The library still creates version 2 index files.
+
+Read [AGENTS.md](AGENTS.md) first. Use [TODO.md](TODO.md) for task
+order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and
+[DESIGN.md](DESIGN.md) for decisions. Verify HEAD, then check the
+source and tests before assuming a proposal has shipped. Keep this
+summary current when closing a milestone.
+
+### What works at this checkpoint
+
+1. An application can store fixed-length records in an unindexed
+   file, reopen them in another process and scan physical slots in
+   either direction. A slot number can identify a different record
+   after reuse. Store an application ID from isam_unique_id() in
+   the record for durable references between tables. Gaps are legal.
+2. Creation persists index definitions in .dat. Open reconstructs
+   them. Private B+ tree operations in isam_node.c support lookup,
+   insertion, cascading splits, removal and root contraction on
+   disk. Public CRUD does not yet maintain those trees. Applications
+   must never update indexes themselves.
+3. Use a separate file handle and cursors per worker in one open
+   environment. A per-file latch covers .dat and .idx together for
+   one operation. Two cursor calls do not share a snapshot. Close
+   the writer before running the standalone read-only bcheck.
+4. Treat a failed partial mutation as a reason to stop using the
+   affected pair. Preserve errno and copy isam_last_error(env)
+   immediately. A clean structural check cannot establish that a
+   payload update completed. There is no rollback or recovery yet.
+
+### Next change: the two free lists
+
+Start with HI-IDX-006 and the Fixed stack tops section in DESIGN.md.
+Keep the record stack (reusable .dat slots) distinct from the page
+stack (reusable .idx pages). Neither contains application IDs.
+
+1. **0051k7b.** Write failing byte and transition tests first.
+   Start in isam_test.c and isam_stack_test.c. Change the dictionary
+   and allocator in isam_idx.c and isam_page.c together with paired
+   checking. Audit tree, worker, fault and CLI fixtures for assumed
+   page numbers, file lengths and I/O order. Recreate scratch pairs.
+   Do not add a reader for earlier development formats.
+2. Reserve page 0 for the dictionary, 1 for the record stack top
+   and 2 for the page stack top. Test the first dynamic page (3).
+   A zero count on page 2 with a successor still represents free
+   space. Promote the successor and allocate its former page before
+   extending the file. A LISTED marker stores the containing page's
+   next link and slot, so moving a full group needs no marker edits.
+3. Verify exact LIFO order across reopen, no writes to page zero
+   during stack operations and no growth on refill. A local check
+   can miss a skipped group when the top is empty. Require bcheck
+   to find every unreachable page. Keep it read-only.
+4. **0051k7c.** Repeat the boundary cases under contention and
+   injected I/O failures. Compare the same release workloads with
+   0051k6. Keep the sync mode, filesystem, seed and operation counts
+   constant. Check correctness before comparing elapsed time.
+
+### What motivated the change
+
+In the 0051k6 Intel run, one worker made 3,249,473 pread calls and
+2,124,488 pwrite calls for one million mixed CRUD attempts (seed 42).
+The repeating two-insert, two-delete pattern repeatedly emptied and
+recreated a record-list page. Look for fewer allocator calls at that
+boundary. These are observations from one machine, not test limits.
+
+Throughput on one table stayed around 61,000 to 69,000 attempts per
+second from 1 to 32 workers. In a separate four-table run with
+10,000 rounds, 2,198 ID syncs dominated the time holding the ID
+write latch. Wall times were 21.57 s with fsync, 22.33 s with
+fdatasync and 4.52 s with sync disabled in the timed region.
+The last run sacrificed durability. Keep fsync as the baseline.
+See Worker profiles below for measurement scope and commands.
+
+    make -s BUILD=release profile-scale MT_OPERATIONS=1000000 MT_SEED=42
+    make -s BUILD=release profile MT_ROUNDS=10000 MT_SYNC=fsync
+
+### After the allocator
+
+1. **0051k8 and 0051k9.** Start examples/ with fixed-length CRUD
+   and a small Beep schema. Use the public API alone. Consult
+   [Beep's schema](../beep/schema.md) for realistic workloads.
+   Add indexed examples as the calls become available. Evaluate
+   reserving application IDs in blocks separately from page reuse.
+2. **0051n and 0052.** Qualify shared worker access, then implement
+   indexed cursors. Preserve physical scans. Test a batch of
+   comments ordered by (user_id, comment_id). Seek strictly past
+   the last pair even if it has been deleted. Stop when user_id
+   changes. Close the cursor before sending the batch to a client.
+3. **0053.** Make public mutations maintain every index and verify
+   keys against records in both directions. Keep HI-IDX-005 as a
+   release gate. 0051m depends on the rollback design. A failed
+   partial change must not become visible through another handle.
+4. **ISAM-05 and ISAM-06.** Qualify multi-file transactions,
+   recovery and backup before Beep migration. Compare committed
+   results against an independent model. Keep application rules,
+   authorization and schema migration in Beep.
+
+### Decisions still open
+
+- For 0052, settle key length for text, binary and partial keys,
+  first-read positioning, combined move/read, cursor lifetime and
+  lock ownership. A cursor must not release protection still needed
+  by its transaction. The fopen-style API remains a proposal.
+- The 0051h baseline uses transaction-owned file locks on demand.
+  Keep ordinary reads protected by default and dirty reads explicit.
+  Measure contention before choosing finer locks. Distinguish
+  physical page access from logical protection across calls.
+- The WAL plan uses one ordered log per environment with private
+  preparation and multiple active writers. Decide standalone write
+  semantics and durable undo ordering before implementation. See
+  Transactions and checkpoints in DESIGN.md. Restore authoritative
+  data first. Limit rebuild to affected files only if the set is
+  provably complete.
+- Schedule variable records separately. Keep keys in the fixed
+  prefix and payload tails in a future .var component under the
+  same file ownership. Rebuilding .idx must never lose user bytes.
+  See HI-VAR-001 through 007. Offline rebuild, utilization reporting
+  and optional scrubbing also remain on the backlog.
 
 ## Purpose
 
 Build a small, linkable GNU C17 library for indexed record access.
 An application supplies opaque record bytes, lengths and key
-definitions. ISAM handles storage, indexing and transactions.
+definitions. The goal is integrated storage, indexing and transactions.
 No SQL, database daemon or external database dependency is required.
 
 Develop and test the library independently of Beep. The first
-intended consumer is beepdbd. Eventually integrate with Meta and
-meta_process, preserving Beep's application contracts and data.
+intended consumer is beepdbd. Keep integration with Meta and
+meta_process in the application. Preserve Beep contracts and data.
 
 The functional reference is IBM's C-ISAM 7.2 Programmer's Manual.
 We want its simplicity and useful behavior, not a drop-in clone
@@ -109,7 +167,7 @@ C-ISAM are not promised.
 Create persists complete definitions in .dat. Open reconstructs the
 schema. Borrow it with isam_file_get_schema() until the file becomes
 closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
-validate DEF-1. Until B+ trees are implemented,
+validate DEF-1. Until public CRUD maintains all indexes (0053),
 indexed files reject record mutations with ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions and cursor
 searches remain ENOSYS stubs. isam_check(env, path) checks one physical
@@ -198,6 +256,8 @@ manual-first workflow in AGENTS.md.
 
 ## Requirements and direction
 
+The following are goals. Check Current state above for availability.
+
 - Fixed- and variable-length records, CRUD, reusable free space.
   Distinguish slot identity from permanent application identity.
 - Persistent B+ trees with bounded working memory, multiple
@@ -216,8 +276,9 @@ manual-first workflow in AGENTS.md.
 - Explicit transactions spanning multiple ISAM files in one
   environment, atomic index maintenance, commit, rollback, recovery,
   checkpoints, backup and restore.
-- Recover authoritative data first. Initially rebuild all indexes
-  after an unclean stop. Replication is separate future work.
+- Recover authoritative data first. Plan for a full rebuild
+  after an unclean stop unless the affected set is known. Replication
+  is separate future work.
 - Online backup and read-only bcheck use consistent snapshots.
   Separate repair and rebuild may exclude access to affected files.
   Keep import/export and administration utilities separate.

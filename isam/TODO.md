@@ -1,18 +1,10 @@
 # Highlander ISAM TODO
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
-ISAM-04: first persistence milestone complete (0025). ISAM-01 and
-ISAM-02 remain open. Review the next task with the maintainer.
-0031 reviewed fixed-slot coverage and extracted physical access rules.
-Physical cursor traversal implemented (0033). Indexed access remains open.
-Initial source extraction recorded; disk-backed .idx free list approved
-(0029c). Dictionary layout approved and codec tested (0030a).
-Private index file lifecycle and geometry tested (0030b).
-Index page reuse tested in check_idx_pages() (0030c, IDX-FREE-1).
-Record stack tested in isam_stack_test.c (0030d, IDX-RECORD-1).
-Paired CRUD tested in check_pair_reuse() and check_pair_failures() (0030e).
-Paired checks tested in isam_test.c and bcheck_test.sh (0030f).
-Follow the manual-first development workflow in AGENTS.md.
+See [Start here](MANIFEST.md#start-here) for the handoff.
+For the next implementation (0051k7b under ISAM-04), start with
+HI-IDX-006. The planned format is documented in DESIGN.md.
+ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
 and where to find the evidence.
