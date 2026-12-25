@@ -129,7 +129,7 @@ Extend the shared logical file, its operation latch and HI-IDX-005
 failure state to cover .var. Hold the same latch through allocation,
 slot changes and release. Reject missing required components on
 ordinary open. Offline index rebuild is a separate operation.
-0051m can enforce the failure policy on today's pair first. Publish
+0051m is deferred until the rollback boundary is defined. Publish
 failure before releasing the latch, including when a later read
 fails after a write. Reopen must not bypass the failure state.
 This provides no crash recovery or transaction rollback by itself.
@@ -706,7 +706,7 @@ Ignore errors from cleanup after an earlier failure, even when the
 first error has no I/O diagnostic. Reporting does not take a file
 out of service. The longer-lived failure state belongs to 0051m.
 
-#### Failure lifetime (0051m, planned)
+#### Failure lifetime (0051m, deferred pending WAL design)
 
 Extend the active-only list in 0051k. Once HI-IDX-005 applies,
 mark the existing entry before releasing access. Keep the first
@@ -1120,6 +1120,96 @@ The seed cannot reproduce an OS schedule. Collect counters only
 after joining the workers. Setup, controlled probes, verification
 and the offline checker do not participate.
 
+### Transactions and checkpoints (0051k5, design only)
+
+**Manual evidence.** See CIS72-LOG-001 and the locking observations
+in REQUIREMENTS.md. C-ISAM updates indexes when records change
+(1-10), retains locks on modified records (5-10) and logs completion
+at commit (8-23). Rollback with ISTRANS restores records (8-58).
+Even a variable record may occupy a different location afterwards
+(5-7). A plausible reason for logging records is to undo just one
+transaction after others have changed the same leaf. The manual
+does not establish the internal undo or write ordering algorithm.
+
+**Working design.** One WAL per environment covers all its files.
+Allow multiple active writers. A worker prepares records privately
+to avoid copying and encoding payloads under a shared append lock.
+A transaction could own this buffer. Its allocation and reuse are
+open. Keep one ordered stream with transaction and stable file
+identities. A transaction may span several files. A commit covers
+all of them. Acknowledge only after the entire required WAL prefix,
+including the commit, is durable. An uncertain commit cannot be
+treated as a safe retry.
+
+**Ordering.** Distinguish preparing bytes, appending them and
+making them durable. With immediate update and buffered pwrite,
+force the required undo information before issuing the corresponding
+authoritative writes. Waiting until commit can lose the old data
+on power loss. Compare group flush with the simple synchronous
+path before adding a logging thread. Deferred update remains an
+alternative requiring read-your-writes, reservations and a plan
+for failures applying committed changes. No choice of sync batching,
+autocommit policy or final on-disk WAL encoding yet.
+
+**Live rollback.** Undo completed changes in reverse transaction
+order. Derive old and new keys from full record images. Search the
+current tree by key and record ID. If A inserts and B then splits
+that leaf and commits, undo A without discarding B or requiring
+the original tree shape. Never reuse an uncommitted delete's slot
+or let another transaction claim its old unique key. Record locks
+alone would miss a collating-equal key on a different record.
+0051h remains the file-lock baseline. Before admitting concurrent
+writers within one table, revisit HI-CON-001/002, key reservations
+and read visibility during delete and rename. Keep physical latches
+short and separate from transaction locks.
+
+**Checkpoint A.** Stop new writers in this environment. Let admitted
+writers finish commit or rollback. Cover every mutation including
+standalone ID changes. Readers can continue subject to normal locks.
+Never wait while holding a resource a finishing writer needs.
+Synchronize the WAL and all changed components including derived
+indexes before publishing and forcing a completed checkpoint.
+Only then may older log data be retired, subject to backup needs.
+A failure must leave the previous recovery boundary usable. If a
+writer cannot finish safely, do not certify a clean checkpoint.
+
+A shared acquisition per writer and exclusive acquisition by the
+checkpoint thread is one candidate. Avoid recursive acquisition,
+writer starvation and cross-thread unlock. Compare with admission
+under WAL synchronization before adding a second shared hot lock.
+An unchanged WAL position alone does not exclude a racing writer.
+
+**Crash recovery.** With a proven checkpoint, identify every file
+possibly modified since it, including committed and aborted work.
+Record that evidence durably before risking an index change. Restore
+committed data, schema, ID state and variable storage first. Rebuild
+derived trees and free lists for those files. If the affected set
+cannot be proved complete, require full verification and rebuild
+from recovered authoritative data. A damaged tree may be impossible
+to traverse. A rebuild cannot repair torn user data. Retain enough
+state to repeat recovery after another crash. The current prototype
+has no WAL, persistent recovery marker or automatic rebuild.
+
+**0051m deferred.** Define the rollback boundary first. Successful
+undo and uncertain file integrity require different handling. Keep
+HI-IDX-005 for detected corruption, incomplete physical changes and
+failed undo. Resolve containment before releasing access to other
+workers. No current guarantee of recovery after partial mutation.
+
+### Worker profiling (0051k5, HI-PROF-001)
+
+Use GNU linker wrapping only in the profile executables. Measure
+elapsed CLOCK_MONOTONIC intervals around the internal file
+latch helpers and four POSIX calls. The helpers include acquisition,
+diagnostic setup and scheduling delays. They exclude time holding
+the latch after return. The open path takes its latch directly.
+Do not wrap nested spans or add a shared counter to the hot path.
+Copy thread-local counters at worker exit and reduce after join.
+The sum of worker durations is the denominator. A writer waiting
+for a peer doing fsync contributes lock time while the peer counts
+sync time. These percentages cannot predict the speedup from
+removing one cost. See MANIFEST.md for controls and interpretation.
+
 ### Administration and recovery (0044a2)
 
 **Administration.** The application decides who may request a mode
@@ -1135,11 +1225,11 @@ rebuild may require exclusive maintenance access to affected files.
 
 **Recovery.** After an unclean stop, recover the committed state
 of all authoritative files together, including schema and ID state.
-Initially rebuild all derived indexes and free lists before serving
-clients. Rebuild cannot correct an incomplete data transaction.
+See 0051k5 above for selective rebuild after a checkpoint. Rebuild
+cannot correct an incomplete data transaction.
 A clean restart may reuse verified indexes. Decide how to detect a
 clean stop and handle interrupted recovery before implementing WAL.
-Measure rebuild time before considering selective or incremental
+Measure full and selective rebuild times during qualification of
 recovery. Live rollback still has to preserve other committed writes.
 
 **First tree.** Follow 2-14 to 2-22 and D-6 for tree semantics.

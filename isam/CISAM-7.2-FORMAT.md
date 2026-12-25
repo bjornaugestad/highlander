@@ -16,7 +16,8 @@ Appendix D lists dictionary, key-description, remainder-storage, B+ tree,
 free-list, and audit-trail nodes as index-file node kinds (D-1). This
 document now covers dictionary and key-description nodes (D-2 to
 D-4), remainder storage (D-5), fixed and variable records (D-7),
-and the documented parts of B+ tree and free-list nodes (D-6).
+the documented parts of B+ tree and free-list nodes (D-6),
+and selected log fields (D-9 to D-12).
 Extraction remains incremental.
 
 Chapter 2 says the `.idx` file contains one dictionary block, key-
@@ -254,7 +255,26 @@ next allocation identifiers. See also 1-37 and 2-22 to 2-24
 for reuse behavior, and Appendix A (A-5 to A-7) for checks and
 recreation of a data-record free list.
 
+## CIS72-LOG-001 — transaction log observations (0051k5)
+
+1. D-9, Figure D-3 and the following definitions. The header
+   identifies the transaction and operation. The diagram labels
+   space reserved where the definitions describe LG_PREV and
+   LG_PREVLEN. Whether the link is transaction-local is unclear.
+2. D-10. Image records identify the open file and record number.
+   UPDATE carries both lengths and both record images. No physical
+   tree-page images are specified for ordinary record changes.
+3. D-11. LG_PAGESIZE gives a default log buffer size of 4096.
+   LG_CKPOINT is type 11. R_NOTRANS mentions recovery outside a
+   transaction. These definitions do not establish buffer ownership,
+   checkpoint contents, autocommit or a durable flush protocol.
+4. D-12. Recovery structures associate transaction IDs with log
+   locations and map original descriptors to reopened files.
+5. Pages 5-7 to 5-8 and E-5 to E-6 describe shared logging and
+   rollforward from backup. This does not specify in-place crash
+   recovery. See also islogopen (8-41) and isopen (8-44 to 8-45).
+
 ## Not covered in this task
 
-Audit and transaction formats (D-7 to D-12).
+Audit formats and a complete byte-level log specification.
 Exact free-list entry and chain encoding remain unknown.

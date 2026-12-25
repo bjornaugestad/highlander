@@ -42,6 +42,10 @@ See DESIGN.md and HI-MT-001 to 004.
 diagnostics (HI-ENV-001 to 003 and HI-ERR-001). It assigns CRC16 to
 future .var block headers (HI-VAR-006 and 007). Design only.
 0051k3 and 0051k4 implement isam_last_error(env) and HI-ERR-001.
+0051k5 adds make profile for MT workers. See Worker profiles below.
+The shared WAL and checkpoint plan is design only. 0051m is
+deferred pending rollback design. See DESIGN.md, Transactions
+and checkpoints.
 HI-IDX-004 requires automatic index maintenance at CRUD integration.
 0042r2 records duplicate and seek rules, index erasure and logical IDs.
 HI-KEY-008 is accepted. Public indexed cursors remain unimplemented.
@@ -352,6 +356,33 @@ for that invocation only. Valgrind uses the ordinary debug build,
 follows exec and reports memory errors with exit status 99 so they
 cannot satisfy expected bcheck errors. Run these targets separately
 from other jobs building the same configuration.
+
+### Worker profiles (0051k5)
+
+    make -s -j8 BUILD=release profile MT_OPERATIONS=100000 MT_ROUNDS=1000
+
+This runs two extra executables linked with the normal archive.
+The first uses MT_THREADS (default 8), MT_OPERATIONS (20000)
+and MT_SEED (42). The second always uses eight workers, four
+tables and MT_ROUNDS (1000). Jitter is off in both. Compare with
+mtstress and mtmulti using the same build, inputs and MT_JITTER=0.
+Run separately on the same filesystem. Timers perturb scheduling.
+
+Read the call counts, total milliseconds, mean and worst observed
+microseconds, and share of summed worker time. Wall time spans
+the first worker start to the last finish after the start barrier.
+Worker time sums overlapping intervals, including descheduling.
+Lock rows time entry to the read/write helpers through acquisition
+for CRUD, cursor scans and application IDs. Direct open locking,
+unlock, test bookkeeping, clock overhead and unmeasured operations
+fall under other. I/O rows include worker reopen calls. The initial
+probe, setup, replay and verification are outside the intervals.
+
+mtstress does not sync. mtmulti calls fsync on ID issuance, once
+per writer route entry every 64 rounds starting with the first.
+A high write lock share can include waiting behind that sync.
+Neither workload measures WAL, checkpointing or durable CRUD.
+Use the short checks in make check for correctness only.
 
 ### Performance baseline (0035)
 

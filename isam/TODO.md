@@ -331,9 +331,8 @@ bcheck coverage and corruption tests with each persistent structure.
       Preserve errno and primary context through cleanup.
 - [x] 0051k4: Isolate I/O details by environment and thread.
       Save the original errno and cover both dimensions (HI-ERR-001).
-- [ ] 0051m: Enforce HI-IDX-005 across handles and reopen. Test
-      partial mutations and sync failures before releasing access.
-      Retain failures until environment free (HI-ENV-002).
+- [x] 0051k5: Document the WAL and checkpoint direction. Profile
+      worker I/O and latch acquisition (HI-PROF-001).
 - [ ] 0051n: Qualify worker access with fault injection, seeded
       stress, TSan and Helgrind. Include the optional eight-instance
       test in HI-ENV-003. Keep routine checks fast.
@@ -442,10 +441,18 @@ contracts before implementation. Keep index logic in libisam.
       isam_tx_record_get protected. Add isam_tx_record_get_dirty.
       Define transaction binding, lifetime and separate dirty calls
       for cursors before enabling concurrent traversal.
-- [ ] Define multi-file commit and WAL sequencing (including per-thread
-      logs or buffers), recovery, logical full-record CUD images and
-      replication order. Separate physical tree recovery from index
-      rebuilds. Test these contracts before promising durability.
+- [ ] Specify one WAL per environment and private worker buffers.
+      Test full record images, durable undo before overwrite,
+      commit order, replication,
+      selective rebuild and interrupted recovery. Compare immediate
+      and deferred writes before fixing the protocol (0051k5).
+- [ ] Drain writers for checkpoint A. Test admission under load,
+      failure before publication, restart and old log retention.
+      Measure sync latency and stalled writers with identical loads.
+- [ ] 0051m (deferred until rollback design): Enforce HI-IDX-005
+      across handles and reopen. Test failed undo, partial mutations
+      and sync failures before releasing access. Retain failures
+      until environment free (HI-ENV-002). Keep this a release gate.
 
 - [ ] Inject failures at log, sync, publish and checkpoint boundaries.
       Reopen and recover twice. Verify atomicity across files and

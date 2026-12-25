@@ -12,6 +12,9 @@
 
 #ifdef CHECK_ISAM
 #include "isam_mt_jitter.h"
+#ifdef ISAM_PROFILE
+#include "isam_profile.h"
+#endif
 
 enum { USERS, POSTS, COMMENTS, VOTES, TABLES };
 enum { WRITERS = 6, SCANNER = WRITERS, REOPENER, WORKERS, MAX_BYTES = 1024 };
@@ -36,6 +39,9 @@ struct worker {
     pthread_t thread;
     _Atomic size_t progress;
     struct jitter jitter;
+#ifdef ISAM_PROFILE
+    struct profile profile;
+#endif
     uint64_t *ids[TABLES];
     size_t count[TABLES];
 };
@@ -337,6 +343,9 @@ static void *run(void *arg)
 
     jitter_start(&p->jitter, p->index);
     meet(&start);
+#ifdef ISAM_PROFILE
+    profile_start();
+#endif
     for (size_t i = 0; i < rounds; i++) {
         if (p->index == SCANNER) {
             scan(p, i % TABLES);
@@ -361,6 +370,9 @@ static void *run(void *arg)
     }
 
     mark(p, USERS, IDLE);
+#ifdef ISAM_PROFILE
+    profile_stop(&p->profile);
+#endif
     return NULL;
 }
 
@@ -474,9 +486,15 @@ int main(int argc, char **argv)
         THREAD(pthread_join(workers[i].thread, NULL));
 
     THREAD(pthread_barrier_destroy(&start));
+#ifdef ISAM_PROFILE
+    struct profile summary = {0};
+#endif
     struct jitter total = {0};
     for (size_t i = 0; i < WORKERS; i++) {
         jitter_collect(&total, &workers[i].jitter);
+#ifdef ISAM_PROFILE
+        profile_collect(&summary, &workers[i].profile);
+#endif
         for (size_t t = 0; t < TABLES; t++) {
             CHECK(isam_file_close(workers[i].file[t]));
             isam_file_free(workers[i].file[t]);
@@ -484,6 +502,13 @@ int main(int argc, char **argv)
     }
 
     jitter_report(&total);
+#ifdef ISAM_PROFILE
+    /* Four visits each to users, posts and comments, two to votes. */
+    size_t ids = 14 * ((rounds + PERIOD - 1) / PERIOD);
+    CHECK(summary.item[PROFILE_SYNC].calls == ids);
+    CHECK(summary.item[PROFILE_WRITE].calls == 3 * 14 * rounds + ids);
+    profile_report(&summary, "mtmulti");
+#endif
     for (size_t t = 0; t < TABLES; t++)
         verify(t);
 

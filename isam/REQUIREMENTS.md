@@ -1333,7 +1333,7 @@ from a different thread. Inject key creation, allocation
 and binding failures. A lost diagnostic must preserve the primary
 error. Check cleanup under Memcheck.
 
-### HI-ENV-002 — failure lifetime (0051m)
+### HI-ENV-002 — failure lifetime (0051m, deferred)
 
 Extend HI-MT-004. Disable allocation after opening. Fail a mutation
 after partial progress. Inspect the first cause after worker exit,
@@ -1493,3 +1493,15 @@ byte. Measure before revising allocation policy.
 On disposable copies, kill a writer at controlled relocation
 boundaries. Record what the checker detects and what remains
 ambiguous before WAL. Process death does not simulate power loss.
+
+## HI-PROF-001 — optional worker profiles (0051k5)
+
+Measure only the mixed worker loops of mtstress and mtmulti. Keep
+the normal library and workloads unchanged. Run the existing data
+checks. Test counts independently of clock resolution and scheduling.
+For mtstress expect one file latch acquisition per operation and
+no sync. For mtmulti count the writer routes and ID batches. Require
+one sync per ID, including a second batch at round 65. Exclude setup,
+controlled probes, joins, verification and the extra IDs on reopen.
+Check that measured intervals fit in worker lifetimes. Preserve
+errno. Never require a particular speed or ranking in a test.

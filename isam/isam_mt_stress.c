@@ -12,6 +12,9 @@
 
 #ifdef CHECK_ISAM
 #include "isam_mt_jitter.h"
+#ifdef ISAM_PROFILE
+#include "isam_profile.h"
+#endif
 
 enum { INITIAL = 512, WORDS = 128 };
 enum operation { INSERT, GET, UPDATE, DELETE };
@@ -41,6 +44,9 @@ struct worker {
     size_t index;
     uint32_t random;
     struct jitter jitter;
+#ifdef ISAM_PROFILE
+    struct profile profile;
+#endif
 };
 
 static char directory[] = "./isam-stress-XXXXXX";
@@ -172,6 +178,9 @@ static void *run(void *arg)
     jitter_start(&p->jitter, p->index);
     int rc = pthread_barrier_wait(&w->start);
     CHECK(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
+#ifdef ISAM_PROFILE
+    profile_start();
+#endif
 
     size_t n = 0;
     for (size_t i = p->index; i < w->operations; i += w->threads) {
@@ -186,6 +195,9 @@ static void *run(void *arg)
         n++;
     }
 
+#ifdef ISAM_PROFILE
+    profile_stop(&p->profile);
+#endif
     return NULL;
 }
 
@@ -339,13 +351,25 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < threads; i++)
         THREAD(pthread_join(workers[i].thread, NULL));
 
+#ifdef ISAM_PROFILE
+    struct profile summary = {0};
+#endif
     struct jitter total = {0};
     for (size_t i = 0; i < threads; i++) {
         jitter_collect(&total, &workers[i].jitter);
+#ifdef ISAM_PROFILE
+        profile_collect(&summary, &workers[i].profile);
+#endif
         CHECK(isam_file_close(workers[i].file));
     }
 
     jitter_report(&total);
+#ifdef ISAM_PROFILE
+    CHECK(summary.item[PROFILE_READ].calls +
+        summary.item[PROFILE_WRITE].calls == operations);
+    CHECK(summary.item[PROFILE_SYNC].calls == 0);
+    profile_report(&summary, "mtstress");
+#endif
 
     struct isam_check_error error = {0};
     if (!isam_check_pair(isam_io_posix_ops(), base, &error)) {

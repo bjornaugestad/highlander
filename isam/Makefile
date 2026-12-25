@@ -29,7 +29,7 @@ sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
 objects = $(sources:%.c=$(out)/%.o)
 
 targets := all bcheck benchmark check clean coverage fullcheck help \
-    mtmulti mtprobe mtstress run-benchmark sanitize toolcheck valgrind
+    mtmulti mtprobe mtstress profile run-benchmark sanitize toolcheck valgrind
 
 .PHONY: $(targets)
 all: $(out)/libisam.a $(out)/bcheck
@@ -47,6 +47,7 @@ help.help          := List targets and their descriptions
 help.mtmulti       := Exercise concurrent access to four tables (MT_JITTER=1 optional)
 help.mtprobe       := Test lock contention, cursors and ID allocation
 help.mtstress      := Stress-test concurrent CRUD on one table (MT_JITTER=1 optional)
+help.profile       := Time worker I/O and file latch acquisition (use BUILD=release)
 help.run-benchmark := Run the benchmark with the selected build
 help.sanitize      := Run tests with AddressSanitizer and UBSan
 help.toolcheck     := Run debug, release, sanitizer and Valgrind tests
@@ -134,6 +135,24 @@ $(out)/isam_mt_stress: isam_mt_stress.c isam_mt_jitter.h \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_unlock $(LDLIBS) -o $@
 
+# Profile the same archive as the normal workers, without jitter.
+profile_wrap = -Wl,--wrap=isam_file_read_lock,--wrap=isam_file_write_lock \
+    -Wl,--wrap=pread,--wrap=pwrite,--wrap=fstat,--wrap=fsync
+
+$(out)/profile_stress: profile_hooks = -Wl,--wrap=pthread_rwlock_unlock
+$(out)/profile_multi: profile_hooks = -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock
+
+$(out)/profile_%: isam_mt_%.c isam_profile.c isam_profile.h isam_mt_jitter.h \
+    isam_env_internal.h isam_file_internal.h isam_check_internal.h \
+    isam_dat.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM -DISAM_PROFILE $< isam_profile.c \
+	    $(out)/libisam.a $(LDFLAGS) $(profile_hooks) $(profile_wrap) $(LDLIBS) -o $@
+
+profile: $(out)/profile_stress $(out)/profile_multi
+	@echo "=== $(TOOLCHAIN) $(BUILD) profile (no jitter) ==="
+	$(runner) $(out)/profile_stress "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)" 0
+	$(runner) $(out)/profile_multi "$(MT_ROUNDS)" "$(MT_SEED)" 0
+
 BENCH_RECORDS ?= 10000
 
 benchmark:
@@ -177,7 +196,7 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
     $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
     $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test \
     $(out)/isam_mt_stress $(out)/isam_error_test $(out)/isam_handles_test \
-    $(out)/isam_mt_multi
+    $(out)/isam_mt_multi $(out)/profile_stress $(out)/profile_multi
 	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
 	$(runner) $<
 	$(runner) $(out)/isam_stack_test
@@ -192,6 +211,8 @@ check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_te
 	$(runner) $(out)/isam_mt_test
 	$(runner) $(out)/isam_mt_stress 8 512 "$(MT_SEED)" "$(MT_JITTER)"
 	$(runner) $(out)/isam_mt_multi 8 "$(MT_SEED)" "$(MT_JITTER)"
+	$(runner) $(out)/profile_stress 8 512 42 0
+	$(runner) $(out)/profile_multi 65 42 0
 	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 
 clean:
