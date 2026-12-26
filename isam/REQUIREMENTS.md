@@ -1574,3 +1574,15 @@ append a byte and insert into a five-byte file. Read the original
 again and verify the fifth byte survives. Reopen the copy and read
 all five bytes. Check exact updates, slot reuse, cursor IDs and
 transfer failures in isam_test.c.
+
+### HI-API-003 Build an open file (0051k8a5)
+
+C-ISAM 7.2 isbuild (1-32, 8-16 to 8-18) creates a logical file and
+returns it open. isopen (8-44 to 8-45) opens an existing file.
+Use isam_file_build for exclusive creation. The caller may free the
+schema immediately. The result has the same lifetime and operations
+as an opened file. Return NULL and preserve the original errno on
+failure. Never remove a pre-existing component.
+
+Test immediate CRUD, independent schema lifetime, duplicate names,
+read-only rejection, attachment failures and explicit close errors.

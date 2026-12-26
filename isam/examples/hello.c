@@ -71,13 +71,11 @@ static struct isam_file *open_files(struct isam_env *env)
         if (schema == NULL)
             die("isam_schema_new");
 
-        if (!isam_file_create(env, "hello", schema))
-            die("isam_file_create");
+        file = isam_file_build(env, "hello", schema);
+        if (file == NULL)
+            die("isam_file_build");
 
         isam_schema_free(schema);
-        file = isam_file_open(env, "hello");
-        if (file == NULL)
-            die("isam_file_open");
     }
 
     const struct isam_schema *schema = isam_file_get_schema(file);

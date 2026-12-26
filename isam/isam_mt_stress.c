@@ -380,14 +380,15 @@ int main(int argc, char **argv)
     }
 
     CHECK(isam_env_bind(env, directory));
-    CHECK(isam_file_create(env, "data", schema));
+    struct isam_file *built = isam_file_build(env, "data", schema);
+    CHECK(built != NULL);
     for (size_t i = 0; i < threads; i++) {
         struct worker *p = &workers[i];
         p->work = &w;
         p->index = i;
         p->random = seed + (uint32_t)i * UINT32_C(2654435761);
         p->log = calloc((operations + threads - 1) / threads, sizeof *p->log);
-        p->file = isam_file_open(env, "data");
+        p->file = i == 0 ? built : isam_file_open(env, "data");
         CHECK(p->log && p->file);
     }
 

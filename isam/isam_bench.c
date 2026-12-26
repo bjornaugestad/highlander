@@ -170,13 +170,14 @@ static void benchmark(const char *program,
         die("environment open");
 
     struct isam_schema *schema = isam_schema_new(len, len);
-    if (schema == NULL || !isam_file_create(p, "data", schema))
-        die("create benchmark file");
+    if (schema == NULL)
+        die("benchmark schema");
+
+    struct isam_file *file = isam_file_build(p, "data", schema);
+    if (file == NULL)
+        die("build benchmark file");
 
     isam_schema_free(schema);
-    struct isam_file *file = isam_file_open(p, "data");
-    if (file == NULL)
-        die("open benchmark file");
 
     unsigned char record[4096] = {0};
     double start = now();

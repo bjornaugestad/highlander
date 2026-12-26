@@ -1,4 +1,5 @@
 #include "isam_handle_internal.h"
+#include "isam_test_file.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include "isam_dat.h"
@@ -273,8 +274,8 @@ int main(void)
     CHECK(!isam_env_bind(env, "missing"));
     expect(env, ENOENT, ISAM_IO_OPEN, ISAM_COMPONENT_DIR, -1);
     CHECK(isam_env_bind(env, ".") && !isam_last_error(env));
-    CHECK(isam_file_create(env, "a", schema));
-    CHECK(!isam_file_create(env, "a", schema));
+    CHECK(build_and_close(env, "a", schema));
+    CHECK(!isam_file_build(env, "a", schema));
     expect(env, EEXIST, ISAM_IO_CREATE, ISAM_COMPONENT_DAT, -1);
     CHECK(link("a.dat", "half.dat") == 0);
     bad_close = true;
@@ -287,13 +288,13 @@ int main(void)
     bad_close = false;
     CHECK(unlink("half.dat") == 0);
     CHECK(link("a.idx", "half.idx") == 0);
-    CHECK(!isam_file_create(env, "half", schema));
+    CHECK(!isam_file_build(env, "half", schema));
     expect(env, EEXIST, ISAM_IO_CREATE, ISAM_COMPONENT_IDX, -1);
     CHECK(access("half.dat", F_OK) == -1 && errno == ENOENT);
     CHECK(unlink("half.idx") == 0);
-    CHECK(isam_file_create(env, "b", schema));
+    CHECK(build_and_close(env, "b", schema));
     CHECK(mkdir("other", 0700) == 0);
-    CHECK(isam_file_create(env, "other/a", schema));
+    CHECK(build_and_close(env, "other/a", schema));
     check_instances(env);
     CHECK(unlink("other/a.dat") == 0 && unlink("other/a.idx") == 0);
     CHECK(rmdir("other") == 0);

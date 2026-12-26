@@ -346,6 +346,9 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k8a4: Reopen hello, use die() and close explicitly on success.
       Test repeated runs, existing rows, incomplete pairs and schema size
       in examples/hello_test.sh.
+- [x] 0051k8a5: Replace public create with isam_file_build (HI-API-003).
+      Verify immediate use in hello and MT workloads, late close errors
+      in isam_test.c and failed attachment cleanup in isam_wrap_test.c.
 - [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
       Use only the public isam.h API and standard C/POSIX facilities.
       Keep libisam independent of Beep and Berkeley DB. Add users.c

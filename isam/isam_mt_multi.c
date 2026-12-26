@@ -496,12 +496,14 @@ int main(int argc, char **argv)
     THREAD(pthread_create(&monitor, NULL, watch, NULL));
     for (size_t t = 0; t < TABLES; t++) {
         struct isam_schema *schema = isam_schema_new(bytes[t], bytes[t]);
-        CHECK(schema && isam_file_create(env, names[t], schema));
+        CHECK(schema != NULL);
+        struct isam_file *built = isam_file_build(env, names[t], schema);
+        CHECK(built != NULL);
         isam_schema_free(schema);
         for (size_t i = 0; i < WORKERS; i++) {
             struct worker *p = &workers[i];
             p->index = i;
-            p->file[t] = isam_file_open(env, names[t]);
+            p->file[t] = i == 0 ? built : isam_file_open(env, names[t]);
             CHECK(p->file[t] != NULL);
             if (i < WRITERS) {
                 p->ids[t] = calloc((rounds + PERIOD - 1) / PERIOD, sizeof(uint64_t));

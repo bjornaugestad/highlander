@@ -2899,3 +2899,17 @@ inspect the schema after open. Disk validation is unchanged.
 For variable records C-ISAM uses global isreclen (8-47, 8-68).
 Plan separate calls with explicit lengths so independent workers
 do not share mutable length state.
+
+### Build and open (0051k8a5, HI-API-003)
+
+Follow isbuild and retain both new descriptors. This avoids a second
+path lookup and lets the caller use the file immediately. Keep our
+exclusive creation rule. The cited manual pages do not establish
+the exact behavior for an existing name. Build and open share the
+registry, locks and metadata reader. Reading the new metadata costs
+one validation pass and gives the handle its own schema without a
+second copying algorithm. On failure attempt to close and remove
+only newly created components. Preserve the first error. A later
+explicit close failure never removes the file. As before, serialize
+creation against other access to the same paths. No atomic creation
+of the pair across crashes is implied.

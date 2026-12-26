@@ -256,12 +256,32 @@ int main(void)
 
     for (size_t i = 1; i <= 2; i++) {
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM,
-            isam_file_create(env, "test", schema));
+            isam_file_build(env, "test", schema));
         CHECK(access(dat, F_OK) == -1 && errno == ENOENT);
         CHECK(access(idx, F_OK) == -1 && errno == ENOENT);
     }
 
-    CHECK(isam_file_create(env, "test", schema));
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_build(env, "test", schema));
+    for (size_t i = 1; i <= 4; i++) {
+        EXPECT_FAILURE(FSTAT, i, EIO, isam_file_build(env, "test", schema));
+        check_context(env, i <= 2 ? ISAM_IO_IDENTIFY : ISAM_IO_SIZE,
+            i % 2 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
+        CHECK(access(dat, F_OK) == -1 && errno == ENOENT);
+        CHECK(access(idx, F_OK) == -1 && errno == ENOENT);
+    }
+
+    for (size_t i = 1; i <= 2; i++) {
+        EXPECT_FAILURE(FLOCK, i, EIO, isam_file_build(env, "test", schema));
+        check_context(env, ISAM_IO_LOCK, i == 1 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
+        CHECK(access(dat, F_OK) == -1 && errno == ENOENT);
+        CHECK(access(idx, F_OK) == -1 && errno == ENOENT);
+    }
+
+    struct isam_file *built = isam_file_build(env, "test", schema);
+    CHECK(built != NULL);
+    CHECK(isam_file_get_schema(built) != schema);
+    CHECK(isam_schema_get_index(isam_file_get_schema(built), 1) != NULL);
+    CHECK(isam_file_close(built));
     for (size_t i = 1; i <= 2; i++) {
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_file_bind(file, env, "test"));
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_check_pair(ops, base, &error));

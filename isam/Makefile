@@ -75,7 +75,7 @@ $(out)/%.o: %.c isam.h
 $(out)/libisam.a: $(objects)
 	$(AR) rcs $@ $^
 
-$(out)/isam_test: isam_test.c isam_handle_internal.h isam_codec.h isam_key.h isam_bitset.h isam_io.h \
+$(out)/isam_test: isam_test.c isam_handle_internal.h isam_test_file.h isam_codec.h isam_key.h isam_bitset.h isam_io.h \
     isam_dat.h isam_idx.h isam_env_internal.h isam_file_internal.h isam_check_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
@@ -106,15 +106,15 @@ $(out)/isam_wrap_test: isam_wrap_test.c isam_handle_internal.h isam_check_intern
 	    -Wl,--wrap=calloc,--wrap=malloc,--wrap=strdup,--wrap=asprintf \
 	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=flock,--wrap=close $(LDLIBS) -o $@
 
-$(out)/isam_error_test: isam_error_test.c isam_handle_internal.h isam_dat.h isam_env_internal.h \
+$(out)/isam_error_test: isam_error_test.c isam_handle_internal.h isam_test_file.h isam_dat.h isam_env_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_handles_test: isam_handles_test.c isam_handle_internal.h isam_env_internal.h \
+$(out)/isam_handles_test: isam_handles_test.c isam_handle_internal.h isam_test_file.h isam_env_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_mt_test: isam_mt_test.c isam_handle_internal.h isam_env_internal.h isam_check_internal.h \
+$(out)/isam_mt_test: isam_mt_test.c isam_handle_internal.h isam_test_file.h isam_env_internal.h isam_check_internal.h \
     isam_file_internal.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@

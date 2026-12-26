@@ -130,14 +130,15 @@ status_t isam_idx_header_decode(
     return success;
 }
 
-status_t isam_idx_create(
+status_t isam_idx_build(
     const struct isam_io_ops *ops,
     const char *path,
-    size_t record_len)
+    size_t record_len, int *out_fd)
 {
     assert(ops != NULL);
     assert(path != NULL);
     assert(*path != '\0');
+    assert(out_fd != NULL);
     assert(record_len > 0);
 
     struct isam_idx_header header = { .record_len = record_len };
@@ -164,16 +165,32 @@ status_t isam_idx_create(
             bytes, sizeof bytes);
     }
 
-    int cause = errno;
-    if (!isam_io_close(ops, fd) && result == success) {
-        isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
-        result = failure;
-        cause = errno;
-    }
-
-    if (result == failure) {
+    if (!result) {
+        int cause = errno;
+        (void)isam_io_close(ops, fd);
         (void)isam_io_unlink(ops, path);
         return fail(cause);
+    }
+
+    *out_fd = fd;
+    return success;
+}
+
+status_t isam_idx_create(const struct isam_io_ops *ops, const char *path,
+    size_t record_len)
+{
+    assert(ops != NULL && path != NULL && *path != 0);
+    assert(record_len > 0);
+
+    int fd;
+    if (!isam_idx_build(ops, path, record_len, &fd))
+        return failure;
+
+    if (!isam_io_close(ops, fd)) {
+        int cause = errno;
+        (void)isam_io_unlink(ops, path);
+        errno = cause;
+        return isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
     }
 
     return success;

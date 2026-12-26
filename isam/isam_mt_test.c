@@ -1,4 +1,5 @@
 #include "isam_handle_internal.h"
+#include "isam_test_file.h"
 #include "isam_check_internal.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
@@ -379,7 +380,7 @@ static void check_stack(struct worker *a, struct isam_file *b,
     assert(other != NULL && schema != NULL);
 
     struct isam_env *env = other->env;
-    CHECK(isam_file_create(env, "stack", schema));
+    CHECK(build_and_close(env, "stack", schema));
     CHECK(isam_file_bind(a->file, env, "stack"));
     CHECK(isam_file_bind(b, env, "stack"));
     uint64_t slot;
@@ -599,7 +600,7 @@ static void check_workers(struct isam_env *env, size_t bytes)
     assert(env != NULL && bytes > 0 && bytes <= MAX_BYTES);
 
     struct isam_schema *schema = isam_schema_new(bytes, bytes);
-    CHECK(schema && isam_file_create(env, "workers", schema));
+    CHECK(schema && build_and_close(env, "workers", schema));
     isam_schema_free(schema);
     pthread_barrier_t gate;
     THREAD(pthread_barrier_init(&gate, NULL, WORKERS));
@@ -668,7 +669,7 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
 
     struct isam_env *env = other->env;
     const struct isam_io_ops *ops = isam_io_posix_ops();
-    CHECK(isam_file_create(env, "stack", schema));
+    CHECK(build_and_close(env, "stack", schema));
     CHECK(isam_file_bind(a->file, env, "stack"));
     CHECK(isam_file_bind(b, env, "stack"));
 
@@ -745,8 +746,8 @@ int main(void)
     THREAD(pthread_barrier_init(&a.gate, NULL, 2));
     isam_env_set_io_ops(env, &ops);
     CHECK(isam_env_bind(env, directory));
-    CHECK(isam_file_create(env, "data", schema));
-    CHECK(isam_file_create(env, "other", schema));
+    CHECK(build_and_close(env, "data", schema));
+    CHECK(build_and_close(env, "other", schema));
     CHECK(isam_file_bind(a.file, env, "data"));
     CHECK(isam_file_bind(b, env, "data"));
     CHECK(isam_file_bind(other, env, "other"));
@@ -814,7 +815,7 @@ int main(void)
     check_page_boundary(&a, b, other, schema, 1022);
     isam_schema_free(schema);
     schema = isam_schema_new(8, 8);
-    CHECK(schema && isam_file_create(env, "wide", schema));
+    CHECK(schema && build_and_close(env, "wide", schema));
     CHECK(isam_file_bind(a.file, env, "wide"));
     CHECK(isam_file_bind(b, env, "wide"));
     CHECK(isam_record_insert(b, "oldbytes", &slot) && slot == 1);

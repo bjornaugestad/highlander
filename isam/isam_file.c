@@ -53,12 +53,91 @@ static char *file_path_new(const char *directory, const char *name,
     return p;
 }
 
-static status_t create_file(
+/* The caller holds the shared read latch for both components. */
+static status_t read_pair(struct isam_file *p, const struct isam_io_ops *ops,
+    int dat_fd, int idx_fd)
+{
+    assert(p != NULL && p->schema == NULL && !p->indexed);
+    assert(ops != NULL && dat_fd >= 0 && idx_fd >= 0);
+
+    struct isam_schema *schema;
+    uint64_t nslots, npages;
+    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
+        return failure;
+
+    isam_error_begin(idx_fd);
+    struct isam_idx_header header;
+    if (!isam_idx_read_metadata(ops, idx_fd, &header, &npages)) {
+        int cause = errno;
+        isam_schema_free(schema);
+        return fail(cause);
+    }
+
+    size_t record_len = isam_schema_get_min_len(schema);
+    if (header.record_len != record_len) {
+        isam_schema_free(schema);
+        return fail(EIO);
+    }
+
+    bool indexed = false;
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        if (isam_schema_get_index(schema, id) != NULL)
+            indexed = true;
+        else if (header.roots[id - 1]) {
+            isam_schema_free(schema);
+            return fail(EIO);
+        }
+    }
+
+    p->schema = schema;
+    p->indexed = indexed;
+    p->record_len = record_len;
+    return success;
+}
+
+static status_t attach_pair(struct isam_file *p, struct isam_env *env,
+    int dat_fd, int idx_fd)
+{
+    assert(p != NULL && env != NULL);
+    assert(p->env == NULL && p->shared == NULL && p->schema == NULL);
+    assert(p->dat_fd == -1 && p->idx_fd == -1);
+    assert(dat_fd >= 0 && idx_fd >= 0 && dat_fd != idx_fd);
+
+    struct isam_shared_file *shared = isam_env_attach(env, dat_fd, idx_fd);
+    if (shared == NULL)
+        return failure;
+
+    int cause = pthread_rwlock_rdlock(&shared->latch);
+    if (cause != 0)
+        goto detach;
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(env);
+    status_t result = read_pair(p, ops, dat_fd, idx_fd);
+    cause = errno;
+    if (pthread_rwlock_unlock(&shared->latch) != 0)
+        abort();
+
+    if (!result)
+        goto detach;
+
+    p->env = env;
+    p->shared = shared;
+    p->dat_fd = dat_fd;
+    p->idx_fd = idx_fd;
+    return success;
+
+detach:
+    isam_env_detach(env, shared, NULL);
+    return fail(cause);
+}
+
+static status_t build_file(
+    struct isam_file *file,
     struct isam_env *p,
     const char *name,
     const struct isam_schema *schema)
 {
-    assert(p != NULL);
+    assert(file != NULL && p != NULL);
     assert(name != NULL);
     assert(*name != '\0');
     assert(schema != NULL);
@@ -106,73 +185,35 @@ static status_t create_file(
             &zero, 1);
     }
 
-    int cause = errno;
-    if (!isam_io_close(ops, fd) && result == success) {
-        isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_DAT);
-        result = failure;
-        cause = errno;
-    }
+    char *idx = NULL;
+    int idx_fd;
+    int cause;
+    if (!result)
+        goto remove_data;
 
-    if (result == failure) {
-        (void)isam_io_unlink(ops, path);
-        free(path);
-        return fail(cause);
-    }
+    idx = file_path_new(directory, name, ".idx");
+    if (idx == NULL || !isam_idx_build(ops, idx, record_len, &idx_fd))
+        goto remove_data;
 
-    char *idx = file_path_new(directory, name, ".idx");
-    if (idx == NULL || !isam_idx_create(ops, idx, record_len)) {
+    if (!attach_pair(file, p, fd, idx_fd)) {
         cause = errno;
-        (void)isam_io_unlink(ops, path);
-        free(idx);
-        free(path);
-        return fail(cause);
+        (void)isam_io_close(ops, idx_fd);
+        (void)isam_io_unlink(ops, idx);
+        errno = cause;
+        goto remove_data;
     }
 
     free(idx);
     free(path);
     return success;
-}
 
-/* The caller holds the shared read latch for both components. */
-static status_t read_pair(struct isam_file *p, const struct isam_io_ops *ops,
-    int dat_fd, int idx_fd)
-{
-    assert(p != NULL && p->schema == NULL && !p->indexed);
-    assert(ops != NULL && dat_fd >= 0 && idx_fd >= 0);
-
-    struct isam_schema *schema;
-    uint64_t nslots, npages;
-    if (!isam_dat_read_metadata(ops, dat_fd, &schema, &nslots))
-        return failure;
-
-    isam_error_begin(idx_fd);
-    struct isam_idx_header header;
-    if (!isam_idx_read_metadata(ops, idx_fd, &header, &npages)) {
-        int cause = errno;
-        isam_schema_free(schema);
-        return fail(cause);
-    }
-
-    size_t record_len = isam_schema_get_min_len(schema);
-    if (header.record_len != record_len) {
-        isam_schema_free(schema);
-        return fail(EIO);
-    }
-
-    bool indexed = false;
-    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
-        if (isam_schema_get_index(schema, id) != NULL)
-            indexed = true;
-        else if (header.roots[id - 1]) {
-            isam_schema_free(schema);
-            return fail(EIO);
-        }
-    }
-
-    p->schema = schema;
-    p->indexed = indexed;
-    p->record_len = record_len;
-    return success;
+remove_data:
+    cause = errno;
+    (void)isam_io_close(ops, fd);
+    (void)isam_io_unlink(ops, path);
+    free(idx);
+    free(path);
+    return fail(cause);
 }
 
 static status_t open_file(
@@ -222,33 +263,10 @@ static status_t open_file(
         goto close_data;
     }
 
-    struct isam_shared_file *shared = isam_env_attach(env, dat_fd, idx_fd);
-    if (shared == NULL) {
-        cause = errno;
-        goto close_index;
-    }
+    if (attach_pair(p, env, dat_fd, idx_fd))
+        return success;
 
-    cause = pthread_rwlock_rdlock(&shared->latch);
-    if (cause != 0)
-        goto detach;
-
-    result = read_pair(p, ops, dat_fd, idx_fd);
     cause = errno;
-    if (pthread_rwlock_unlock(&shared->latch) != 0)
-        abort();
-
-    if (!result)
-        goto detach;
-
-    p->env = env;
-    p->shared = shared;
-    p->dat_fd = dat_fd;
-    p->idx_fd = idx_fd;
-    return success;
-
-detach:
-    isam_env_detach(env, shared, NULL);
-close_index:
     (void)isam_io_close(ops, idx_fd);
 close_data:
     (void)isam_io_close(ops, dat_fd);
@@ -299,14 +317,26 @@ static status_t close_file(struct isam_file *p)
     return success;
 }
 
-status_t isam_file_create(struct isam_env *p, const char *name,
+struct isam_file *isam_file_build(struct isam_env *p, const char *name,
     const struct isam_schema *schema)
 {
     assert(p != NULL);
     assert(name != NULL && *name != '\0');
     assert(schema != NULL);
 
-    return isam_env_result(p, create_file(p, name, schema));
+    isam_env_clear_error(p);
+    struct isam_file *file = isam_file_new();
+    if (file == NULL)
+        return NULL;
+
+    if (!isam_env_result(p, build_file(file, p, name, schema))) {
+        int cause = errno;
+        isam_file_free(file);
+        errno = cause;
+        return NULL;
+    }
+
+    return file;
 }
 
 status_t isam_file_bind(struct isam_file *p, struct isam_env *env,

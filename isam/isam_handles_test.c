@@ -1,4 +1,5 @@
 #include "isam_handle_internal.h"
+#include "isam_test_file.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include <fcntl.h>
@@ -352,7 +353,7 @@ static void check_readers(const char *program, struct isam_schema *schema)
     CHECK(chdir(directory) == 0);
     CHECK((fcntl(file->dat_fd, F_GETFL) & O_ACCMODE) == O_RDONLY);
     CHECK((fcntl(file->idx_fd, F_GETFL) & O_ACCMODE) == O_RDONLY);
-    CHECK(!isam_file_create(a, "new", schema) && errno == EROFS);
+    CHECK(!isam_file_build(a, "new", schema) && errno == EROFS);
     CHECK(access("new.dat", F_OK) == -1 && errno == ENOENT);
     id = 77;
     CHECK(!isam_record_insert(file, "fail", &id) && errno == EROFS);
@@ -438,7 +439,7 @@ static void check_migration(void)
     CHECK(chmod("source", 0500) == 0);
     CHECK(isam_env_bind_readonly(src, "source") && isam_env_bind(dst, "copy"));
     CHECK(isam_file_bind(old, src, "a"));
-    CHECK(isam_file_create(dst, "a", schema));
+    CHECK(build_and_close(dst, "a", schema));
     CHECK(isam_file_bind(new_file, dst, "a"));
     char record[5] = {0};
     uint64_t id;
@@ -531,8 +532,8 @@ int main(int argc, char **argv)
     ops.close = close_fd;
     isam_env_set_io_ops(env, &ops);
     CHECK(isam_env_bind(env, "."));
-    CHECK(isam_file_create(env, "a", schema));
-    CHECK(isam_file_create(env, "b", schema));
+    CHECK(build_and_close(env, "a", schema));
+    CHECK(build_and_close(env, "b", schema));
     CHECK(link("a.dat", "alias.dat") == 0);
     CHECK(symlink("a.idx", "alias.idx") == 0);
     CHECK(link("a.dat", "mix.dat") == 0);

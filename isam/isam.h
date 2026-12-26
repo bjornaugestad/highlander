@@ -177,19 +177,20 @@ bool isam_env_is_readonly(const struct isam_env *p);
 status_t isam_env_close(struct isam_env *p);
 
 /*
- * File creation borrows the schema description and the open environment.
- * Supply a base name without an extension. Create adds .dat and .idx
+ * Build creates a file and returns it open, or NULL with errno set.
+ * Borrow the schema only during build and the environment until close.
+ * Supply a base name without an extension. Build adds .dat and .idx
  * under the environment path, exclusively. Subdirectories must
  * already exist. Path resolution is not a security boundary.
  * Persist all complete fixed-length index definitions. An index with
  * no parts fails with EINVAL. Variable lengths remain unsupported.
  */
-status_t isam_file_create(
+struct isam_file *isam_file_build(
     struct isam_env *p,
     const char *name,
     const struct isam_schema *schema);
 
-/* Open uses the same path rules as create, and borrows env until close.
+/* Open uses the same path rules as build, and borrows env until close.
  * Both components must exist with matching record lengths. No shared
  * identity is stored. Open returns NULL on error. Separate worker
  * handles in one open environment may open, close, access records,

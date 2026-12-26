@@ -2,10 +2,10 @@
 
 ## Start here
 
-**Current:** 0051k8a4. **Next:** 0051k8b (Beep schema).
+**Current:** 0051k8a5. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
-Disk formats are unchanged. Fixed-length calls now infer the size
-from the open file. Update callers and rebuild them.
+Disk formats are unchanged. Replace create followed by open with
+isam_file_build and use the returned handle. Rebuild callers.
 
 Read [AGENTS.md](AGENTS.md) first. Use [TODO.md](TODO.md) for task
 order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and
@@ -54,9 +54,9 @@ The example reads back "Hello, world!" and then "Hello, boa!".
 After deletion, reading the same slot must fail with ENOENT.
 The slot may be reused. Deleted payload bytes can remain on disk.
 
-As with C-ISAM isbuild and iswrite (8-16 and 8-68), the application
-defines a file and writes a record. Here creation and open are
-separate. Equal schema lengths specify a fixed record. The caller
+As with C-ISAM isbuild and iswrite (8-16 to 8-17 and 8-68),
+the application builds a file and writes a record directly.
+Equal schema lengths specify a fixed record. The caller
 passes the returned slot number explicitly to get, update and
 delete. The file has no indexes and needs no cursor.
 
@@ -253,7 +253,7 @@ C-ISAM are not promised.
 | Index dictionary | 4096-byte HISAMIDX v3, 64 root slots, geometry and reference bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
 | Free record IDs | LIFO stack in .idx shared by delete and insert |
-| Data file | Exclusive creation, open/close, geometry validation |
+| Data file | Exclusive build, open/close, geometry validation |
 | Insert | Reuse before append, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
 | Update | Replace a live fixed-length payload in place |
@@ -314,7 +314,7 @@ The bcheck CLI requests shared ownership of the containing directory
 and both files. Close the writer before running it on that directory.
 
 For a logical file named users in environment /srv/db, pass users
-to isam_file_create and isam_file_open. Both /srv/db/users.dat and
+to isam_file_build and isam_file_open. Both /srv/db/users.dat and
 /srv/db/users.idx must be present at open. A lone data file from
 an earlier prototype needs explicit migration or recreation.
 
@@ -394,7 +394,7 @@ The following are goals. Check Current state above for availability.
 - Backend-local fd is int, offsets off_t, sizes/counts size_t.
   Persistent identities and metadata use explicit fixed widths.
   ISAM metadata is little-endian; application bytes are opaque.
-- Supply a base name to create and open. Both .dat and .idx are
+- Supply a base name to build and open. Both .dat and .idx are
   required. Variable-length records remain a requirement. The
   future .var component will hold variable data. See DESIGN.md
   (0051j8) for decisions and candidate layout, and REQUIREMENTS.md

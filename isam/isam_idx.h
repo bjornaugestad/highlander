@@ -44,6 +44,9 @@ status_t isam_idx_header_decode(
 /* Create a dictionary and both stack tops. On failure after creation,
  * attempt to remove the new file and preserve the original error.
  */
+/* Build retains the descriptor. Create closes it. */
+status_t isam_idx_build(const struct isam_io_ops *ops, const char *path,
+    size_t record_len, int *out_fd);
 status_t isam_idx_create(
     const struct isam_io_ops *ops,
     const char *path,
