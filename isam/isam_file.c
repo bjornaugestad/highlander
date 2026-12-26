@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "isam_handle_internal.h"
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
@@ -25,7 +26,9 @@ struct isam_file *isam_file_new(void)
 
 void isam_file_free(struct isam_file *p)
 {
-    assert(p != NULL);
+    if (p == NULL)
+        return;
+
     assert(p->dat_fd == -1);
     assert(p->idx_fd == -1);
     assert(p->env == NULL && p->shared == NULL);
@@ -306,7 +309,7 @@ status_t isam_file_create(struct isam_env *p, const char *name,
     return isam_env_result(p, create_file(p, name, schema));
 }
 
-status_t isam_file_open(struct isam_file *p, struct isam_env *env,
+status_t isam_file_bind(struct isam_file *p, struct isam_env *env,
     const char *name)
 {
     assert(p != NULL && env != NULL);
@@ -315,7 +318,7 @@ status_t isam_file_open(struct isam_file *p, struct isam_env *env,
     return isam_env_result(env, open_file(p, env, name));
 }
 
-status_t isam_file_close(struct isam_file *p)
+status_t isam_file_unbind(struct isam_file *p)
 {
     assert(p != NULL && p->env != NULL);
 
@@ -367,4 +370,37 @@ status_t isam_file_unlock(const struct isam_file *p, status_t result)
 
     errno = cause;
     return result ? success : isam_env_result(p->env, result);
+}
+
+struct isam_file *isam_file_open(struct isam_env *env, const char *name)
+{
+    assert(env != NULL && name != NULL && *name != '\0');
+
+    isam_env_clear_error(env);
+    struct isam_file *p = isam_file_new();
+    if (p == NULL)
+        return NULL;
+
+    if (!isam_file_bind(p, env, name)) {
+        int cause = errno;
+        isam_file_free(p);
+        errno = cause;
+        return NULL;
+    }
+
+    return p;
+}
+
+status_t isam_file_close(struct isam_file *p)
+{
+    assert(p != NULL && p->env != NULL);
+
+    status_t result = isam_file_unbind(p);
+    if (p->open_cursors != 0)
+        return result;
+
+    int cause = errno;
+    isam_file_free(p);
+    errno = cause;
+    return result;
 }

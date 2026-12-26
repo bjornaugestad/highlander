@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam_check_internal.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
@@ -231,7 +232,8 @@ static void reopen(struct worker *p, size_t t)
     mark(p, t, CLOSE);
     CHECK(isam_file_close(p->file[t]));
     mark(p, t, OPEN);
-    CHECK(isam_file_open(p->file[t], env, names[t]));
+    p->file[t] = isam_file_open(env, names[t]);
+    CHECK(p->file[t] != NULL);
 }
 
 static void check_record(struct worker *p, size_t t, uint64_t id,
@@ -332,9 +334,9 @@ static void scan(struct worker *p, size_t t)
     assert(p != NULL && t < TABLES);
 
     mark(p, t, SCAN);
-    struct isam_cursor *cursor = isam_cursor_new();
-    CHECK(cursor && isam_cursor_open(cursor, p->file[t],
-        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
+    struct isam_cursor *cursor = isam_cursor_open(p->file[t],
+        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
+    CHECK(cursor != NULL);
     CHECK(isam_cursor_first(cursor));
     unsigned char data[MAX_BYTES], expected[MAX_BYTES];
     size_t len;
@@ -355,7 +357,6 @@ static void scan(struct worker *p, size_t t)
 
     CHECK(errno == ENOENT);
     CHECK(isam_cursor_close(cursor));
-    isam_cursor_free(cursor);
 }
 
 enum { PERIOD = 64 };
@@ -435,8 +436,8 @@ static void verify(size_t t)
         CHECK(seen[i]);
 
     free(seen);
-    struct isam_file *file = isam_file_new();
-    CHECK(file && isam_file_open(file, env, names[t]));
+    struct isam_file *file = isam_file_open(env, names[t]);
+    CHECK(file != NULL);
     uint64_t next;
     CHECK(isam_unique_id(file, &next) && next == total + 1);
     unsigned char expected[MAX_BYTES], data[MAX_BYTES];
@@ -444,15 +445,13 @@ static void verify(size_t t)
     size_t len;
     CHECK(isam_record_get(file, 1, data, sizeof data, &len));
     CHECK(len == bytes[t] && memcmp(data, expected, len) == 0);
-    struct isam_cursor *cursor = isam_cursor_new();
-    CHECK(cursor && isam_cursor_open(cursor, file,
-        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
+    struct isam_cursor *cursor = isam_cursor_open(file,
+        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
+    CHECK(cursor != NULL);
     CHECK(isam_cursor_first(cursor));
     CHECK(!isam_cursor_next(cursor) && errno == ENOENT);
     CHECK(isam_cursor_close(cursor));
-    isam_cursor_free(cursor);
     CHECK(isam_file_close(file));
-    isam_file_free(file);
     strcpy(path + n, ".dat");
     CHECK(unlink(path) == 0);
     strcpy(path + n, ".idx");
@@ -494,7 +493,7 @@ int main(int argc, char **argv)
     env = isam_env_new();
     CHECK(env != NULL);
     isam_env_set_io_ops(env, &ops);
-    CHECK(isam_env_open(env, directory));
+    CHECK(isam_env_bind(env, directory));
     CHECK(sem_init(&finished, 0, 0) == 0);
     pthread_t monitor;
     THREAD(pthread_create(&monitor, NULL, watch, NULL));
@@ -505,8 +504,8 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < WORKERS; i++) {
             struct worker *p = &workers[i];
             p->index = i;
-            p->file[t] = isam_file_new();
-            CHECK(p->file[t] && isam_file_open(p->file[t], env, names[t]));
+            p->file[t] = isam_file_open(env, names[t]);
+            CHECK(p->file[t] != NULL);
             if (i < WRITERS) {
                 p->ids[t] = calloc((rounds + PERIOD - 1) / PERIOD, sizeof(uint64_t));
                 CHECK(p->ids[t] != NULL);
@@ -539,7 +538,6 @@ int main(int argc, char **argv)
 #endif
         for (size_t t = 0; t < TABLES; t++) {
             CHECK(isam_file_close(workers[i].file[t]));
-            isam_file_free(workers[i].file[t]);
         }
     }
 
@@ -561,7 +559,7 @@ int main(int argc, char **argv)
     for (size_t t = 0; t < TABLES; t++)
         verify(t);
 
-    CHECK(isam_env_close(env));
+    CHECK(isam_env_unbind(env));
     isam_env_free(env);
     CHECK(sem_post(&finished) == 0);
     THREAD(pthread_join(monitor, NULL));

@@ -594,7 +594,7 @@ read/write ownership. Use isam_env_open_readonly() for shared
 read-only ownership. The same rule applies within and across
 processes. Query an open instance with isam_env_is_readonly().
 Never convert a lock. Drain handles and close before changing
-modes. A failed open leaves a reusable closed object. Close
+modes. A failed open returns NULL. Close
 consumes ownership even when reporting a late close error.
 
 On local Linux each instance independently opens the resolved
@@ -653,13 +653,13 @@ is needed in the library.
 isam_last_error(env) returns the calling thread's I/O details for
 that environment, or NULL if unavailable. Copy the borrowed value
 before this thread's next fallible call on that environment, thread
-exit or isam_env_free(), whichever comes first. Inspection preserves
+exit or environment close, whichever comes first. Inspection preserves
 errno. The cause field saves the original errno because a migration
 worker can encounter another error in the destination before it
 reports a source failure. A success or a logical rejection clears
 only the calling thread's entry for that environment. Constructors
 and schema operations have no environment and leave entries alone.
-A failed environment close can be inspected before free.
+A public environment close leaves only errno on failure.
 
 Each environment reserves one pthread key at construction. Failure
 to create the key fails construction with the pthread error in errno.
@@ -721,17 +721,14 @@ files available. Serialize publication even between readers holding
 shared latches. Avoid upgrading a held read latch. Specify the
 outcome for readers already admitted before coding 0051m.
 
-Environment close releases ownership but preserves failure state
-for inspection and reopen on the same object. Close and free must
-still require quiescence. Replace the empty-list assumption with
-a check for outstanding users, and reclaim retained entries at
-isam_env_free(). Keep diagnostics independent of borrowed paths
-and backend storage. Review backend changes and identity reuse
-across reopen before relying on retained identities.
+Since 0051k8a2, inspect retained errors before closing the public
+environment. Close requires quiescence and destroys the handle.
+The deferred 0051m design must address recovery across a fresh
+open before relying on retained identities.
 
 This deliberately ends protection at the object boundary. A new
 owner does not inherit the previous owner's memory. An application
-must collect diagnostics before free. The Beep service must obtain
+must collect diagnostics before close. The Beep service must obtain
 ownership, run recovery when available, then validate all expected
 tables and schemas before admitting clients. Exit on failure. Reuse
 the paired checker behind bcheck. A successful structural check
@@ -2878,3 +2875,19 @@ the original error and no further I/O. A failure before the first
 completed transfer to disk leaves the fixture unchanged. Later
 failures can leave partial pages, stale separators or orphaned
 pages. Discard the failed image before the next test (HI-IDX-005).
+
+### Public handles (0051k8a2, HI-API-001)
+
+C-ISAM isopen returns a descriptor and isclose releases it
+(8-44 and 8-20). Use owned pointers for a similar lifetime, with
+an explicit environment for ownership and per-thread diagnostics.
+This supersedes earlier public new/open and close/free sequences.
+Rebuild callers. No disk bytes change.
+
+The environment tracks shared pairs. Each worker owns its file
+handles and cursors. Keep separate allocation and binding private
+for injected backends, handle reuse and inspection after failures.
+The public open calls clean up on failure. Preserve errno across
+cleanup. Read environment diagnostics before destroying the owner.
+A failed public environment open or close cannot supply a borrowed
+diagnostic. A file rejected for outstanding cursors remains usable.

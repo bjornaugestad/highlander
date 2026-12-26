@@ -1,60 +1,66 @@
-/* Run once in a fresh directory. The two files remain for inspection. */
+/* Run once in a fresh directory. The files remain for inspection. */
 #include "isam.h"
 #include <assert.h>
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct greeting {
     char text[16];
 };
 
-static status_t show(struct isam_file *file, uint64_t id)
+static status_t show(const struct greeting *p)
 {
-    assert(file != NULL && id > 0);
+    assert(p != NULL);
 
-    struct greeting row;
-    size_t len;
-    if (!isam_record_get(file, id, &row, sizeof row, &len))
-        return failure;
-
-    if (len != sizeof row)
+    if (!memchr(p->text, '\0', sizeof p->text))
         return fail(EIO);
 
-    if (printf("%.*s\n", (int)sizeof row.text, row.text) < 0)
-        return failure;
-
-    return success;
+    return puts(p->text) == EOF ? failure : success;
 }
 
 static status_t greet(struct isam_file *file)
 {
     assert(file != NULL);
 
-    const struct greeting first = { "Hello, world!" };
-    const struct greeting second = { "Hello, boa!" };
+    struct greeting row = { "Hello, world!" };
     uint64_t id;
-    if (!isam_record_insert(file, &first, sizeof first, &id))
-        return failure;
-
-    if (!show(file, id))
-        return failure;
-
-    if (!isam_record_update(file, id, &second, sizeof second))
-        return failure;
-
-    if (!show(file, id))
-        return failure;
-
-    if (!isam_record_delete(file, id))
-        return failure;
-
-    struct greeting row;
     size_t len;
-    if (isam_record_get(file, id, &row, sizeof row, &len))
-        return fail(EIO);
 
-    return errno == ENOENT ? success : failure;
+    if (!isam_record_insert(file, &row, sizeof row, &id))
+        return failure;
+
+    if (!isam_record_get(file, id, &row, sizeof row, &len) || !show(&row))
+        return failure;
+
+    row = (struct greeting){ "Hello, boa!" };
+    if (!isam_record_update(file, id, &row, sizeof row))
+        return failure;
+
+    if (!isam_record_get(file, id, &row, sizeof row, &len) || !show(&row))
+        return failure;
+
+    return isam_record_delete(file, id);
+}
+
+static struct isam_file *open_files(struct isam_env *env)
+{
+    assert(env != NULL);
+
+    const size_t size = sizeof(struct greeting);
+    struct isam_schema *schema = isam_schema_new(size, size);
+    if (schema == NULL)
+        return NULL;
+
+    status_t created = isam_file_create(env, "hello", schema);
+    int cause = errno;
+    isam_schema_free(schema);
+    if (!created) {
+        errno = cause;
+        return NULL;
+    }
+
+    return isam_file_open(env, "hello");
 }
 
 int main(int argc, char **argv)
@@ -64,62 +70,31 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    int rc = EXIT_FAILURE;
-    struct isam_env *env = isam_env_new();
-    if (!env) {
-        perror("isam_env_new");
-        return rc;
-    }
-
-    if (!isam_env_open(env, argv[1])) {
+    struct isam_env *env = isam_env_open(argv[1]);
+    if (env == NULL) {
         perror("isam_env_open");
-        goto free_env;
+        return EXIT_FAILURE;
     }
 
-    const size_t size = sizeof(struct greeting);
-    struct isam_schema *schema = isam_schema_new(size, size);
-    if (!schema) {
-        perror("isam_schema_new");
-        goto close_env;
+    struct isam_file *file = open_files(env);
+    status_t ok = failure;
+    if (file == NULL)
+        perror("open_files");
+    else {
+        ok = greet(file);
+        if (!ok)
+            perror("greet");
+
+        if (!isam_file_close(file)) {
+            perror("isam_file_close");
+            ok = failure;
+        }
     }
 
-    if (!isam_file_create(env, "hello", schema)) {
-        perror("isam_file_create");
-        isam_schema_free(schema);
-        goto close_env;
-    }
-
-    isam_schema_free(schema);
-    struct isam_file *file = isam_file_new();
-    if (!file) {
-        perror("isam_file_new");
-        goto close_env;
-    }
-
-    if (!isam_file_open(file, env, "hello")) {
-        perror("isam_file_open");
-        goto free_file;
-    }
-
-    if (!greet(file))
-        perror("greet");
-    else
-        rc = EXIT_SUCCESS;
-
-    if (!isam_file_close(file)) {
-        perror("isam_file_close");
-        rc = EXIT_FAILURE;
-    }
-
-free_file:
-    isam_file_free(file);
-close_env:
     if (!isam_env_close(env)) {
         perror("isam_env_close");
-        rc = EXIT_FAILURE;
+        ok = failure;
     }
 
-free_env:
-    isam_env_free(env);
-    return rc;
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

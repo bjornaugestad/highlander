@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam_check_internal.h"
 #include "isam_dat.h"
 #include "isam_env_internal.h"
@@ -379,7 +380,7 @@ int main(int argc, char **argv)
         isam_env_set_io_ops(env, &ops);
     }
 
-    CHECK(isam_env_open(env, directory));
+    CHECK(isam_env_bind(env, directory));
     CHECK(isam_file_create(env, "data", schema));
     for (size_t i = 0; i < threads; i++) {
         struct worker *p = &workers[i];
@@ -387,8 +388,8 @@ int main(int argc, char **argv)
         p->index = i;
         p->random = seed + (uint32_t)i * UINT32_C(2654435761);
         p->log = calloc((operations + threads - 1) / threads, sizeof *p->log);
-        p->file = isam_file_new();
-        CHECK(p->log && p->file && isam_file_open(p->file, env, "data"));
+        p->file = isam_file_open(env, "data");
+        CHECK(p->log && p->file);
     }
 
     for (uint64_t id = 1; id <= INITIAL; id++) {
@@ -439,15 +440,15 @@ int main(int argc, char **argv)
         report(__LINE__, "isam_check_pair", cause);
     }
 
-    CHECK(isam_file_open(workers[0].file, env, "data"));
+    workers[0].file = isam_file_open(env, "data");
+    CHECK(workers[0].file != NULL);
     verify(&w, workers[0].file, dat);
     CHECK(isam_file_close(workers[0].file));
     for (size_t i = 0; i < threads; i++) {
-        isam_file_free(workers[i].file);
         free(workers[i].log);
     }
 
-    CHECK(isam_env_close(env));
+    CHECK(isam_env_unbind(env));
     isam_env_free(env);
     isam_schema_free(schema);
     THREAD(pthread_barrier_destroy(&w.start));

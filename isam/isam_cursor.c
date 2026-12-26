@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_env_internal.h"
@@ -18,13 +19,15 @@ struct isam_cursor *isam_cursor_new(void)
 
 void isam_cursor_free(struct isam_cursor *p)
 {
-    assert(p != NULL);
+    if (p == NULL)
+        return;
+
     assert(p->file == NULL);
 
     free(p);
 }
 
-status_t isam_cursor_open(struct isam_cursor *p, struct isam_file *file,
+status_t isam_cursor_bind(struct isam_cursor *p, struct isam_file *file,
     uint32_t index_id, uint32_t order)
 {
     assert(p != NULL && p->file == NULL);
@@ -48,7 +51,7 @@ status_t isam_cursor_open(struct isam_cursor *p, struct isam_file *file,
     return success;
 }
 
-status_t isam_cursor_close(struct isam_cursor *p)
+status_t isam_cursor_unbind(struct isam_cursor *p)
 {
     assert(p != NULL && p->file != NULL);
     assert(p->file->open_cursors > 0);
@@ -192,4 +195,35 @@ status_t isam_cursor_get(
 
     *out_record_id = p->record_id;
     return success;
+}
+
+struct isam_cursor *isam_cursor_open(struct isam_file *file,
+    uint32_t index_id, uint32_t order)
+{
+    assert(file != NULL && file->env != NULL);
+    assert(index_id <= ISAM_MAX_INDEXES);
+    assert(order == ISAM_CURSOR_ASCENDING || order == ISAM_CURSOR_DESCENDING);
+
+    isam_env_clear_error(file->env);
+    struct isam_cursor *p = isam_cursor_new();
+    if (p == NULL)
+        return NULL;
+
+    if (!isam_cursor_bind(p, file, index_id, order)) {
+        int cause = errno;
+        isam_cursor_free(p);
+        errno = cause;
+        return NULL;
+    }
+
+    return p;
+}
+
+status_t isam_cursor_close(struct isam_cursor *p)
+{
+    assert(p != NULL && p->file != NULL);
+
+    status_t result = isam_cursor_unbind(p);
+    isam_cursor_free(p);
+    return result;
 }

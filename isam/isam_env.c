@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam.h"
 #include "isam_env_internal.h"
 #include <assert.h>
@@ -53,7 +54,9 @@ struct isam_env *isam_env_new(void)
 
 void isam_env_free(struct isam_env *p)
 {
-    assert(p != NULL);
+    if (p == NULL)
+        return;
+
     assert(p->path == NULL);
     assert(p->files == NULL);
 
@@ -177,7 +180,7 @@ static status_t open_env(struct isam_env *p, const char *path, bool readonly)
     return success;
 }
 
-status_t isam_env_open(struct isam_env *p, const char *path)
+status_t isam_env_bind(struct isam_env *p, const char *path)
 {
     assert(p != NULL && p->path == NULL);
     assert(path != NULL && *path != '\0');
@@ -185,7 +188,7 @@ status_t isam_env_open(struct isam_env *p, const char *path)
     return isam_env_result(p, open_env(p, path, false));
 }
 
-status_t isam_env_open_readonly(struct isam_env *p, const char *path)
+status_t isam_env_bind_readonly(struct isam_env *p, const char *path)
 {
     assert(p != NULL && p->path == NULL);
     assert(path != NULL && *path != '\0');
@@ -200,7 +203,7 @@ bool isam_env_is_readonly(const struct isam_env *p)
     return p->readonly;
 }
 
-status_t isam_env_close(struct isam_env *p)
+status_t isam_env_unbind(struct isam_env *p)
 {
     assert(p != NULL);
     assert(p->path != NULL);
@@ -401,4 +404,47 @@ status_t isam_env_detach(struct isam_env *p, struct isam_shared_file *shared,
         *failed = component;
 
     return cause ? fail(cause) : success;
+}
+
+static struct isam_env *new_environment(const char *path, bool readonly)
+{
+    assert(path != NULL && *path != '\0');
+
+    struct isam_env *p = isam_env_new();
+    if (p == NULL)
+        return NULL;
+
+    if (!open_env(p, path, readonly)) {
+        int cause = errno;
+        isam_env_free(p);
+        errno = cause;
+        return NULL;
+    }
+
+    return p;
+}
+
+struct isam_env *isam_env_open(const char *path)
+{
+    assert(path != NULL && *path != '\0');
+
+    return new_environment(path, false);
+}
+
+struct isam_env *isam_env_open_readonly(const char *path)
+{
+    assert(path != NULL && *path != '\0');
+
+    return new_environment(path, true);
+}
+
+status_t isam_env_close(struct isam_env *p)
+{
+    assert(p != NULL && p->path != NULL && p->files == NULL);
+
+    status_t result = isam_env_unbind(p);
+    int cause = errno;
+    isam_env_free(p);
+    errno = cause;
+    return result;
 }

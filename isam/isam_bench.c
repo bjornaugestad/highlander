@@ -66,9 +66,8 @@ static void scan(struct isam_file *p, size_t len, uint32_t count,
     assert(p != NULL && len >= 4 && len <= 4096);
     assert(count > 0 && holes < 100);
 
-    struct isam_cursor *cursor = isam_cursor_new();
-    if (cursor == NULL || !isam_cursor_open(cursor, p, ISAM_INDEX_PHYSICAL,
-        order))
+    struct isam_cursor *cursor = isam_cursor_open(p, ISAM_INDEX_PHYSICAL, order);
+    if (cursor == NULL)
         die("cursor open");
 
     unsigned char record[4096];
@@ -100,7 +99,6 @@ static void scan(struct isam_file *p, size_t len, uint32_t count,
     if (!isam_cursor_close(cursor))
         die("cursor close");
 
-    isam_cursor_free(cursor);
 }
 
 static void read_records(struct isam_file *p, size_t len, uint32_t count,
@@ -163,19 +161,25 @@ static void check_pair(const char *program, size_t len, uint32_t count)
     report(len, "bcheck", 0, count, start);
 }
 
-static void benchmark(struct isam_env *p, const char *program,
+static void benchmark(const char *program,
     size_t len, uint32_t count)
 {
-    assert(p != NULL && program != NULL);
+    assert(program != NULL);
     assert(len >= 4 && len <= 4096 && count > 0 && count % 100 == 0);
 
-    struct isam_file *file = isam_file_new();
+    struct isam_env *p = isam_env_open(directory);
+    if (p == NULL)
+        die("environment open");
+
     struct isam_schema *schema = isam_schema_new(len, len);
-    if (file == NULL || schema == NULL ||
-        !isam_file_create(p, "data", schema) || !isam_file_open(file, p, "data"))
+    if (schema == NULL || !isam_file_create(p, "data", schema))
         die("create benchmark file");
 
     isam_schema_free(schema);
+    struct isam_file *file = isam_file_open(p, "data");
+    if (file == NULL)
+        die("open benchmark file");
+
     unsigned char record[4096] = {0};
     double start = now();
     for (uint32_t i = 1; i <= count; i++) {
@@ -229,7 +233,12 @@ static void benchmark(struct isam_env *p, const char *program,
 
     check_pair(program, len, count);
 
-    if (!isam_env_open(p, directory) || !isam_file_open(file, p, "data"))
+    p = isam_env_open(directory);
+    if (!p)
+        die("reopen environment");
+
+    file = isam_file_open(p, "data");
+    if (!file)
         die("reopen benchmark database");
 
     const unsigned ratios[] = {0, 25, 50, 90};
@@ -251,7 +260,9 @@ static void benchmark(struct isam_env *p, const char *program,
     if (!isam_file_close(file))
         die("file close");
 
-    isam_file_free(file);
+    if (!isam_env_close(p))
+        die("environment close");
+
     if (unlink(dat) || unlink(idx))
         die("remove benchmark files");
 }
@@ -280,20 +291,12 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    struct isam_env *env = isam_env_new();
-    if (env == NULL || !isam_env_open(env, directory))
-        die("environment open");
-
     printf("# %s, %lu records, buffered I/O, no fsync, single thread\n",
         __VERSION__, n);
     puts("bytes op       holes%      count         ms        ops/s      MiB/s");
     const size_t sizes[] = {64, 256, 1024, 4096};
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
-        benchmark(env, argv[1], sizes[i], (uint32_t)n);
+        benchmark(argv[1], sizes[i], (uint32_t)n);
 
-    if (!isam_env_close(env))
-        die("environment close");
-
-    isam_env_free(env);
     return EXIT_SUCCESS;
 }

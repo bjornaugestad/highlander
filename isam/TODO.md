@@ -339,6 +339,8 @@ bcheck coverage and corruption tests with each persistent structure.
       sync controls, results and limitations.
 - [x] 0051k8a: Build examples/hello.c with make hello. Test CRUD,
       ENOENT after delete, bcheck and exclusive creation in make check.
+- [x] 0051k8a2: Adopt HI-API-001. See check_handles in isam_wrap_test.c
+      and the public example. Run make fullcheck and the benchmark.
 - [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
       Use only the public isam.h API and standard C/POSIX facilities.
       Keep libisam independent of Beep and Berkeley DB. Add users.c
@@ -358,11 +360,8 @@ bcheck coverage and corruption tests with each persistent structure.
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.
       Test serialized behavior first, then exercise worker handles.
-  - [ ] Evaluate an fopen/fclose-style cursor API. Have
-        isam_cursor_open() return a new cursor or NULL and
-        isam_cursor_close() release its resources and free it.
-        Compare with reusing a cursor across batches. Check open
-        failures and early close with a partially read result.
+  - [x] 0051k8a2: Public cursor open allocates and close consumes.
+  - [ ] Test early close during indexed traversal.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
 - [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation

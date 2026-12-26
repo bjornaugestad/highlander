@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k8a. **Next:** 0051k8b (Beep schema).
+**Current:** 0051k8a2. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The .dat format and public API are unchanged.
 
@@ -46,6 +46,9 @@ Build and run from isam/ with an unused directory name.
 
 [examples/hello.c](examples/hello.c) includes only isam.h and
 standard headers. Start with greet() for the record operations.
+Use open_files() for exclusive creation and open. show() only
+prints a bounded, terminated string. Store the full record size,
+including unused bytes. The test reopens the file to check deletion.
 The example reads back "Hello, world!" and then "Hello, boa!".
 After deletion, reading the same slot must fail with ENOENT.
 The slot may be reused. Deleted payload bytes can remain on disk.
@@ -194,7 +197,7 @@ transaction commits or justify changing the sync policy.
 - For 0052, settle key length for text, binary and partial keys,
   first-read positioning, combined move/read, cursor lifetime and
   lock ownership. A cursor must not release protection still needed
-  by its transaction. The fopen-style API remains a proposal.
+  by its transaction. See HI-API-001 for handle ownership.
 - The 0051h baseline uses transaction-owned file locks on demand.
   Keep ordinary reads protected by default and dirty reads explicit.
   Measure contention before choosing finer locks. Distinguish

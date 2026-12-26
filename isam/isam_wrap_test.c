@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "isam_handle_internal.h"
 #include "isam.h"
 #include "isam_check_internal.h"
 #include <assert.h>
@@ -177,6 +178,42 @@ static void check_posix(const char *path)
     EXPECT_FAILURE(CLOSE, 1, EIO, isam_io_close(ops, fd));
 }
 
+static void check_handles(const char *path)
+{
+    assert(path != NULL && *path != '\0');
+
+    isam_schema_free(NULL);
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_env_open(path));
+    EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_open(path));
+    struct isam_env *env = isam_env_open(path);
+    CHECK(env != NULL);
+    CHECK(!isam_file_open(env, "absent") && errno == ENOENT);
+    const struct isam_error *error = isam_last_error(env);
+    CHECK(error && error->cause == ENOENT && error->operation == ISAM_IO_OPEN);
+    CHECK(error->component == ISAM_COMPONENT_DAT);
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(env, "test"));
+    CHECK(isam_last_error(env) == NULL);
+
+    struct isam_file *file = isam_file_open(env, "test");
+    CHECK(file != NULL);
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM,
+        isam_cursor_open(file, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
+    struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL,
+        ISAM_CURSOR_ASCENDING);
+    CHECK(cursor != NULL);
+    CHECK(!isam_file_close(file) && errno == EBUSY);
+    CHECK(isam_cursor_close(cursor));
+    EXPECT_FAILURE(CLOSE, 1, EIO, isam_file_close(file));
+    check_context(env, ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
+    EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_close(env));
+
+    env = isam_env_open_readonly(path);
+    CHECK(env && isam_env_is_readonly(env));
+    file = isam_file_open(env, "test");
+    CHECK(file && isam_file_close(file));
+    CHECK(isam_env_close(env));
+}
+
 int main(void)
 {
     const struct isam_io_ops *ops = isam_io_posix_ops();
@@ -198,15 +235,15 @@ int main(void)
     struct isam_schema *schema = isam_schema_new(4, 4);
     CHECK(env != NULL && file != NULL && schema != NULL);
     /* Missing storage for a diagnostic must not replace the actual error. */
-    EXPECT_FAILURE(MALLOC, 1, ENOENT, isam_env_open(env, dat));
+    EXPECT_FAILURE(MALLOC, 1, ENOENT, isam_env_bind(env, dat));
     CHECK(!isam_last_error(env));
-    EXPECT_FAILURE(SET_SPECIFIC, 1, ENOENT, isam_env_open(env, dat));
+    EXPECT_FAILURE(SET_SPECIFIC, 1, ENOENT, isam_env_bind(env, dat));
     CHECK(!isam_last_error(env));
-    EXPECT_FAILURE(FLOCK, 1, EIO, isam_env_open_readonly(env, directory));
+    EXPECT_FAILURE(FLOCK, 1, EIO, isam_env_bind_readonly(env, directory));
     check_context(env, ISAM_IO_LOCK, ISAM_COMPONENT_DIR);
-    EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_open(env, directory));
+    EXPECT_FAILURE(STRDUP, 1, ENOMEM, isam_env_bind(env, directory));
     CHECK(!isam_last_error(env));
-    CHECK(isam_env_open(env, directory));
+    CHECK(isam_env_bind(env, directory));
 
     uint32_t index_id = 77;
     EXPECT_FAILURE(CALLOC, 1, ENOMEM,
@@ -226,28 +263,28 @@ int main(void)
 
     CHECK(isam_file_create(env, "test", schema));
     for (size_t i = 1; i <= 2; i++) {
-        EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_file_open(file, env, "test"));
+        EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_file_bind(file, env, "test"));
         EXPECT_FAILURE(ASPRINTF, i, ENOMEM, isam_check_pair(ops, base, &error));
     }
 
     for (size_t i = 1; i <= 4; i++) {
-        EXPECT_FAILURE(FSTAT, i, EIO, isam_file_open(file, env, "test"));
+        EXPECT_FAILURE(FSTAT, i, EIO, isam_file_bind(file, env, "test"));
         check_context(env, i <= 2 ? ISAM_IO_IDENTIFY : ISAM_IO_SIZE,
             i % 2 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
     }
 
     for (size_t i = 1; i <= 2; i++) {
-        EXPECT_FAILURE(FLOCK, i, EIO, isam_file_open(file, env, "test"));
+        EXPECT_FAILURE(FLOCK, i, EIO, isam_file_bind(file, env, "test"));
         check_context(env, ISAM_IO_LOCK, i == 1 ? ISAM_COMPONENT_DAT : ISAM_COMPONENT_IDX);
     }
 
-    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
-    EXPECT_FAILURE(MALLOC, 1, ENOMEM, isam_file_open(file, env, "test"));
-    CHECK(isam_file_open(file, env, "test"));
-    CHECK(isam_file_close(file));
+    EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_bind(file, env, "test"));
+    EXPECT_FAILURE(MALLOC, 1, ENOMEM, isam_file_bind(file, env, "test"));
+    CHECK(isam_file_bind(file, env, "test"));
+    CHECK(isam_file_unbind(file));
     for (size_t i = 1; i <= 4; i++) {
-        CHECK(isam_file_open(file, env, "test"));
-        EXPECT_FAILURE(CLOSE, i, EIO, isam_file_close(file));
+        CHECK(isam_file_bind(file, env, "test"));
+        EXPECT_FAILURE(CLOSE, i, EIO, isam_file_unbind(file));
         check_context(env, ISAM_IO_CLOSE, i % 2 ? ISAM_COMPONENT_IDX : ISAM_COMPONENT_DAT);
     }
 
@@ -257,13 +294,14 @@ int main(void)
 
     check_posix(dat);
     CHECK(isam_check_pair(ops, base, &error));
-    EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_close(env));
+    EXPECT_FAILURE(CLOSE, 1, EIO, isam_env_unbind(env));
     check_context(env, ISAM_IO_CLOSE, ISAM_COMPONENT_DIR);
-    CHECK(isam_env_open_readonly(env, directory));
-    CHECK(isam_env_close(env));
+    CHECK(isam_env_bind_readonly(env, directory));
+    CHECK(isam_env_unbind(env));
     isam_file_free(file);
     isam_env_free(env);
     isam_schema_free(schema);
+    check_handles(directory);
     CHECK(unlink(dat) == 0);
     CHECK(unlink(idx) == 0);
     CHECK(rmdir(directory) == 0);

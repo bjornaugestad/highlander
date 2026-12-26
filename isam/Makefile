@@ -75,7 +75,7 @@ $(out)/%.o: %.c isam.h
 $(out)/libisam.a: $(objects)
 	$(AR) rcs $@ $^
 
-$(out)/isam_test: isam_test.c isam_codec.h isam_key.h isam_bitset.h isam_io.h \
+$(out)/isam_test: isam_test.c isam_handle_internal.h isam_codec.h isam_key.h isam_bitset.h isam_io.h \
     isam_dat.h isam_idx.h isam_env_internal.h isam_file_internal.h isam_check_internal.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
@@ -100,21 +100,21 @@ $(out)/isam_split_test: isam_split_test.c isam_node.h isam_bitset.h isam_idx.h i
 $(out)/isam_growth_test: isam_growth_test.c isam_node.h isam_check_internal.h isam_bitset.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_wrap_test: isam_wrap_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
+$(out)/isam_wrap_test: isam_wrap_test.c isam_handle_internal.h isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_key_create,--wrap=pthread_setspecific \
 	    -Wl,--wrap=calloc,--wrap=malloc,--wrap=strdup,--wrap=asprintf \
 	    -Wl,--wrap=fstat,--wrap=fsync,--wrap=flock,--wrap=close $(LDLIBS) -o $@
 
-$(out)/isam_error_test: isam_error_test.c isam_dat.h isam_env_internal.h \
+$(out)/isam_error_test: isam_error_test.c isam_handle_internal.h isam_dat.h isam_env_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_handles_test: isam_handles_test.c isam_env_internal.h \
+$(out)/isam_handles_test: isam_handles_test.c isam_handle_internal.h isam_env_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/isam_mt_test: isam_mt_test.c isam_env_internal.h isam_check_internal.h \
+$(out)/isam_mt_test: isam_mt_test.c isam_handle_internal.h isam_env_internal.h isam_check_internal.h \
     isam_file_internal.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
 	    -Wl,--wrap=pthread_rwlock_rdlock,--wrap=pthread_rwlock_wrlock $(LDLIBS) -o $@
@@ -129,7 +129,7 @@ MT_JITTER ?= 0
 mtmulti: $(out)/isam_mt_multi
 	$(runner) $< "$(MT_ROUNDS)" "$(MT_SEED)" "$(MT_JITTER)"
 
-$(out)/isam_mt_multi: isam_mt_multi.c isam_mt_jitter.h \
+$(out)/isam_mt_multi: isam_mt_multi.c isam_handle_internal.h isam_mt_jitter.h \
     isam_env_internal.h isam_check_internal.h \
     isam_file_internal.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
@@ -141,7 +141,7 @@ MT_OPERATIONS ?= 20000
 mtstress: $(out)/isam_mt_stress
 	$(runner) $< "$(MT_THREADS)" "$(MT_OPERATIONS)" "$(MT_SEED)" "$(MT_JITTER)"
 
-$(out)/isam_mt_stress: isam_mt_stress.c isam_mt_jitter.h \
+$(out)/isam_mt_stress: isam_mt_stress.c isam_handle_internal.h isam_mt_jitter.h \
     isam_env_internal.h isam_check_internal.h isam_dat.h \
     isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) \
@@ -157,7 +157,7 @@ $(out)/isam_profile_test: isam_profile_test.c isam_profile.c isam_profile.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< isam_profile.c \
 	    $(LDFLAGS) $(profile_wrap) $(LDLIBS) -o $@
 
-$(out)/profile_%: isam_mt_%.c isam_profile.c isam_profile.h isam_mt_jitter.h \
+$(out)/profile_%: isam_mt_%.c isam_handle_internal.h isam_profile.c isam_profile.h isam_mt_jitter.h \
     isam_env_internal.h isam_file_internal.h isam_check_internal.h \
     isam_dat.h isam_io.h isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM -DISAM_PROFILE $< isam_profile.c \
@@ -238,7 +238,7 @@ run-stress: command = $(runner) $(out)/profile_stress 8 512 42 0
 run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
 run-fdatasync run-none: command = MT_SYNC=$(@:run-%=%) $(runner) $(out)/profile_multi 4 42 0
 run-bcheck: command = sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
-run-hello: command = sh examples/hello_test.sh $(out)/hello $(out)/bcheck $(runner)
+run-hello: command = sh examples/hello_test.sh $(out)/hello $(out)/bcheck $(out)/isam_test $(runner)
 
 # Preserve stderr, including sanitizer diagnostics. Replay stdout on failure.
 $(addprefix run-,$(tests)): command = $(runner) $(out)/$(@:run-%=%) $(args)

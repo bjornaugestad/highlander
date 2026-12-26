@@ -46,7 +46,8 @@ struct isam_schema *isam_schema_new(size_t min_len, size_t max_len)
 
 void isam_schema_free(struct isam_schema *p)
 {
-    assert(p != NULL);
+    if (p == NULL)
+        return;
 
     for (size_t i = ISAM_INDEX_PRIMARY; i <= ISAM_MAX_INDEXES; i++)
         free(p->indexes[i]);

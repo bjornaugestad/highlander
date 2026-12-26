@@ -1326,7 +1326,7 @@ Read-only mode requires O_RDONLY for both components and no
 creation of side files. Verify schema discovery, get and cursor
 access. Reject create, insert, update, delete, unique ID allocation
 and raising the next ID with EROFS. Check unchanged outputs, data
-and next ID. Reopen the same closed object in the other mode.
+and next ID. Open a fresh handle in the other mode.
 
 Use two roots, nested paths, hard links and symbolic links.
 Before metadata reads reject conflicting active claims on either
@@ -1370,9 +1370,9 @@ error. Check cleanup under Memcheck.
 
 Extend HI-MT-004. Disable allocation after opening. Fail a mutation
 after partial progress. Inspect the first cause after worker exit,
-last detach and environment close. Reopen the same object. Require
+last detach and before environment close. On restart require
 ordinary access through aliases to remain blocked. Verify cleanup
-and administrative checking still work. Free the closed object and
+and administrative checking still work. Close the environment and
 check for leaks. No process-wide state survives to protect another
 instance. Test a fresh owner on a separately verified fixture.
 
@@ -1550,3 +1550,13 @@ errno. Never require a particular speed or ranking in a test.
 3. Scale mixed CRUD from one to 32 workers at fixed total work.
    Verify the same operation counts, replay, paired check and reopen
    for every run. Keep the original fixed-role workload available.
+
+### HI-API-001 Public handle lifetime (0051k8a2)
+
+Open returns an owned environment, file or cursor, or NULL with the
+original errno. An unsuccessful allocation must leave no ownership.
+Check ENOMEM, failed opens and late close failures. Check that file
+diagnostics survive in the environment until the next fallible call.
+Close cursors before files and files before the environment. Reject
+file close with EBUSY while a cursor borrows it. Otherwise close
+consumes its handle even on failure. Schema free accepts NULL.

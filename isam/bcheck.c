@@ -40,16 +40,11 @@ static status_t check_base(const char *path, struct isam_check_error *error)
     if (copy == NULL)
         return failure;
 
-    struct isam_env *env = isam_env_new();
-    status_t opened = env ? isam_env_open_readonly(env, dirname(copy)) : failure;
+    struct isam_env *env = isam_env_open_readonly(dirname(copy));
     int cause = errno;
     free(copy);
-    if (!opened) {
-        if (env != NULL)
-            isam_env_free(env);
-
+    if (env == NULL)
         return fail(cause);
-    }
 
     struct isam_io_ops ops = *isam_io_posix_ops();
     ops.open = open_shared;
@@ -61,7 +56,6 @@ static status_t check_base(const char *path, struct isam_check_error *error)
         result = failure;
     }
 
-    isam_env_free(env);
     return result ? success : fail(cause);
 }
 

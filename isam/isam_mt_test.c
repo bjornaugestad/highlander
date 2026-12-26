@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam_check_internal.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
@@ -278,7 +279,7 @@ static void compete(struct worker *p, struct isam_file *b,
     waiting = p;
     switch (request) {
     case OPEN:
-        CHECK(isam_file_open(b, p->file->env, "data"));
+        CHECK(isam_file_bind(b, p->file->env, "data"));
         break;
     case FETCH:
         CHECK(isam_record_get(b, 1, data, sizeof data, &len));
@@ -287,12 +288,12 @@ static void compete(struct worker *p, struct isam_file *b,
     case SCAN: {
         struct isam_cursor *cursor = isam_cursor_new();
         CHECK(cursor != NULL);
-        CHECK(isam_cursor_open(cursor, b, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
+        CHECK(isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
         CHECK(isam_cursor_first(cursor));
         CHECK(waiting == NULL);
         CHECK(isam_cursor_get(cursor, result, data, sizeof data, &len));
         CHECK(*result == 1 && len == sizeof data && memcmp(data, "newbytes", len) == 0);
-        CHECK(isam_cursor_close(cursor));
+        CHECK(isam_cursor_unbind(cursor));
         isam_cursor_free(cursor);
         break;
     }
@@ -352,14 +353,14 @@ static void reopen_stack(struct isam_file *a, struct isam_file *b, bool full)
     assert(a != NULL && b != NULL && a->env == b->env);
 
     struct isam_env *env = a->env;
-    CHECK(isam_file_close(a));
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(a));
+    CHECK(isam_file_unbind(b));
     char path[sizeof directory + sizeof "/stack"];
     snprintf(path, sizeof path, "%s/stack", directory);
     struct isam_check_error error;
     CHECK(isam_check_pair(isam_io_posix_ops(), path, &error));
-    CHECK(isam_file_open(a, env, "stack"));
-    CHECK(isam_file_open(b, env, "stack"));
+    CHECK(isam_file_bind(a, env, "stack"));
+    CHECK(isam_file_bind(b, env, "stack"));
 
     struct isam_idx_header header;
     uint64_t pages;
@@ -382,8 +383,8 @@ static void check_stack(struct worker *a, struct isam_file *b,
 
     struct isam_env *env = other->env;
     CHECK(isam_file_create(env, "stack", schema));
-    CHECK(isam_file_open(a->file, env, "stack"));
-    CHECK(isam_file_open(b, env, "stack"));
+    CHECK(isam_file_bind(a->file, env, "stack"));
+    CHECK(isam_file_bind(b, env, "stack"));
     uint64_t slot;
     for (uint64_t id = 1; id <= SLOTS; id++) {
         CHECK(isam_record_insert(b, "x", 1, &slot));
@@ -426,8 +427,8 @@ static void check_stack(struct worker *a, struct isam_file *b,
 
     CHECK(isam_record_insert(b, "z", 1, &slot));
     CHECK(slot == SLOTS + 1);
-    CHECK(isam_file_close(a->file));
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(a->file));
+    CHECK(isam_file_unbind(b));
     check_pair("stack");
     puts("ISAM competing stack page publication, release and reuse: OK");
 }
@@ -535,7 +536,7 @@ static struct isam_cursor *open_physical(struct participant *p)
 
     struct isam_cursor *cursor = isam_cursor_new();
     uint32_t order = p->role == UP ? ISAM_CURSOR_ASCENDING : ISAM_CURSOR_DESCENDING;
-    CHECK(cursor && isam_cursor_open(cursor, p->file, ISAM_INDEX_PHYSICAL, order));
+    CHECK(cursor && isam_cursor_bind(cursor, p->file, ISAM_INDEX_PHYSICAL, order));
     return cursor;
 }
 
@@ -588,8 +589,8 @@ static void *participate(void *arg)
     }
 
     if (reader) {
-        CHECK(isam_cursor_close(scan));
-        CHECK(isam_cursor_close(anchor));
+        CHECK(isam_cursor_unbind(scan));
+        CHECK(isam_cursor_unbind(anchor));
         isam_cursor_free(scan);
         isam_cursor_free(anchor);
     }
@@ -614,7 +615,7 @@ static void check_workers(struct isam_env *env, size_t bytes)
         p->gate = &gate;
         p->bytes = bytes;
         p->file = isam_file_new();
-        CHECK(p->file && isam_file_open(p->file, env, "workers"));
+        CHECK(p->file && isam_file_bind(p->file, env, "workers"));
     }
 
     put(&workers[WRITER], 1, 1);
@@ -635,10 +636,10 @@ static void check_workers(struct isam_env *env, size_t bytes)
     }
 
     for (size_t i = 0; i < WORKERS; i++)
-        CHECK(isam_file_close(workers[i].file));
+        CHECK(isam_file_unbind(workers[i].file));
 
     struct isam_file *file = workers[UP].file;
-    CHECK(isam_file_open(file, env, "workers"));
+    CHECK(isam_file_bind(file, env, "workers"));
     uint64_t next;
     CHECK(isam_unique_id(file, &next) && next == 4 * ROUNDS + 1);
     struct isam_cursor *cursor = open_physical(&workers[UP]);
@@ -650,9 +651,9 @@ static void check_workers(struct isam_env *env, size_t bytes)
     }
 
     CHECK(!isam_cursor_next(cursor) && errno == ENOENT);
-    CHECK(isam_cursor_close(cursor));
+    CHECK(isam_cursor_unbind(cursor));
     isam_cursor_free(cursor);
-    CHECK(isam_file_close(file));
+    CHECK(isam_file_unbind(file));
     for (size_t i = 0; i < WORKERS; i++)
         isam_file_free(workers[i].file);
 
@@ -672,8 +673,8 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
     struct isam_env *env = other->env;
     const struct isam_io_ops *ops = isam_io_posix_ops();
     CHECK(isam_file_create(env, "stack", schema));
-    CHECK(isam_file_open(a->file, env, "stack"));
-    CHECK(isam_file_open(b, env, "stack"));
+    CHECK(isam_file_bind(a->file, env, "stack"));
+    CHECK(isam_file_bind(b, env, "stack"));
 
     uint64_t id;
     const uint64_t end = ISAM_FIRST_DYNAMIC + depth;
@@ -707,14 +708,14 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
     compete(a, b, other, INSERT_BYTE, &id);
     CHECK(id == a->target);
     check_byte(b, id, 'B');
-    CHECK(isam_file_close(a->file));
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(a->file));
+    CHECK(isam_file_unbind(b));
 
     char path[sizeof directory + sizeof "/stack"];
     snprintf(path, sizeof path, "%s/stack", directory);
     struct isam_check_error error;
     CHECK(isam_check_pair(ops, path, &error));
-    CHECK(isam_file_open(b, env, "stack"));
+    CHECK(isam_file_bind(b, env, "stack"));
     struct isam_idx_header header;
     uint64_t pages;
     CHECK(isam_idx_read_metadata(ops, b->idx_fd, &header, &pages));
@@ -728,7 +729,7 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
     for (uint64_t i = ISAM_FIRST_DYNAMIC; i < end; i++)
         CHECK(isam_idx_page_release(ops, b->idx_fd, i));
 
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(b));
     check_pair("stack");
 }
 
@@ -747,12 +748,12 @@ int main(void)
     CHECK(env && schema && a.file && b && other);
     THREAD(pthread_barrier_init(&a.gate, NULL, 2));
     isam_env_set_io_ops(env, &ops);
-    CHECK(isam_env_open(env, directory));
+    CHECK(isam_env_bind(env, directory));
     CHECK(isam_file_create(env, "data", schema));
     CHECK(isam_file_create(env, "other", schema));
-    CHECK(isam_file_open(a.file, env, "data"));
-    CHECK(isam_file_open(b, env, "data"));
-    CHECK(isam_file_open(other, env, "other"));
+    CHECK(isam_file_bind(a.file, env, "data"));
+    CHECK(isam_file_bind(b, env, "data"));
+    CHECK(isam_file_bind(other, env, "other"));
 
     uint64_t second, slot;
     a.op = ISSUE;
@@ -762,11 +763,11 @@ int main(void)
     compete(&a, b, other, INSERT_BYTE, &slot);
     CHECK(first == 1 && second == 2 && a.result == 1 && slot == 2);
 
-    CHECK(isam_file_close(a.file));
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(a.file));
+    CHECK(isam_file_unbind(b));
 
-    CHECK(isam_file_open(a.file, env, "data"));
-    CHECK(isam_file_open(b, env, "data"));
+    CHECK(isam_file_bind(a.file, env, "data"));
+    CHECK(isam_file_bind(b, env, "data"));
     check_byte(b, a.result, 'A');
     check_byte(b, slot, 'B');
     CHECK(isam_unique_id(b, &second) && second == 3);
@@ -806,13 +807,13 @@ int main(void)
     compete(&a, b, other, EXHAUSTED, &second);
     CHECK(a.result == UINT64_MAX);
 
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(b));
     a.op = APPEND;
     compete(&a, b, other, OPEN, &slot);
     CHECK(a.partial && a.result == 4);
     check_byte(b, 4, 'C');
-    CHECK(isam_file_close(b));
-    CHECK(isam_file_close(a.file));
+    CHECK(isam_file_unbind(b));
+    CHECK(isam_file_unbind(a.file));
 
     check_stack(&a, b, other, schema);
     check_page_boundary(&a, b, other, schema, 511);
@@ -820,24 +821,24 @@ int main(void)
     isam_schema_free(schema);
     schema = isam_schema_new(8, 8);
     CHECK(schema && isam_file_create(env, "wide", schema));
-    CHECK(isam_file_open(a.file, env, "wide"));
-    CHECK(isam_file_open(b, env, "wide"));
+    CHECK(isam_file_bind(a.file, env, "wide"));
+    CHECK(isam_file_bind(b, env, "wide"));
     CHECK(isam_record_insert(b, "oldbytes", 8, &slot) && slot == 1);
     a.op = REPLACE;
     compete(&a, b, other, FETCH, &slot);
     CHECK(isam_record_update(b, 1, "oldbytes", 8));
     compete(&a, b, other, SCAN, &slot);
-    CHECK(isam_file_close(a.file));
-    CHECK(isam_file_close(b));
+    CHECK(isam_file_unbind(a.file));
+    CHECK(isam_file_unbind(b));
     check_pair("wide");
 
-    CHECK(isam_file_close(other));
+    CHECK(isam_file_unbind(other));
 
     static const size_t lengths[] = { 1, 127, 4095, 4096, 4097, MAX_BYTES };
     for (size_t i = 0; i < sizeof lengths / sizeof lengths[0]; i++)
         check_workers(env, lengths[i]);
 
-    CHECK(isam_env_close(env));
+    CHECK(isam_env_unbind(env));
     isam_file_free(other);
     isam_file_free(b);
     isam_file_free(a.file);

@@ -107,6 +107,7 @@ struct isam_key_part {
 
 /* Index definitions are owned by the schema object. */
 struct isam_schema *isam_schema_new(size_t min_len, size_t max_len);
+/* Accepts NULL. */
 void isam_schema_free(struct isam_schema *p);
 
 size_t isam_schema_get_min_len(const struct isam_schema *p);
@@ -166,16 +167,12 @@ const struct isam_key_part *isam_index_def_get_part(
     size_t part_id);
 
 /* An environment is the transaction domain for multiple files. */
-/* new returns a closed object or NULL with errno set. */
-struct isam_env *isam_env_new(void);
-/* free requires a closed object. */
-void isam_env_free(struct isam_env *p);
-/* Open a closed object for exclusive read/write or shared read-only
- * use. A conflicting owner returns EBUSY. Failure leaves it closed.
- * Mode is fixed until close. Query only while open. Read-only rejects
- * file creation, CRUD writes and both ID operations with EROFS. */
-status_t isam_env_open(struct isam_env *p, const char *path);
-status_t isam_env_open_readonly(struct isam_env *p, const char *path);
+/* Open allocates a handle or returns NULL with errno set.
+ * Open for exclusive writing or shared reading. Conflicts give EBUSY.
+ * Close files first. Environment close consumes the handle even on
+ * error. Only errno survives environment open or close failure. */
+struct isam_env *isam_env_open(const char *path);
+struct isam_env *isam_env_open_readonly(const char *path);
 bool isam_env_is_readonly(const struct isam_env *p);
 status_t isam_env_close(struct isam_env *p);
 
@@ -192,13 +189,9 @@ status_t isam_file_create(
     const char *name,
     const struct isam_schema *schema);
 
-/* A new file object is closed. Free requires a closed object. */
-struct isam_file *isam_file_new(void);
-void isam_file_free(struct isam_file *p);
-
 /* Open uses the same path rules as create, and borrows env until close.
  * Both components must exist with matching record lengths. No shared
- * identity is stored. Failed open leaves p closed. Separate worker
+ * identity is stored. Open returns NULL on error. Separate worker
  * handles in one open environment may open, close, access records,
  * scan physical slots and allocate application IDs concurrently.
  * Each call protects the pair. No snapshot spans calls. One worker
@@ -206,12 +199,11 @@ void isam_file_free(struct isam_file *p);
  * create, offline maintenance and uncoordinated external writes.
  * Conflicting active components, including aliases, return EBUSY.
  */
-status_t isam_file_open(
-    struct isam_file *p,
+struct isam_file *isam_file_open(
     struct isam_env *env,
     const char *name);
 /* EBUSY leaves the file open while cursors borrow it. Otherwise
- * close leaves the file closed even if an underlying close fails. */
+ * close consumes the file handle even if an underlying close fails. */
 status_t isam_file_close(struct isam_file *p);
 
 /* Borrow the open file's read-only schema. The schema, definitions
@@ -321,14 +313,10 @@ status_t isam_tx_record_delete(
     uint64_t record_id);
 
 /* Ordinary cursors do not require an explicit transaction. */
-/* new returns a closed cursor or NULL with errno set. Free only closed
- * cursors. Open borrows an open file until close, without positioning.
- * Only ISAM_INDEX_PHYSICAL is supported. Other indexes return ENOTSUP
- * and leave the cursor closed. Cursors are worker-local. */
-struct isam_cursor *isam_cursor_new(void);
-void isam_cursor_free(struct isam_cursor *p);
-status_t isam_cursor_open(
-    struct isam_cursor *p,
+/* Open returns NULL on error. A cursor borrows the file until close.
+ * Only ISAM_INDEX_PHYSICAL is supported. Other indexes give ENOTSUP.
+ * Cursors are worker-local and start without a position. */
+struct isam_cursor *isam_cursor_open(
     struct isam_file *file,
     uint32_t index_id,
     uint32_t order);
@@ -358,13 +346,13 @@ status_t isam_cursor_get(
     size_t destsize,
     size_t *out_record_len);
 
-/* Release the file reference. The cursor can be opened again. */
+/* Release the file reference. Close consumes the cursor. */
 status_t isam_cursor_close(struct isam_cursor *p);
 
 /*
  * Validate data file metadata, geometry and slot states without reading
  * slot payloads. The caller must exclude writers.
- * Use the backend and diagnostics of p (open or closed). The path
+ * Use the backend and diagnostics of the open environment p. The path
  * names the data file directly, independent of the environment root.
  */
 status_t isam_check(struct isam_env *p, const char *path);

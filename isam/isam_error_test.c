@@ -1,3 +1,4 @@
+#include "isam_handle_internal.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include "isam_dat.h"
@@ -169,7 +170,7 @@ static void *cross(void *arg)
     CHECK(!isam_last_error(a) && !isam_last_error(b));
     struct isam_file *file = isam_file_new();
     CHECK(file);
-    CHECK(!isam_file_open(file, a, "missing") && errno == ENOENT);
+    CHECK(!isam_file_bind(file, a, "missing") && errno == ENOENT);
     const struct isam_error *first = isam_last_error(a);
     CHECK(first && first->cause == ENOENT);
     CHECK(!isam_check(b, ".") && errno == EINVAL);
@@ -180,9 +181,9 @@ static void *cross(void *arg)
     const struct isam_error *second = isam_last_error(b);
     CHECK(second && second != first && second->cause == EINVAL);
     CHECK(errno == ERANGE);
-    CHECK(isam_file_open(file, a, "a"));
+    CHECK(isam_file_bind(file, a, "a"));
     CHECK(!isam_last_error(a) && isam_last_error(b) == second);
-    CHECK(isam_file_close(file));
+    CHECK(isam_file_unbind(file));
     isam_file_free(file);
     CHECK(second->cause == EINVAL);
     return NULL;
@@ -207,10 +208,10 @@ static void check_instances(struct isam_env *a)
     CHECK(saved && saved->cause == ENOENT);
     struct isam_env *b = isam_env_new();
     CHECK(b && !isam_last_error(b));
-    CHECK(!isam_env_open(b, "."));
+    CHECK(!isam_env_bind(b, "."));
     expect(b, EBUSY, ISAM_IO_LOCK, ISAM_COMPONENT_DIR, -1);
     CHECK(isam_last_error(a) == saved && saved->cause == ENOENT);
-    CHECK(isam_env_open_readonly(b, "other") && !isam_last_error(b));
+    CHECK(isam_env_bind_readonly(b, "other") && !isam_last_error(b));
     CHECK(!isam_check(b, ".") && errno == EINVAL);
     struct isam_schema *schema = isam_schema_new(4, 4);
     CHECK(schema && isam_schema_add_primary(schema, ISAM_INDEX_UNIQUE));
@@ -233,7 +234,7 @@ static void check_instances(struct isam_env *a)
 
     CHECK(pthread_barrier_destroy(&gate) == 0);
     CHECK(isam_last_error(b) && isam_last_error(b)->cause == EINVAL);
-    CHECK(isam_env_close(b) && !isam_last_error(b));
+    CHECK(isam_env_unbind(b) && !isam_last_error(b));
     CHECK(!isam_check(b, "missing") && errno == ENOENT);
     CHECK(isam_last_error(b) && isam_last_error(b)->cause == ENOENT);
     pthread_t owner;
@@ -243,7 +244,7 @@ static void check_instances(struct isam_env *a)
     for (size_t i = 0; i < 64; i++) {
         b = isam_env_new();
         CHECK(b && !isam_last_error(b));
-        CHECK(!isam_env_open(b, ".") && errno == EBUSY);
+        CHECK(!isam_env_bind(b, ".") && errno == EBUSY);
         CHECK(isam_last_error(b) && isam_last_error(b)->cause == EBUSY);
         isam_env_free(b);
     }
@@ -269,18 +270,18 @@ int main(void)
     ops.sync = fail_sync;
     ops.close = close_fd;
     isam_env_set_io_ops(env, &ops);
-    CHECK(!isam_env_open(env, "missing"));
+    CHECK(!isam_env_bind(env, "missing"));
     expect(env, ENOENT, ISAM_IO_OPEN, ISAM_COMPONENT_DIR, -1);
-    CHECK(isam_env_open(env, ".") && !isam_last_error(env));
+    CHECK(isam_env_bind(env, ".") && !isam_last_error(env));
     CHECK(isam_file_create(env, "a", schema));
     CHECK(!isam_file_create(env, "a", schema));
     expect(env, EEXIST, ISAM_IO_CREATE, ISAM_COMPONENT_DAT, -1);
     CHECK(link("a.dat", "half.dat") == 0);
     bad_close = true;
-    CHECK(!isam_file_open(a, env, "half"));
+    CHECK(!isam_file_bind(a, env, "half"));
     expect(env, ENOENT, ISAM_IO_OPEN, ISAM_COMPONENT_IDX, -1);
     CHECK(link("a.dat", "half.idx") == 0);
-    CHECK(!isam_file_open(a, env, "half") && errno == EIO);
+    CHECK(!isam_file_bind(a, env, "half") && errno == EIO);
     CHECK(!isam_last_error(env));
     CHECK(unlink("half.idx") == 0);
     bad_close = false;
@@ -296,18 +297,18 @@ int main(void)
     check_instances(env);
     CHECK(unlink("other/a.dat") == 0 && unlink("other/a.idx") == 0);
     CHECK(rmdir("other") == 0);
-    CHECK(isam_file_open(a, env, "a") && isam_file_open(b, env, "b"));
+    CHECK(isam_file_bind(a, env, "a") && isam_file_bind(b, env, "b"));
     uint64_t id;
     CHECK(isam_record_insert(b, "data", 4, &id) && id == 1);
     struct isam_cursor *cursor = isam_cursor_new();
-    CHECK(cursor && isam_cursor_open(cursor, b, ISAM_INDEX_PHYSICAL,
+    CHECK(cursor && isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_ASCENDING));
     bad_read = b->dat_fd;
     CHECK(!isam_cursor_first(cursor));
     expect(env, EACCES, ISAM_IO_READ, ISAM_COMPONENT_DAT, ISAM_DAT_PREFIX_LEN);
     bad_read = -1;
     CHECK(isam_cursor_first(cursor) && !isam_last_error(env));
-    CHECK(isam_cursor_close(cursor));
+    CHECK(isam_cursor_unbind(cursor));
     isam_cursor_free(cursor);
 
     CHECK(!isam_check(env, "absent"));
@@ -333,11 +334,11 @@ int main(void)
     CHECK(!isam_unique_id(a, &id));
     expect(env, EIO, ISAM_IO_SYNC, ISAM_COMPONENT_DAT, -1);
     bad_close = true;
-    CHECK(!isam_file_close(b));
+    CHECK(!isam_file_unbind(b));
     expect(env, EBADF, ISAM_IO_CLOSE, ISAM_COMPONENT_IDX, -1);
     bad_close = false;
-    CHECK(isam_file_close(a) && !isam_last_error(env));
-    CHECK(isam_env_close(env));
+    CHECK(isam_file_unbind(a) && !isam_last_error(env));
+    CHECK(isam_env_unbind(env));
     isam_file_free(a);
     isam_file_free(b);
     isam_schema_free(schema);

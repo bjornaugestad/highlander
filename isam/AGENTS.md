@@ -137,13 +137,13 @@ layers merely because the manual describes an optional facility.
 - Pass mandatory initialization values as constructor arguments.
   Avoid introducing incomplete object states that require immediate
   setter calls after construction.
-- Name destructors `foo_free()`. Return void. Assert valid arguments
-  and required object state.
-- Keep object allocation separate from resource acquisition. Use
-  `foo_open()` and `foo_close()` for resource lifetime where needed.
-  Opening borrows an existing closed object; closing does not free it.
-- Failed open leaves the object closed and reusable. Assert illegal
-  lifecycle transitions. Free resource-owning objects only when closed.
+- Destructors named foo_free() accept NULL. Assert lifecycle
+  preconditions for non-NULL objects.
+- Public environment, file and cursor open calls allocate and
+  return handles. Close consumes the handle even on late I/O error.
+  A file borrowed by a cursor stays open on EBUSY. Close cursors
+  before files and files before their environment. Keep split
+  allocation and binding private for backend and lifecycle tests.
 - Tests must use valid function arguments and exercise operational
   failures. Do not deliberately trigger argument assertions.
 
