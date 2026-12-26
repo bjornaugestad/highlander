@@ -1697,3 +1697,14 @@ Race two public insert workers with two readers using opposite
 index orders. Verify full rows, unchanged miss buffers and permanent
 visibility after first publication. Require at least three levels in
 both unique trees. Check the pair and all mappings after reopen.
+
+### HI-API-008 Unique indexed cursors (0052d)
+
+Follow C-ISAM 7.2 isstart (8-61 to 8-62) and isread (8-46 to 8-48)
+for full-key EQ, GT and GE. Apply HI-API-006 to index order, including
+first PREV after start. This supersedes the earlier separate-get
+proposal. Verify independent cursors, actual matched keys, descending
+order, gaps, reversal, EOF, restart, root splits, read-only reopen,
+noncontiguous composite keys, stale hits and retry after I/O errors.
+Reject undefined indexes (EINVAL), duplicates (ENOTSUP), unsupported
+prefixes (ENOTSUP) and excessive lengths (EINVAL) without movement.

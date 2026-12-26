@@ -2151,6 +2151,7 @@ struct insert_fixture {
     int size_fd;
     int size_error;
     int read_error;
+    size_t reject_size;
     off_t fake_size;
     size_t budget;
     size_t max_write;
@@ -2745,6 +2746,9 @@ static status_t update_fixture_read(void *context, int fd, off_t offset,
     assert(dest != NULL && destsize > 0 && out_nread != NULL);
 
     struct insert_fixture *p = context;
+    if (destsize == p->reject_size)
+        return fail(EACCES);
+
     if (p->read_error != 0)
         return fail(p->read_error);
 
@@ -3092,7 +3096,7 @@ static void check_physical_cursors(void)
         build_and_close(env, "data", schema) &&
         isam_file_bind(file, env, "data"), "cursor file setup");
     uint32_t data;
-    check(!isam_cursor_bind(a, file, ISAM_INDEX_PRIMARY) && errno == ENOTSUP, "unsupported index");
+    check(!isam_cursor_bind(a, file, ISAM_INDEX_PRIMARY) && errno == EINVAL, "undefined index");
     check(isam_cursor_bind(a, file, ISAM_INDEX_PHYSICAL) == success, "open first cursor");
     check_cursor_error(a, ENODATA);
     check(!isam_cursor_read(a, &data, NULL, ISAM_NEXT) && errno == ENODATA,
@@ -4305,6 +4309,15 @@ static void check_unique_insert(void)
         unchanged == 99 && !strcmp(probe.name, "boa"), "empty tree");
     check(!isam_record_find(file, 2, &probe, &unchanged) && errno == EINVAL &&
         unchanged == 99, "undefined index");
+    check(!isam_cursor_open(file, 2) && errno == EINVAL, "undefined cursor");
+    struct isam_cursor *by_id = isam_cursor_open(file, 1);
+    struct isam_cursor *by_name = isam_cursor_open(file, 64);
+    check(by_id && by_name && !isam_file_close(file) && errno == EBUSY,
+        "two indexed cursors borrow handle");
+    check(!isam_cursor_read(by_id, &probe, &unchanged, ISAM_LAST) &&
+        errno == ENOENT && unchanged == 99, "empty indexed last");
+    check(!isam_cursor_start(by_name, NULL, 0, ISAM_FIRST) && errno == ENOENT,
+        "empty indexed start");
     const struct user rows[] = {
         {1, "boa"}, {2, "ola"}, {1, "per"}, {3, "boa"}, {1, "ola"}, {3, "per"}
     };
@@ -4332,6 +4345,18 @@ static void check_unique_insert(void)
         slot == 777 && fixture.writes == before, "preflight read failure");
     fixture.read_error = 0;
 
+    check(isam_cursor_start(by_id, NULL, 0, ISAM_LAST) &&
+        isam_cursor_read(by_id, &row, &slot, ISAM_PREV) && row.id == 3 &&
+        isam_cursor_read(by_id, &row, &slot, ISAM_PREV) && row.id == 2,
+        "indexed pending last and reverse");
+    row = (struct user){ .name = "oz" };
+    fixture.reject_size = sizeof row;
+    check(isam_cursor_start(by_name, &row, 32, ISAM_GE) && !strcmp(row.name, "oz"),
+        "descending GE selects ola without payload");
+    fixture.reject_size = 0;
+    check(!isam_cursor_start(by_name, &row, 2, ISAM_EQ) && errno == ENOTSUP &&
+        !isam_cursor_start(by_name, &row, 33, ISAM_GT) && errno == EINVAL,
+        "unsupported lengths preserve pending hit");
     for (uint64_t i = 4; i <= 620; i++) {
         row = (struct user){ .id = 1000 - i };
         snprintf(row.name, sizeof row.name, "user-%04u", (unsigned)i);
@@ -4340,8 +4365,52 @@ static void check_unique_insert(void)
     }
 
     size_t writes_before = fixture.writes;
+    slot = 999;
+    fixture.read_error = EACCES;
+    check(!isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) &&
+        errno == EACCES && slot == 999, "pending tree failure");
+    fixture.read_error = 0;
+    fixture.reject_size = sizeof row;
+    check(!isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) &&
+        errno == EACCES && slot == 999, "pending payload failure");
+    fixture.reject_size = 0;
+    check(isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) && slot == 2 &&
+        !strcmp(row.name, "ola") && isam_cursor_read(by_name, &row, NULL, ISAM_NEXT)
+        && !strcmp(row.name, "boa"), "retry pending actual match across splits");
+    check(isam_cursor_read(by_id, &row, &slot, ISAM_CURR) && row.id == 2 &&
+        isam_cursor_read(by_id, &row, &slot, ISAM_NEXT) && row.id == 3,
+        "independent primary position after root split");
+    check(isam_cursor_read(by_id, &row, &slot, ISAM_NEXT) && row.id == 380 &&
+        slot == 620, "new successor inserted by other handle");
+    fixture.read_error = ENOENT;
+    check(!isam_cursor_read(by_id, &row, &slot, ISAM_NEXT) && errno == ENOENT &&
+        slot == 620, "backend ENOENT is not exhaustion");
+    fixture.read_error = 0;
+    check(isam_cursor_read(by_id, &row, &slot, ISAM_CURR) && row.id == 380,
+        "backend miss preserves position");
+    row.id = 12;
+    check(isam_cursor_read(by_id, &row, &slot, ISAM_GE) && row.id == 380 &&
+        isam_cursor_read(by_id, &row, &slot, ISAM_NEXT) && row.id == 381 &&
+        isam_cursor_read(by_id, &row, &slot, ISAM_PREV) && row.id == 380,
+        "GE remembers hit, reversal crosses gap");
+    row.id = 12;
+    slot = 888;
+    check(!isam_cursor_read(by_id, &row, &slot, ISAM_EQ) && errno == ENOENT &&
+        slot == 888 && row.id == 12 &&
+        !isam_cursor_read(by_id, &row, &slot, ISAM_PREV) && errno == ENODATA,
+        "failed keyed read clears position");
+    row.id = 380;
+    check(isam_cursor_start(by_id, &row, 0, ISAM_GT) &&
+        isam_cursor_read(by_id, &row, NULL, ISAM_CURR) && row.id == 381 &&
+        isam_cursor_read(by_id, &row, NULL, ISAM_GT) && row.id == 382,
+        "zero means full key, direct GT");
+    check(isam_cursor_close(by_id) && isam_cursor_close(by_name),
+        "early indexed close");
     struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL);
     check(cursor && isam_cursor_start(cursor, NULL, 0, ISAM_FIRST), "position before find");
+    check(!isam_cursor_read(cursor, &row, NULL, ISAM_GE) && errno == ENOTSUP &&
+        !isam_cursor_start(cursor, &row, 0, ISAM_EQ) && errno == ENOTSUP,
+        "keyed modes preserve physical position");
 
     for (uint64_t i = 4; i <= 620; i++) {
         struct user key = { .id = 1000 - i };
@@ -4376,6 +4445,21 @@ static void check_unique_insert(void)
     check(isam_env_unbind(env) && isam_env_bind_readonly(env, dir),
         "reopen users read-only");
     file = isam_file_open(env, "users");
+    by_name = isam_cursor_open(file, 64);
+    check(by_name != NULL, "reopen descending cursor");
+    for (uint64_t i = 620; i > 0; i--)
+        check(isam_cursor_read(by_name, &row, &slot, i == 620 ? ISAM_FIRST : ISAM_NEXT)
+            && slot == i, "descending scan across leaves");
+
+    check(!isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) && errno == ENOENT &&
+        !isam_cursor_read(by_name, &row, &slot, ISAM_CURR) && errno == ENODATA,
+        "indexed exhaustion");
+    for (uint64_t i = 1; i <= 620; i++)
+        check(isam_cursor_read(by_name, &row, &slot, i == 1 ? ISAM_LAST : ISAM_PREV)
+            && slot == i, "restart and reverse across leaves");
+
+    check(!isam_cursor_read(by_name, &row, &slot, ISAM_PREV) && errno == ENOENT &&
+        isam_cursor_close(by_name), "reverse exhaustion");
     row = (struct user){ .name = "boa" };
     check(file && isam_record_find(file, 64, &row, &slot) && slot == 1 &&
         row.id == 1 && isam_file_close(file), "read-only secondary lookup");
@@ -4389,6 +4473,10 @@ static void check_unique_insert(void)
         "detect stale username");
     file = isam_file_open(env, "users");
     slot = 888;
+    row = (struct user){ .name = "boa" };
+    by_name = isam_cursor_open(file, 64);
+    check(by_name && !isam_cursor_read(by_name, &row, &slot, ISAM_LAST) &&
+        errno == EIO && slot == 888 && isam_cursor_close(by_name), "stale cursor hit");
     row = (struct user){ .name = "boa" };
     check(file && !isam_record_find(file, 64, &row, &slot) && errno == EIO &&
         slot == 888 && isam_file_close(file), "reject mismatched key");
@@ -4421,6 +4509,54 @@ static void check_unique_insert(void)
     check(isam_env_unbind(env) && !unlink(dat) && !unlink(idx) && !rmdir(dir),
         "remove users");
     isam_env_free(env);
+}
+
+static void check_comment_cursor(void)
+{
+    struct comment {
+        uint32_t owner, text, id;
+    };
+    static const struct isam_table_spec spec = {
+        .name = "comments", .min_len = sizeof(struct comment),
+        .max_len = sizeof(struct comment),
+        .indexes[1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {
+            { .part_len = 4, .key_type = ISAM_KEY_UINT },
+            { .record_offset = offsetof(struct comment, id),
+                .part_len = 4, .key_type = ISAM_KEY_UINT }
+        }}
+    };
+    char dir[] = "./isam-comments-XXXXXX", path[128];
+    check(mkdtemp(dir) != NULL, "comment directory");
+    struct isam_env *env = isam_env_open(dir);
+    check(env != NULL, "comment env");
+    struct isam_file *file = isam_file_build_from_spec(env, &spec);
+    check(file != NULL, "build comments");
+    struct isam_cursor *p = isam_cursor_open(file, 1);
+    const struct comment rows[] = {{7, 9, 30}, {8, 8, 1}, {7, 7, 10}};
+    uint64_t slot;
+    check(p && isam_record_insert(file, &rows[0], &slot), "first comment");
+    struct comment row = {7, 0, 30};
+    check(isam_cursor_read(p, &row, NULL, ISAM_EQ) && row.text == 9 &&
+        !isam_cursor_read(p, &row, NULL, ISAM_NEXT) && errno == ENOENT,
+        "single comment and EOF");
+    check(isam_record_insert(file, &rows[1], &slot) &&
+        isam_record_insert(file, &rows[2], &slot), "more comments");
+    row = (struct comment){7, 0, 20};
+    check(isam_cursor_start(p, &row, 8, ISAM_GT) &&
+        isam_cursor_read(p, &row, &slot, ISAM_PREV) && slot == 1 &&
+        row.owner == 7 && row.id == 30 && row.text == 9 &&
+        isam_cursor_read(p, &row, NULL, ISAM_NEXT) && row.owner == 8,
+        "full composite start and owner boundary");
+    row = (struct comment){7, 0, 20};
+    check(isam_cursor_read(p, &row, NULL, ISAM_GT) && row.id == 30 &&
+        isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.id == 10,
+        "direct composite GT and reverse");
+    check(isam_cursor_close(p) && isam_file_close(file) && isam_env_close(env),
+        "close comments");
+    snprintf(path, sizeof path, "%s/comments.dat", dir);
+    check(!unlink(path), "remove comments data");
+    snprintf(path, sizeof path, "%s/comments.idx", dir);
+    check(!unlink(path) && !rmdir(dir), "remove comments index");
 }
 
 static void check_table_spec(void)
@@ -4479,6 +4615,10 @@ static void check_table_spec(void)
             "paired check after spec build");
         file = isam_file_open(env, tables[i].name);
         check(file != NULL, "reopen spec");
+        if (i == 0)
+            check(!isam_cursor_open(file, 5) && errno == ENOTSUP,
+                "duplicate cursor deferred");
+
         const struct isam_schema *schema = isam_file_get_schema(file);
         for (uint32_t id = 1; id <= ISAM_MAX_INDEXES; id++) {
             const struct isam_index_def *index = isam_schema_get_index(schema, id);
@@ -4746,6 +4886,7 @@ int main(int argc, char *argv[])
     check_bad_definition();
     check_definition_slots();
     check_unique_insert();
+    check_comment_cursor();
     check_vote_insert();
     check_table_spec();
     check_stored_definitions(argv[0]);

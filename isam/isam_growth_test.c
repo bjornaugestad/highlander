@@ -122,11 +122,11 @@ static void verify(const struct isam_tree *p)
         while (hi < count && items[hi].value == probe)
             hi++;
 
-        lookup(p, ISAM_EQ, lo < hi ? lo : count);
-        lookup(p, ISAM_GE, lo);
-        lookup(p, ISAM_GT, hi);
-        lookup(p, ISAM_LT, lo ? lo - 1 : count);
-        lookup(p, ISAM_LE, hi ? hi - 1 : count);
+        lookup(p, ISAM_SEEK_EQ, lo < hi ? lo : count);
+        lookup(p, ISAM_SEEK_GE, lo);
+        lookup(p, ISAM_SEEK_GT, hi);
+        lookup(p, ISAM_SEEK_LT, lo ? lo - 1 : count);
+        lookup(p, ISAM_SEEK_LE, hi ? hi - 1 : count);
     }
 }
 
@@ -226,8 +226,8 @@ static void regrow(const struct isam_schema *schema)
         CHECK(npages == 7 && h.roots[0] == primary);
         struct isam_tree t = { ops, fd, schema, 2, npages, h.roots[1] };
         uint64_t found;
-        CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 1);
-        CHECK(isam_tree_lookup(&t, key, ISAM_LE, &found) && found == 17);
+        CHECK(isam_tree_lookup(&t, key, ISAM_SEEK_EQ, &found) && found == 1);
+        CHECK(isam_tree_lookup(&t, key, ISAM_SEEK_LE, &found) && found == 17);
         CHECK(isam_tree_remove(ops, fd, schema, 2, key, 17));
         CHECK(isam_idx_read_metadata(ops, fd, &h, &npages));
         CHECK(h.roots[1] && h.roots[1] != t.root);
@@ -238,7 +238,7 @@ static void regrow(const struct isam_schema *schema)
         CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
         CHECK(npages == 7 && h.roots[0] == primary && !h.roots[1]);
         t = (struct isam_tree){ ops, fd, schema, 1, npages, primary };
-        CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 42);
+        CHECK(isam_tree_lookup(&t, key, ISAM_SEEK_EQ, &found) && found == 42);
     }
 
     CHECK(isam_io_close(ops, fd));

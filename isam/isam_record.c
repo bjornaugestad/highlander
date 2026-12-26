@@ -109,7 +109,7 @@ static status_t check_insert_keys(const struct isam_file *p, const void *src)
             ops, p->idx_fd, p->schema, id, npages, header.roots[id - 1]
         };
         uint64_t found;
-        if (isam_tree_lookup(&tree, key, ISAM_EQ, &found))
+        if (isam_tree_lookup(&tree, key, ISAM_SEEK_EQ, &found))
             return fail(EEXIST);
 
         if (errno != ENOENT || isam_io_pending() != NULL)
@@ -290,12 +290,24 @@ static status_t find_locked(struct isam_file *p, uint32_t index_id,
     if (!isam_tree_read(ops, p->idx_fd, p->schema, index_id, &tree))
         return failure;
 
-    unsigned char key[240], actual[240];
+    unsigned char key[240];
     uint64_t id;
     if (!isam_key_extract(def, record, p->record_len, key, sizeof key) ||
-        !isam_tree_lookup(&tree, key, ISAM_EQ, &id))
+        !isam_tree_lookup(&tree, key, ISAM_SEEK_EQ, &id) ||
+        !isam_read_hit_locked(p, def, key, id, record))
         return failure;
 
+    *out_record_id = id;
+    return success;
+}
+
+status_t isam_read_hit_locked(struct isam_file *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t id, void *record)
+{
+    assert(p != NULL && def != NULL && key != NULL);
+    assert(id > 0 && record != NULL);
+
+    unsigned char actual[240];
     if (!get_locked(p, id, record)) {
         if (errno == ENOENT && isam_io_pending() == NULL)
             return fail(EIO);
@@ -312,7 +324,6 @@ static status_t find_locked(struct isam_file *p, uint32_t index_id,
     if (cmp != 0)
         return fail(EIO);
 
-    *out_record_id = id;
     return success;
 }
 

@@ -95,6 +95,10 @@ status_t isam_leaf_split(struct isam_node *p, const struct isam_index_def *def,
     const unsigned char *key, uint64_t record_id, struct isam_node *right);
 
 /* Borrowed inputs for one stable tree. npages includes the dictionary. */
+enum isam_seek {
+    ISAM_SEEK_EQ, ISAM_SEEK_GT, ISAM_SEEK_GE, ISAM_SEEK_LT, ISAM_SEEK_LE
+};
+
 struct isam_tree {
     const struct isam_io_ops *ops;
     int fd;
@@ -162,6 +166,11 @@ status_t isam_split_next(struct isam_split *p, uint64_t sibling,
  */
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     enum isam_seek seek, uint64_t *out_record_id);
+
+/* Optional match receives a full extracted key on success. A NULL
+ * input selects the first entry for GE or the last for LE. */
+status_t isam_tree_select(const struct isam_tree *p, const unsigned char *key,
+    enum isam_seek seek, unsigned char *match, uint64_t *out_record_id);
 
 /* Insert one extracted key. Exclude all other access from dictionary
  * read through publication. Discard old tree snapshots afterwards.

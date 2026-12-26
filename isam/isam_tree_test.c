@@ -140,7 +140,7 @@ static void build(const unsigned char *keys, const uint64_t *ids, bool unique)
 }
 
 static const enum isam_seek seeks[] = {
-    ISAM_EQ, ISAM_GE, ISAM_GT, ISAM_LT, ISAM_LE
+    ISAM_SEEK_EQ, ISAM_SEEK_GE, ISAM_SEEK_GT, ISAM_SEEK_LT, ISAM_SEEK_LE
 };
 
 static void boundaries(void)
@@ -167,13 +167,13 @@ static void boundaries(void)
     }
 
     tree.root = 4;
-    expect(20, ISAM_EQ, 2, 0);
+    expect(20, ISAM_SEEK_EQ, 2, 0);
     CHECK(reads == 1);
-    expect(20, ISAM_GT, 0, ENOENT);
+    expect(20, ISAM_SEEK_GT, 0, ENOENT);
     tree.root = 7;
     /* A matching separator cannot substitute for a leaf match. */
     pages[4][16 + 9] = 19;
-    expect(20, ISAM_EQ, 0, ENOENT);
+    expect(20, ISAM_SEEK_EQ, 0, ENOENT);
 }
 
 static void failures(void)
@@ -181,49 +181,49 @@ static void failures(void)
     const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
     build(keys, ids, true);
-    expect(25, ISAM_LT, 2, 0);
+    expect(25, ISAM_SEEK_LT, 2, 0);
     CHECK(reads == 5);
     for (fail_at = 1; fail_at <= 5; fail_at++)
-        expect(25, ISAM_LT, 0, EACCES);
+        expect(25, ISAM_SEEK_LT, 0, EACCES);
 
     fail_at = 0;
     limit = 777;
-    expect(20, ISAM_LE, 2, 0);
+    expect(20, ISAM_SEEK_LE, 2, 0);
     CHECK(reads == 30);
     limit = 0;
-    expect(20, ISAM_EQ, 0, EIO);
+    expect(20, ISAM_SEEK_EQ, 0, EIO);
     limit = PAGE;
-    expect(45, ISAM_LT, 4, 0);
+    expect(45, ISAM_SEEK_LT, 4, 0);
     CHECK(reads == 4);
     tree.npages = UINT64_MAX;
     tree.root = UINT64_MAX - 1;
-    expect(20, ISAM_EQ, 0, EOVERFLOW);
+    expect(20, ISAM_SEEK_EQ, 0, EOVERFLOW);
     CHECK(reads == 0);
     tree.npages = PAGES;
     tree.root = UINT64_MAX;
-    expect(20, ISAM_EQ, 0, EIO);
+    expect(20, ISAM_SEEK_EQ, 0, EIO);
     CHECK(reads == 0);
     tree.root = 8;
-    expect(20, ISAM_EQ, 0, EIO);
+    expect(20, ISAM_SEEK_EQ, 0, EIO);
     tree.root = 7;
     /* Selected child outside the file, cycle, skipped level. */
     pages[7][8] = PAGES;
-    expect(30, ISAM_EQ, 0, EIO);
+    expect(30, ISAM_SEEK_EQ, 0, EIO);
     CHECK(reads == 1);
     pages[7][8] = 7;
-    expect(30, ISAM_EQ, 0, EIO);
+    expect(30, ISAM_SEEK_EQ, 0, EIO);
     pages[7][8] = 5;
-    expect(30, ISAM_EQ, 0, EIO);
+    expect(30, ISAM_SEEK_EQ, 0, EIO);
     pages[7][8] = 3;
     pages[5][6] = 2;
-    expect(30, ISAM_EQ, 0, EIO);
+    expect(30, ISAM_SEEK_EQ, 0, EIO);
     pages[5][6] = 1;
     pages[5][16] = 41;
-    expect(30, ISAM_EQ, 0, EIO);
+    expect(30, ISAM_SEEK_EQ, 0, EIO);
     pages[5][16] = 30;
     pages[4][PAGE - 1] = 1;
-    expect(25, ISAM_LT, 0, EIO);
-    expect(25, ISAM_GE, 3, 0);
+    expect(25, ISAM_SEEK_LT, 0, EIO);
+    expect(25, ISAM_SEEK_GE, 3, 0);
 }
 
 /* Generate ordered runs, then scan all six records independently. */
@@ -358,7 +358,7 @@ static void insert_model(bool descending)
             first++;
 
         CHECK(first < count);
-        expect(key, ISAM_EQ, items[first].id, 0);
+        expect(key, ISAM_SEEK_EQ, items[first].id, 0);
     }
 }
 
@@ -377,8 +377,8 @@ static void full_leaf(void)
     CHECK(!writes);
     insert(key, 454, ENOSPC);
     CHECK(!writes);
-    expect(key, ISAM_EQ, 1, 0);
-    expect(key, ISAM_LE, 453, 0);
+    expect(key, ISAM_SEEK_EQ, 1, 0);
+    expect(key, ISAM_SEEK_LE, 453, 0);
     tree.root = 7;
 }
 
@@ -433,10 +433,10 @@ static void insert_failures(void)
     insert(25, 7, 0);
     CHECK(reads == 24 && writes == 6 && written_page == 5);
     limit = write_limit = PAGE;
-    expect(25, ISAM_EQ, 7, 0);
+    expect(25, ISAM_SEEK_EQ, 7, 0);
     insert(70, 8, 0);
     CHECK(written_page == 6);
-    expect(70, ISAM_EQ, 8, 0);
+    expect(70, ISAM_SEEK_EQ, 8, 0);
 }
 
 /* A dictionary and a hand-built tree, without a data file. */
@@ -459,8 +459,8 @@ static void reopen_insert(void)
     CHECK(isam_io_close(file.ops, file.fd));
     CHECK(isam_io_open(file.ops, path, ISAM_IO_OPEN_READONLY, &file.fd));
     uint64_t id;
-    CHECK(isam_tree_lookup(&file, &key, ISAM_EQ, &id) && id == 9);
-    CHECK(!isam_tree_lookup(&file, keys + 1, ISAM_EQ, &id) && errno == ENOENT);
+    CHECK(isam_tree_lookup(&file, &key, ISAM_SEEK_EQ, &id) && id == 9);
+    CHECK(!isam_tree_lookup(&file, keys + 1, ISAM_SEEK_EQ, &id) && errno == ENOENT);
     struct isam_bitset *set = isam_bitset_new(PAGES - 1);
     CHECK(set != NULL && isam_tree_check(&file, 9, set));
     isam_bitset_free(set);
@@ -673,9 +673,9 @@ static void deletions(bool unique, bool descending)
         }
 
         if (unique)
-            expect(keys[i], ISAM_EQ, 0, ENOENT);
+            expect(keys[i], ISAM_SEEK_EQ, 0, ENOENT);
         else
-            expect(20, ISAM_EQ, i == 1 ? 5 : 2, 0);
+            expect(20, ISAM_SEEK_EQ, i == 1 ? 5 : 2, 0);
 
         delete_entry(keys[i], ids[i], ENOENT, 0, 0);
         CHECK(!writes);
@@ -846,9 +846,9 @@ static void deep_removal(void)
     check_ownership(ops, fd, 3);
     struct isam_tree t = { ops, fd, tree.schema, 1, 4 + 3 * DEPTH, 3 };
     uint64_t id;
-    CHECK(!isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && errno == ENOENT);
-    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_LT, &id) && id == 1);
-    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_GT, &id) && id == 3);
+    CHECK(!isam_tree_lookup(&t, keys + 1, ISAM_SEEK_EQ, &id) && errno == ENOENT);
+    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_SEEK_LT, &id) && id == 1);
+    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_SEEK_GT, &id) && id == 3);
     /* The two chains now share only the root. Removing the right
      * one must promote the left leaf directly, skipping 254 nodes. */
     CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys + 2, 3));
@@ -858,7 +858,7 @@ static void deep_removal(void)
     t.root = h.roots[0];
     CHECK(t.npages == 4 + 3 * DEPTH && t.root == 3 + DEPTH);
     check_ownership(ops, fd, t.root);
-    CHECK(isam_tree_lookup(&t, keys, ISAM_EQ, &id) && id == 1);
+    CHECK(isam_tree_lookup(&t, keys, ISAM_SEEK_EQ, &id) && id == 1);
 
     CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys, 1));
     CHECK(isam_io_close(ops, fd));
@@ -874,7 +874,7 @@ static void deep_removal(void)
     t.root = h.roots[0];
     CHECK(t.root && t.npages == 4 + 3 * DEPTH);
     check_ownership(ops, fd, t.root);
-    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && id == 2);
+    CHECK(isam_tree_lookup(&t, keys + 1, ISAM_SEEK_EQ, &id) && id == 2);
     CHECK(isam_io_close(ops, fd));
     CHECK(isam_io_unlink(ops, path));
 }
@@ -1069,7 +1069,7 @@ int main(void)
     unsigned char key[241] = {0};
     uint64_t id = 42;
     reads = writes = 0;
-    CHECK(!isam_tree_lookup(&tree, key, ISAM_EQ, &id) && errno == E2BIG);
+    CHECK(!isam_tree_lookup(&tree, key, ISAM_SEEK_EQ, &id) && errno == E2BIG);
     CHECK(id == 42);
     CHECK(!isam_tree_insert(&io, 3, wide, 1, key, 1) && errno == E2BIG);
     CHECK(!isam_tree_remove(&io, 3, wide, 1, key, 1) && errno == E2BIG);

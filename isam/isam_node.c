@@ -701,13 +701,22 @@ status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     enum isam_seek seek, uint64_t *out_record_id)
 {
+    assert(p != NULL && key != NULL && out_record_id != NULL);
+
+    return isam_tree_select(p, key, seek, NULL, out_record_id);
+}
+
+status_t isam_tree_select(const struct isam_tree *p, const unsigned char *key,
+    enum isam_seek seek, unsigned char *match, uint64_t *out_record_id)
+{
     assert(p != NULL && p->ops != NULL && p->ops->read_at != NULL);
     assert(p->fd >= 0 && p->npages > 0);
     assert(p->schema != NULL);
     assert(p->index_id >= 1 && p->index_id <= ISAM_MAX_INDEXES);
-    assert(key != NULL && out_record_id != NULL);
-    assert(seek == ISAM_EQ || seek == ISAM_GE || seek == ISAM_GT ||
-        seek == ISAM_LT || seek == ISAM_LE);
+    assert(out_record_id != NULL);
+    assert(key != NULL || seek == ISAM_SEEK_GE || seek == ISAM_SEEK_LE);
+    assert(seek == ISAM_SEEK_EQ || seek == ISAM_SEEK_GE || seek == ISAM_SEEK_GT ||
+        seek == ISAM_SEEK_LT || seek == ISAM_SEEK_LE);
 
     const struct isam_index_def *def = isam_schema_get_index(p->schema, p->index_id);
     assert(def != NULL && isam_index_def_get_key_len(def) > 0);
@@ -718,22 +727,22 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     if (!p->root)
         return fail(ENOENT);
 
-    enum isam_bound bound = seek == ISAM_GT || seek == ISAM_LE
+    enum isam_bound bound = seek == ISAM_SEEK_GT || seek == ISAM_SEEK_LE
         ? ISAM_BOUND_UPPER : ISAM_BOUND_LOWER;
-    bool predecessor = seek == ISAM_LT || seek == ISAM_LE;
+    bool predecessor = seek == ISAM_SEEK_LT || seek == ISAM_SEEK_LE;
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
     struct isam_node node;
     uint64_t page = p->root, previous = 0;
     int level = -1, previous_level = -1;
-    bool rightmost = false;
+    bool rightmost = !key && predecessor;
     for (;;) {
         off_t offset;
         if (!read_node(p, page, level, buf, &node, &offset))
             return failure;
 
-        size_t pos = node.count;
+        size_t pos = !key && !rightmost ? 0 : node.count;
         bool equal;
-        if (!rightmost && !locate(&node, def, key, bound, 0, &pos, &equal))
+        if (key && !rightmost && !locate(&node, def, key, bound, 0, &pos, &equal))
             return failure;
 
         if (node.level) {
@@ -764,7 +773,7 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
         if (pos == node.count)
             return fail(ENOENT);
 
-        if (seek == ISAM_EQ) {
+        if (seek == ISAM_SEEK_EQ) {
             int cmp;
             if (!entry_compare(def, &node.entries[pos], key, 0, &cmp))
                 return failure;
@@ -772,6 +781,9 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
             if (cmp)
                 return fail(ENOENT);
         }
+
+        if (match)
+            memcpy(match, node.entries[pos].key, isam_index_def_get_key_len(def));
 
         *out_record_id = node.entries[pos].record_id;
         return success;

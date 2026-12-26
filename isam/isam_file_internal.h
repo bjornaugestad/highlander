@@ -19,4 +19,7 @@ status_t isam_file_write_lock(const struct isam_file *p);
 status_t isam_file_unlock(const struct isam_file *p, status_t result);
 status_t isam_file_write_unlock(const struct isam_file *p, status_t result);
 
+status_t isam_read_hit_locked(struct isam_file *p, const struct isam_index_def *def,
+    const unsigned char *key, uint64_t id, void *record);
+
 #endif

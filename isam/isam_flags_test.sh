@@ -30,7 +30,7 @@ for call in \
     'isam_tx_begin(env, ISAM_INDEX_DUPLICATES, &tx)' \
     'isam_cursor_read(c, row, NULL, ISAM_TXN_WRITE)' \
     '(void)(struct isam_index_spec){ .flags = ISAM_KEY_BYTES }' \
-    'isam_cursor_start(c, NULL, 0, ISAM_GE)'
+    'isam_cursor_start(c, NULL, 0, ISAM_INDEX_UNIQUE)'
 do
     if message=$(LC_ALL=C compile "$@" 2>&1); then
         echo "Accepted mismatched enum in $call" >&2

@@ -395,12 +395,13 @@ bcheck coverage and corruption tests with each persistent structure.
       indexed cursors and move secondary keys with indexed UPDATE
       as each becomes available.
 - [ ] Measure scan costs before adding prefix searches or duplicate runs.
-- [ ] 0052: Indexed cursors, partial searches and traversal in both
-      directions. Keep physical order available.
-      Use logical positions. Test duplicate runs and page reuse.
+- [x] 0052d: Bidirectional unique index cursors and full-key
+      start and read. See check_unique_insert and check_comment_cursor.
+- [ ] 0052: Partial searches and duplicate traversal. Test duplicate
+      runs and page reuse.
       Test serialized behavior first, then exercise worker handles.
   - [x] 0051k8a2: Public cursor open allocates and close consumes.
-  - [ ] Test early close during indexed traversal.
+  - [x] Test early close during indexed traversal.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
 - [ ] Decide how to target mutations after slot reuse. Test a stale
       delete against a new occupant before enabling indexed delete.

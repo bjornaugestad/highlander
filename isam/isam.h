@@ -70,11 +70,8 @@ enum isam_tx_mode {
 };
 
 enum isam_mode {
-    ISAM_FIRST, ISAM_LAST, ISAM_CURR, ISAM_NEXT, ISAM_PREV
-};
-
-enum isam_seek {
-    ISAM_EQ, ISAM_GT, ISAM_GE, ISAM_LT, ISAM_LE
+    ISAM_FIRST, ISAM_LAST, ISAM_CURR, ISAM_NEXT, ISAM_PREV,
+    ISAM_EQ, ISAM_GT, ISAM_GE
 };
 
 /* Combine key flags only. See isam_schema_add_index_part. */
@@ -354,14 +351,16 @@ status_t isam_tx_record_delete(
     struct isam_file *file,
     uint64_t record_id);
 
-/* A worker owns its cursor. Only physical order is supported so far.
+/* Select physical order or a defined unique index. One worker owns the cursor.
  * Open borrows the file until close and starts without a position. */
 struct isam_cursor *isam_cursor_open(
     struct isam_file *file,
     uint32_t index_id);
 
 /* Position without fetching a payload. FIRST and LAST ignore record
- * and keylen. Pass NULL and zero. Other modes return ENOTSUP.
+ * and keylen. Pass NULL and zero. On a unique index, EQ, GT and GE
+ * extract all key fields from record. Supply zero or the complete key
+ * length. Prefixes return ENOTSUP, excessive lengths EINVAL.
  * The first CURR, NEXT or PREV reads the selected live slot. */
 status_t isam_cursor_start(
     struct isam_cursor *p,
@@ -372,7 +371,9 @@ status_t isam_cursor_start(
 /* Select and read under one pair lock. FIRST and LAST restart at
  * either end. NEXT and PREV move after the first read. CURR rereads
  * the current slot. Unpositioned relative reads give ENODATA.
- * Exhaustion gives ENOENT and clears the position. Deleted slots
+ * EQ, GT and GE use all key fields of record and fetch the hit directly.
+ * Keyed operations on physical cursors return ENOTSUP. A search miss or
+ * exhaustion gives ENOENT and clears the position. Deleted physical slots
  * give ENOENT on CURR and remain anchors for movement. Reuse is
  * visible between calls. I/O errors preserve the position.
  * Supply a full record buffer. Discard its contents on read error.

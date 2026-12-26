@@ -3119,3 +3119,20 @@ All mutations and lookups use the public API. The pair write lock
 serializes structural changes. Wide keys force low fanout. After
 join, check the pair offline, reopen, inspect both root levels and
 repeat every lookup. Do not emulate indexed UPDATE or traversal.
+
+### Indexed cursor position (0052d)
+
+Use the HI-API-006 pending rule in both orders. The manual explicitly
+covers first CURR and NEXT after start. Returning the same row on
+first PREV is our symmetry rule. A direct keyed read consumes the
+hit immediately. Keep LT and LE private to the tree. Public cursor
+modes EQ, GT and GE use complete fields from the supplied record.
+
+Remember the matched key and slot. Descend from the current root
+under one pair read lock per call. FIRST and LAST follow extreme
+children without inventing a sentinel for arbitrary collations.
+Start copies the hit without fetching data. Read validates the live
+slot and its extracted key before publishing a position. No page or
+lock survives the call. Inserts may split the root between calls.
+Indexed update and deletion remain disabled. Revisit missing anchors
+before enabling those mutations.

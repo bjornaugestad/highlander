@@ -2,10 +2,15 @@
 
 ## Start here
 
-**Current:** 0052c4. Run make castle-bravo-index for the indexed
+**Current:** 0052d. Physical and unique indexed cursors support
+bidirectional reads. Use a defined unique index ID at open. EQ, GT
+and GE extract a full key from a record. See HI-API-008. Rebuild
+callers. The tree seek enum is now private to isam_node.h.
+
+0052c4: Run make castle-bravo-index for the indexed
 phase alone (BRAVO_ROWS defaults to 4096, even, 512 to 1000000).
 The normal suite uses 512 rows. Two writers and two readers race
-public insert and find across splits. Indexed cursors and indexed
+public insert and find across splits. Indexed
 updates remain pending.
 
 make castle-bravo runs the indexed phase followed by 0052c3.
@@ -305,7 +310,7 @@ validate DEF-1. Indexed insert supports unique keys up to 240 bytes.
 Indexed update, delete and insert with duplicate-enabled indexes
 return ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions remain
-ENOSYS stubs. Indexed cursors remain unsupported. isam_check(env, path) checks one physical
+ENOSYS stubs. isam_check(env, path) checks one physical
 data file. Run bcheck
 with the base name to verify both files, including free lists and
 tree structure, live key bytes and leaf counts.

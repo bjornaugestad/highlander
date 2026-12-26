@@ -199,9 +199,9 @@ static void cascade(size_t height, size_t full_levels, size_t value)
 
     uint64_t found;
     key_for(value, key);
-    CHECK(isam_tree_lookup(&tree, key, ISAM_EQ, &found));
+    CHECK(isam_tree_lookup(&tree, key, ISAM_SEEK_EQ, &found));
     CHECK(found == (unique ? value : 1));
-    CHECK(isam_tree_lookup(&tree, key, ISAM_LE, &found));
+    CHECK(isam_tree_lookup(&tree, key, ISAM_SEEK_LE, &found));
     CHECK(found == (unique ? value : total));
 }
 
@@ -624,7 +624,7 @@ static void grow(void)
     CHECK(rank == total);
     for (size_t i = 1; i <= rank; i++) {
         key_for(i, key);
-        CHECK(isam_tree_lookup(&disk, key, ISAM_EQ, &id));
+        CHECK(isam_tree_lookup(&disk, key, ISAM_SEEK_EQ, &id));
         CHECK(id == (unique ? i : 1));
     }
 
