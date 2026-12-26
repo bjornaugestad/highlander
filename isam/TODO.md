@@ -387,6 +387,8 @@ bcheck coverage and corruption tests with each persistent structure.
       Profiled multi-table scans check one latch per row plus EOF.
 - [x] 0052c2a: Separate public flag families (HI-API-007). Check
       valid combinations and wrong enum arguments in isam_flags_test.sh.
+- [x] 0052c3: Castle Bravo. Compare four racing physical cursors
+      with a slot model across deletion, reuse, updates and reopen.
 - [ ] Measure scan costs and test indexed splits before adding
       prefix searches or duplicate runs.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both

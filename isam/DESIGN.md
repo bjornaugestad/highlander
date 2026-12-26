@@ -3081,3 +3081,27 @@ C permits integer conversions and bitwise expressions can lose their
 enum type. Retain argument assertions and disk validation. Recompile
 callers after the header change. The former flag macros are now C
 constants and cannot be tested with preprocessor conditionals.
+
+### Castle Bravo (0052c3)
+
+Test HI-API-006 with one writer so every read has at most two legal
+answers. Four workers own separate handles and cursors. Between two
+barriers each issues one call. Only the coordinator touches the model.
+It computes eligible slot intervals from each previous position and
+checks the result against both versions of the table. Every eleventh
+round uses start without a writer because start returns no slot ID.
+A successful read supplies the next anchor. A failed CURR keeps it.
+
+Each 264-byte record encodes its physical slot and generation in
+every word. Periodically target the first reader's predicted hit for
+an update. Other writes drain, refill and update the table in cycles.
+The 4400-round smoke test allows 4000 writes, at most 800 targeted,
+leaving at least 3200 for the 3063 operations in one complete cycle.
+After join, run the paired checker used by bcheck, reopen and compare
+both full scans with the model. Refresh a 120-second watchdog every
+1024 rounds. A mismatch retains the fixture for inspection.
+
+This checks individual calls, not global ordering across readers.
+The barriers permit contention without guaranteeing a schedule.
+Keep the forced interleavings in isam_mt_test.c and the deterministic
+cursor failure tests in isam_test.c.

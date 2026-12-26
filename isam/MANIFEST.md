@@ -2,7 +2,13 @@
 
 ## Start here
 
-**Current:** 0052c2a. Rebuild callers using the public header.
+**Current:** 0052c3. Castle Bravo tests physical cursors under writes.
+Run make castle-bravo for 100000 rounds or set BRAVO_ROUNDS and
+MT_SEED. The seed selects cursor modes and slot order. Thread
+scheduling and the observed positions can differ between runs.
+The normal suite runs 4400 rounds. See HI-API-006 and DESIGN.md.
+
+0052c2a: Rebuild callers using the public header.
 Transaction modes, index policies and key flags have separate enum
 types. Enable -Werror=enum-conversion in application builds to catch
 direct mixups. See HI-API-007 and isam_flags_test.sh.

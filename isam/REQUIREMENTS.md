@@ -1680,3 +1680,13 @@ With the project warning flags, compile a valid combined integer key
 and reject direct crossings between unrelated enum families. Exercise
 the public header with both compilers. Preserve all encoded values
 and verify existing byte fixtures. No new runtime operation.
+
+### Castle Bravo (0052c3, HI-API-006 stress test)
+
+Race four independent physical reads against one mutation per round.
+Each result (status, errno on failure, slot and all payload bytes on
+success) must match the state immediately before or after that call.
+Readers may disagree. No snapshot spans calls. Position with start
+in quiet rounds so the selected slot is known even without a payload.
+Drain 1021 slots through two free-stack boundaries, refill in LIFO
+order and update live rows. Check both scan directions after reopen.

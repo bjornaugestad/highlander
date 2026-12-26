@@ -29,11 +29,11 @@ sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
 objects = $(sources:%.c=$(out)/%.o)
 
 # Keep compiler diagnostics visible during quiet test builds.
-ifneq ($(filter check toolcheck fullcheck sanitize valgrind,$(MAKECMDGOALS)),)
+ifneq ($(filter castle-bravo check toolcheck fullcheck sanitize valgrind,$(MAKECMDGOALS)),)
 .SILENT:
 endif
 
-targets := all bcheck benchmark check clean coverage fullcheck hello help \
+targets := all bcheck benchmark castle-bravo check clean coverage fullcheck hello help \
     mtmulti mtprobe mtstress profile profile-scale run-benchmark sanitize toolcheck valgrind
 
 .PHONY: $(targets)
@@ -49,6 +49,7 @@ $(out)/hello: examples/hello.c isam.h $(out)/libisam.a
 help.all           := Build libisam.a and bcheck (default)
 help.bcheck        := Build the read-only consistency checker
 help.benchmark     := Run the benchmark with a release build
+help.castle-bravo  := Race four physical cursors against CRUD (BRAVO_ROUNDS, MT_SEED)
 help.check         := Run tests quietly, report failures (make -k to continue)
 help.clean         := Remove all build artifacts
 help.coverage      := Run tests and report GCC code coverage
@@ -125,6 +126,13 @@ mtprobe: $(out)/isam_mt_test
 MT_ROUNDS ?= 1000
 MT_SEED ?= 42
 MT_JITTER ?= 0
+BRAVO_ROUNDS ?= 100000
+
+castle-bravo: $(out)/isam_bravo_test
+	$(runner) $< "$(BRAVO_ROUNDS)" "$(MT_SEED)"
+
+$(out)/isam_bravo_test: isam_bravo_test.c isam_check_internal.h isam_io.h isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCHECK_ISAM $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 mtmulti: $(out)/isam_mt_multi
 	$(runner) $< "$(MT_ROUNDS)" "$(MT_SEED)" "$(MT_JITTER)"
@@ -221,7 +229,7 @@ valgrind:
 tests := isam_test isam_stack_test isam_node_test isam_leaf_test \
     isam_tree_test isam_split_test isam_growth_test isam_wrap_test \
     isam_error_test isam_handles_test isam_mt_test isam_mt_stress \
-    isam_mt_multi isam_profile_test
+    isam_mt_multi isam_profile_test isam_bravo_test
 cases := $(addprefix run-,$(tests)) run-scale run-stress run-fsync \
     run-fdatasync run-none run-bcheck run-hello run-flags
 
@@ -231,6 +239,7 @@ check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck hello)
 .PHONY: run-suite $(cases)
 run-suite: $(cases)
 
+run-isam_bravo_test: args := 4400 42
 run-isam_mt_stress: args := 8 512 "$(MT_SEED)" "$(MT_JITTER)"
 run-isam_mt_multi: args := 8 "$(MT_SEED)" "$(MT_JITTER)"
 run-scale: command = $(runner) $(out)/profile_stress 1 256 42 0 scale
