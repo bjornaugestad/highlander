@@ -38,7 +38,7 @@ do
     fi
 
     case $message in
-        *enum-conversion*) ;;
+        *enum-conversion*|*implicit-enum-enum-cast*) ;;
         *) echo "$message" >&2; exit 1 ;;
     esac
 done
