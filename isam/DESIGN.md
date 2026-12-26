@@ -2985,3 +2985,64 @@ position and global state. An independent cursor keeps its position.
 Hold the existing pair read lock through lookup, fetch and comparison.
 A hit must point to a live slot with the requested key. A miss alone
 cannot establish that the tree covers all records. Use bcheck for that.
+
+## Indexed cursors (0052c, proposal for review)
+
+The public implementation is still physical-only. See CIS72-CUR-003
+through 005 and the 0052c acceptance cases in REQUIREMENTS.md.
+
+### Position and read
+
+C-ISAM 7.2 isstart (1-30, 8-61 to 8-62) selects an index and a
+starting position without fetching the payload. After a successful
+start, either ISCURR or the first ISNEXT can fetch the selected row
+(isread, 8-47). The example on 7-16 reads ISCURR, then ISNEXT.
+One plausible reason is that a sequential read loop could start
+at an arbitrary key without a separate first read.
+
+Keep the existing Highlander convention for both cursor types.
+Open selects one index for the life of the cursor. first, last and
+find position immediately. get reads that position without moving.
+next and prev always move, even before the first get. This gives up
+the initial ISNEXT shortcut to avoid a hidden first-read flag.
+
+Use the current find signature. Its pointer denotes a record with
+the search fields at their schema offsets, as with isam_record_find.
+Use zero or the full extracted width for a complete key. For a
+padded 32-byte field, zero selects all 32 bytes. A length of three
+would request a prefix. Defer prefixes to a separate change.
+Return ENOTSUP for shorter positive lengths and EINVAL above the
+full width. Keep partial numeric fields out of the first version.
+
+Use index comparison order, including descending key parts, for
+EQ, GE, GT, LE and LT. Cursor direction affects first, last, next
+and prev only. For an ascending cursor, next seeks GT and prev LT.
+Reverse these for a descending cursor. Use actual tree extremes for
+first and last. No invented minimum or maximum keys are needed.
+
+### Position across calls
+
+Start with unique keys. Save the complete matched key and physical
+slot. The 0047 lookup currently returns only a slot. Copy the key
+from the selected leaf before its page buffer goes away. A GE search
+for 12 that lands on 20 must advance past 20, not past 12.
+
+Take the existing pair read lock once per operation. Reuse locked
+helpers to avoid recursive locking. Read current tree metadata when
+seeking. Release the lock before returning to application code.
+A paused cursor retains no page, path or latch. A writer can split
+the tree between calls. A fresh descent costs more than following
+a cached path. Measure it before adding any cache.
+
+Under the same lock, get must verify that the saved position still
+identifies the requested key and live row. In the insert-only stage
+a mismatched hit is EIO. Before indexed delete or update ships,
+distinguish movement from damage by checking the current mapping.
+If the saved pair disappeared, return ENOENT and retain the key for
+the next strict seek. A current mapping to a missing or mismatched
+row is EIO. Recreating the same key in the same slot is indistinguishable
+from the original. This is a position, not a snapshot or a row version.
+
+A combined move and read could save a call and close the interval
+between positioning and fetching. Defer it until we review a real
+scan loop. No transaction locks, on-disk changes or recovery changes.

@@ -379,6 +379,11 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0052b: Find a row by a complete unique key (HI-API-005).
       See check_unique_insert and check_vote_insert in isam_test.c
       for splits, composite keys, read-only reopen and stale hits.
+- [x] 0052c: Extract isstart and isread behavior and propose indexed
+      cursor semantics and acceptance cases. No runtime changes.
+- [ ] Review 0052c before coding. Start with unique full keys and
+      traversal. Test movement, get and concurrent splits before
+      adding prefix searches or duplicate runs.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.

@@ -1613,3 +1613,41 @@ and never publish a slot on failure. As with get, discard the record
 buffer after a failed payload read or validation. Do not write files.
 Test primary, sparse secondary and composite indexes, empty trees,
 splits, reopen, read-only access and stale references.
+
+### Indexed cursor acceptance cases (0052c, proposed)
+
+Reference: C-ISAM 7.2 isstart (1-30, 8-61 to 8-62), sequential
+access (7-16), isread (8-46 to 8-48). Keep the original behavior
+in CIS72-CUR-003 through 005 for comparison. These are planned tests.
+
+1. Insert unique keys 30, 10, 20 in that physical order. Open a
+   physical cursor and two independent indexed cursors. Physical
+   first returns 30. Ascending first selects 10. Repeated get reads
+   10. In a fresh run first then next then get reads 20.
+2. Seek GE 12 and read 20, then next yields 30. Seek GE 12 again
+   and call next without get. It must still select 30. For 20,
+   EQ, GE and LE select 20, GT selects 30 and LT selects 10.
+   Reverse cursor direction and verify GE 12 still selects 20,
+   next selects 10 and prev returns to 20. Repeat with descending
+   key parts, using an independently sorted sequence.
+3. A clean miss or exhaustion returns ENOENT and clears position.
+   Unpositioned get, next and prev return ENODATA. After a failed
+   find, first still uses the index chosen at open. Cover empty and
+   single-row trees and both ends. Inject I/O errors during movement
+   and get. Preserve the previous position and the original errno.
+4. Verify zero and full length select the same composite key across
+   noncontiguous fields. Reject unsupported prefixes and oversized
+   lengths without movement. Test duplicate-enabled and undefined
+   indexes, early close and EBUSY on closing a borrowed handle.
+5. Pause A at 20. Through handle B insert 25, then add keys
+   above 30 to force a root split
+   before A resumes. B must complete while A is idle. A must still
+   read 20 and advance to 25. Verify both directions after reopen,
+   including read-only access. Do not issue writes during a scan.
+6. Before mutable indexed rows ship, delete 20 and reuse its slot
+   for another key. A stale get must never return the unrelated row.
+   Resume strictly beyond 20. Repeat after a secondary key change.
+7. For comments ordered by (user_id, id), resume with GT (7, 20)
+   over (7, 10), (7, 30), (8, 1). Return (7, 30) and stop before
+   emitting (8, 1). The caller checks user_id. Repeat with the last
+   key of user 7 as the anchor. No prefix search is required.

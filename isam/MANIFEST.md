@@ -2,7 +2,9 @@
 
 ## Start here
 
-**Current:** 0052b. **Next:** 0052c (indexed cursor design).
+**Current:** 0052b code, 0052c design review.
+See [Indexed cursors](DESIGN.md#indexed-cursors-0052c-proposal-for-review)
+and the proposed acceptance cases at the end of REQUIREMENTS.md.
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
