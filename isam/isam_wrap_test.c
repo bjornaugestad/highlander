@@ -191,6 +191,16 @@ static void check_handles(const char *path)
     const struct isam_error *error = isam_last_error(env);
     CHECK(error && error->cause == ENOENT && error->operation == ISAM_IO_OPEN);
     CHECK(error->component == ISAM_COMPONENT_DAT);
+    static const struct isam_table_spec table = {
+        .name = "test", .min_len = 4, .max_len = 4,
+        .indexes[2] = { .flags = ISAM_INDEX_UNIQUE,
+            .parts = {{ .part_len = 4, .key_type = ISAM_KEY_UINT }} }
+    };
+    for (size_t i = 1; i <= 3; i++) {
+        EXPECT_FAILURE(CALLOC, i, ENOMEM, isam_file_build_from_spec(env, &table));
+        CHECK(isam_last_error(env) == NULL);
+    }
+
     EXPECT_FAILURE(CALLOC, 1, ENOMEM, isam_file_open(env, "test"));
     CHECK(isam_last_error(env) == NULL);
 

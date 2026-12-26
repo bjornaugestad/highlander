@@ -11,6 +11,12 @@ struct greeting {
     char text[16];
 };
 
+static const struct isam_table_spec greetings = {
+    .name = "hello",
+    .min_len = sizeof(struct greeting),
+    .max_len = sizeof(struct greeting)
+};
+
 static _Noreturn void die(const char *what)
 {
     assert(what != NULL);
@@ -66,27 +72,20 @@ static struct isam_file *open_files(struct isam_env *env)
 {
     assert(env != NULL);
 
-    const size_t size = sizeof(struct greeting);
-    struct isam_file *file = isam_file_open(env, "hello");
+    struct isam_file *file = isam_file_open(env, greetings.name);
     if (file == NULL) {
         const struct isam_error *error = isam_last_error(env);
         if (errno != ENOENT || !error || error->component != ISAM_COMPONENT_DAT)
             die("isam_file_open");
 
-        struct isam_schema *schema = isam_schema_new(size, size);
-        if (schema == NULL)
-            die("isam_schema_new");
-
-        file = isam_file_build(env, "hello", schema);
+        file = isam_file_build_from_spec(env, &greetings);
         if (file == NULL)
-            die("isam_file_build");
-
-        isam_schema_free(schema);
+            die("isam_file_build_from_spec");
     }
 
     const struct isam_schema *schema = isam_file_get_schema(file);
-    if (isam_schema_get_min_len(schema) != size ||
-        isam_schema_get_max_len(schema) != size) {
+    if (isam_schema_get_min_len(schema) != greetings.min_len ||
+        isam_schema_get_max_len(schema) != greetings.max_len) {
         errno = EINVAL;
         die("unexpected greeting size");
     }

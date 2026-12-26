@@ -6,6 +6,7 @@
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
+#include "isam_key.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include <assert.h>
@@ -356,6 +357,29 @@ struct isam_file *isam_file_build(struct isam_env *p, const char *name,
         return NULL;
     }
 
+    return file;
+}
+
+struct isam_file *isam_file_build_from_spec(struct isam_env *p,
+    const struct isam_table_spec *table)
+{
+    assert(p != NULL);
+    assert(table != NULL);
+    assert(table->name != NULL && *table->name != '\0');
+    assert(table->min_len <= table->max_len);
+
+    isam_env_clear_error(p);
+    struct isam_schema *schema = isam_schema_new(table->min_len, table->max_len);
+    if (schema == NULL)
+        return NULL;
+
+    struct isam_file *file = NULL;
+    if (isam_schema_add_specs(schema, table->indexes))
+        file = isam_file_build(p, table->name, schema);
+
+    int cause = errno;
+    isam_schema_free(schema);
+    errno = cause;
     return file;
 }
 

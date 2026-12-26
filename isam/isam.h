@@ -105,6 +105,23 @@ struct isam_key_part {
  * to clear errno.
  */
 
+/* Optional build input. Zero unused slots. Index IDs may have gaps.
+ * Slot zero is reserved. Fill parts consecutively from position zero.
+ * Use the base key type, descending and byte_order separately.
+ * Zero integer byte_order selects native order at build time.
+ * Part bounds and widths follow isam_schema_add_index_part. */
+struct isam_index_spec {
+    uint32_t flags;
+    struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
+};
+
+struct isam_table_spec {
+    const char *name;
+    size_t min_len;
+    size_t max_len;
+    struct isam_index_spec indexes[ISAM_MAX_INDEXES + 1];
+};
+
 /* Index definitions are owned by the schema object. */
 struct isam_schema *isam_schema_new(size_t min_len, size_t max_len);
 /* Accepts NULL. */
@@ -189,6 +206,11 @@ struct isam_file *isam_file_build(
     struct isam_env *p,
     const char *name,
     const struct isam_schema *schema);
+
+/* Same build contract. Borrow the table only for this call. */
+struct isam_file *isam_file_build_from_spec(
+    struct isam_env *p,
+    const struct isam_table_spec *table);
 
 /* Open uses the same path rules as build, and borrows env until close.
  * Both components must exist with matching record lengths. No shared

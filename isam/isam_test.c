@@ -4072,6 +4072,91 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     puts("ISAM persistent roots, allocator reuse and paired tree checks: OK");
 }
 
+static void check_table_spec(void)
+{
+    static const struct isam_table_spec tables[] = {
+        { .name = "data", .min_len = 8, .max_len = 8,
+          .indexes = {
+              [ISAM_INDEX_PRIMARY] = { .flags = ISAM_INDEX_UNIQUE,
+                  .parts = {{ .part_len = 8, .key_type = ISAM_KEY_UINT }} },
+              [5] = { .flags = ISAM_INDEX_DUPLICATES, .parts = {
+                  { .record_offset = 4, .part_len = 4, .key_type = ISAM_KEY_SINT,
+                    .descending = true, .byte_order = ISAM_KEY_BIG_ENDIAN },
+                  { .part_len = 4, .key_type = ISAM_KEY_BYTES }
+              }}
+          }},
+        { .name = "data", .min_len = 8, .max_len = 8,
+          .indexes[ISAM_MAX_INDEXES] = { .flags = ISAM_INDEX_UNIQUE,
+              .parts = {{ .part_len = 8, .key_type = ISAM_KEY_BYTES }} }}
+    };
+    char dir[] = "./isam-spec-XXXXXX";
+    char base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "spec directory");
+    snprintf(base, sizeof base, "%s/data", dir);
+    snprintf(dat, sizeof dat, "%s/data.dat", dir);
+    snprintf(idx, sizeof idx, "%s/data.idx", dir);
+    struct isam_env *env = isam_env_open(dir);
+    check(env != NULL, "spec environment");
+
+    struct isam_table_spec bad = tables[0];
+    bad.indexes[0] = bad.indexes[1];
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "reserve the physical selector");
+    bad = tables[0];
+    bad.indexes[5].flags = 0;
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "reject parts without index flags");
+    bad = tables[0];
+    bad.indexes[5].parts[2].key_type = ISAM_KEY_BYTES;
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "reject partially initialized part");
+    bad = tables[0];
+    bad.indexes[5].parts[0] = (struct isam_key_part){0};
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "reject gap in composite key");
+    bad.indexes[5].parts[1] = (struct isam_key_part){0};
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "reject empty index");
+
+    for (size_t i = 0; i < sizeof tables / sizeof tables[0]; i++) {
+        struct isam_file *file = isam_file_build_from_spec(env, &tables[i]);
+        check(file && isam_file_close(file), "build and close spec");
+        check(!isam_file_build_from_spec(env, &tables[i]) && errno == EEXIST,
+            "exclusive spec build");
+        struct isam_check_error error;
+        check(isam_check_pair(isam_io_posix_ops(), base, &error) == success,
+            "paired check after spec build");
+        file = isam_file_open(env, tables[i].name);
+        check(file != NULL, "reopen spec");
+        const struct isam_schema *schema = isam_file_get_schema(file);
+        for (uint32_t id = 1; id <= ISAM_MAX_INDEXES; id++) {
+            const struct isam_index_def *index = isam_schema_get_index(schema, id);
+            const struct isam_index_spec *spec = &tables[i].indexes[id];
+            check((index != NULL) == (spec->flags != 0), "sparse index ID");
+            if (!index)
+                continue;
+
+            check(isam_index_def_get_flags(index) == spec->flags &&
+                isam_index_def_get_nparts(index) == (id == 5 ? 2 : 1),
+                "index flags and part count");
+            for (size_t j = 0; j < isam_index_def_get_nparts(index); j++) {
+                const struct isam_key_part *a = isam_index_def_get_part(index, j);
+                const struct isam_key_part *b = &spec->parts[j];
+                check(a->record_offset == b->record_offset &&
+                    a->part_len == b->part_len && a->key_type == b->key_type &&
+                    a->descending == b->descending &&
+                    a->byte_order == (id == 1 ? ISAM_NATIVE_ORDER : b->byte_order),
+                    "persisted spec part");
+            }
+        }
+
+        check(isam_file_close(file) && !unlink(dat) && !unlink(idx),
+            "remove spec files");
+    }
+
+    check(isam_env_close(env) && !rmdir(dir), "remove spec directory");
+}
+
 static void check_stored_definitions(const char *program)
 {
     assert(program != NULL && *program != '\0');
@@ -4305,6 +4390,7 @@ int main(int argc, char *argv[])
     check_definition_bytes();
     check_bad_definition();
     check_definition_slots();
+    check_table_spec();
     check_stored_definitions(argv[0]);
     check_schema_indexes();
     check_schema_index_parts();

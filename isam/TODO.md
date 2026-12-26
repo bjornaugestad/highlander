@@ -352,6 +352,10 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k8a6: Store a generated application ID in each greeting.
       Check stable IDs on update, increasing IDs across reopen and
       physical slot reuse in examples/hello_test.sh (HI-UNIQUE-001).
+- [x] 0051m1: Build from a constant table spec (HI-API-004). See
+      check_table_spec in isam_test.c for sparse IDs and paired checks,
+      check_handles in isam_wrap_test.c for allocation failures and
+      examples/hello.c for a reusable unindexed definition.
 - [ ] Once indexed writes work, make greeting.id a unique primary key
       and demonstrate lookup by application ID.
 - [ ] 0051k8b: Add a representative Beep schema in examples/beep/.

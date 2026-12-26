@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051m. **Next:** 0051k8b (Beep schema).
+**Current:** 0051m1. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
@@ -49,7 +49,8 @@ Build and run from isam/ in a dedicated example directory.
 
 [examples/hello.c](examples/hello.c) includes only isam.h and
 standard headers. Start with greet() for the record operations.
-Use open_files() to open or create the pair. show() checks the
+Use open_files() to open the pair or build it from the static
+greetings table. show() checks the
 text terminator before printing. Store the full record size,
 including unused bytes. The test reopens the file to check deletion.
 Each run prints the application ID and physical slot with both greetings.

@@ -14,6 +14,9 @@
 #error "Unsupported integer byte order"
 #endif
 
+status_t isam_schema_add_specs(struct isam_schema *p,
+    const struct isam_index_spec *indexes);
+
 /* Return -1, 0 or 1. Byte strings need no terminator. */
 int isam_compare_bytes(const void *a, size_t alen, const void *b, size_t blen);
 

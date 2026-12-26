@@ -2934,3 +2934,19 @@ only newly created components. Preserve the first error. A later
 explicit close failure never removes the file. As before, serialize
 creation against other access to the same paths. No atomic creation
 of the pair across crashes is implied.
+
+## Declarative table build (0051m1)
+
+C-ISAM 7.2 describes a key with k_nparts and a bounded array of
+parts. isbuild takes a primary descriptor and isaddindex adds
+secondary keys (8-16 to 8-18 and 2-9). Separate calls allow indexes
+to be added after creation. Here a caller can describe all initial
+indexes together so build can validate them before creating a pair.
+
+Use the existing limits on indexes and parts. Zero-initialized slots
+avoid hand-maintained counts. Index positions preserve persistent IDs
+even across gaps. Parts form a dense prefix because their order
+defines comparison. Expand one table at a time into a temporary
+schema and use the ordinary build path. Callers can keep a static
+array of tables or build schemas incrementally to save space.
+Locks and failure state stay with the open pair in each environment.

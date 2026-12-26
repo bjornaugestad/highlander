@@ -1588,3 +1588,12 @@ failure. Never remove a pre-existing component.
 
 Test immediate CRUD, independent schema lifetime, duplicate names,
 read-only rejection, attachment failures and explicit close errors.
+
+### HI-API-004 Declarative table build (0051m1)
+
+Allow a caller to supply a constant table description to
+isam_file_build_from_spec with the same exclusive creation and
+ownership rules as HI-API-003. Preserve sparse IDs, composite part
+order, direction and integer byte order across close and reopen.
+Reject incomplete definitions with EINVAL before creating files.
+Keep the incremental schema API public.
