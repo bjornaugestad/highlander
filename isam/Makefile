@@ -51,7 +51,7 @@ help.profile       := Profile locks and I/O (MT_SYNC=fsync, fdatasync or none)
 help.profile-scale := Profile mixed CRUD with 1, 2, 4, 8, 16 and 32 workers
 help.run-benchmark := Run the benchmark with the selected build
 help.sanitize      := Run tests with AddressSanitizer and UBSan
-help.toolcheck     := Run debug, release, sanitizer and Valgrind tests
+help.toolcheck     := Run debug, release and sanitizer tests
 help.valgrind      := Run debug tests under Valgrind Memcheck
 
 help:
@@ -180,7 +180,6 @@ toolcheck:
 	$(MAKE) check BUILD=debug
 	$(MAKE) check BUILD=release
 	$(MAKE) sanitize
-	$(MAKE) valgrind
 
 coverage:
 	rm -rf .build/gcc/coverage

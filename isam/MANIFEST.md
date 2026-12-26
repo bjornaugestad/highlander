@@ -335,10 +335,11 @@ assertions for caller bugs, normal failures for external input
 and I/O, and release-active test checks.
 
 From isam/, use make check for a quick GCC debug run. For patch
-verification use make toolcheck. It runs debug, release, ASan with
-UBSan and Valgrind for one toolchain (GCC by default). Use make
+verification use make toolcheck. It runs debug, release and combined
+ASan/UBSan tests for one toolchain (GCC by default). Use make
 toolcheck TOOLCHAIN=clang for Clang alone. The optional make
-fullcheck runs both toolchains and stops on failure.
+fullcheck runs both toolchains and stops on failure. Run make
+valgrind separately when needed.
 
 The regular suite runs isam_error_test for independent worker
 diagnostics, short transfers and failure during cleanup.
@@ -419,7 +420,7 @@ from other jobs building the same configuration.
 
 ### Worker profiles (0051k5, 0051k6)
 
-    make -s -j8 BUILD=release profile MT_SYNC=fsync
+    make -s BUILD=release profile MT_SYNC=fsync
     make -s BUILD=release profile MT_SYNC=fdatasync
     make -s BUILD=release profile MT_SYNC=none
     make -s BUILD=release profile-scale MT_OPERATIONS=100000

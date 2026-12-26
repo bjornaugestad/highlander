@@ -169,6 +169,9 @@ layers merely because the manual describes an optional facility.
   check, apply, diff check and test commands grouped in parentheses
   with "|& tee x". Leave the clipboard untouched. Supply a
   separate git add/commit/push command with the patch number.
+- Respect the caller's MAKEFLAGS. Leave job counts to the user.
+  Keep Valgrind out of toolcheck and fullcheck. Leave make valgrind
+  for the user to run locally when needed.
 - Supply make toolcheck for routine verification with one toolchain
   (GCC by default). Use make check for a quick debug run and make
   fullcheck for the optional GCC and Clang matrix. Report unavailable
