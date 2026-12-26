@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k8a3. **Next:** 0051k8a4 (hello error handling).
+**Current:** 0051k8a4. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 Disk formats are unchanged. Fixed-length calls now infer the size
 from the open file. Update callers and rebuild them.
@@ -38,16 +38,16 @@ from the allocator to a standalone release and Beep trials.
 
 ### First example (0051k8a)
 
-Build and run from isam/ with an unused directory name.
+Build and run from isam/ in a dedicated example directory.
 
     make hello bcheck
-    mkdir demo
+    mkdir -p demo
     .build/gcc/debug/hello demo
     .build/gcc/debug/bcheck demo/hello
 
 [examples/hello.c](examples/hello.c) includes only isam.h and
 standard headers. Start with greet() for the record operations.
-Use open_files() for exclusive creation and open. show() only
+Use open_files() to open or create the pair. show() only
 prints a bounded, terminated string. Store the full record size,
 including unused bytes. The test reopens the file to check deletion.
 The example reads back "Hello, world!" and then "Hello, boa!".
@@ -61,10 +61,14 @@ passes the returned slot number explicitly to get, update and
 delete. The file has no indexes and needs no cursor.
 
 The program leaves hello.dat and hello.idx for inspection.
-A second invocation in the same directory must fail at creation.
-make check runs examples/hello_test.sh in a temporary directory,
-checks the greetings and the pair, and compares both files byte
-for byte after the rejected second run.
+Run it again in the same directory. Like isopen (8-44), open
+uses an existing file. If the data file is missing, try exclusive
+creation. Never replace a surviving component. Check the record size
+before CRUD. Size alone cannot identify an application schema.
+The example reports the failing operation and exits on errors.
+make check runs examples/hello_test.sh with a live row across runs,
+checks the greetings and bcheck, and rejects incomplete pairs and
+wrong-sized records without changing the existing bytes.
 
 ### Fixed stack tops (0051k7b)
 

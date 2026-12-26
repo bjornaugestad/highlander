@@ -1,4 +1,4 @@
-/* Run once in a fresh directory. The files remain for inspection. */
+/* Run in a dedicated directory. The files can be reused. */
 #include "isam.h"
 #include <assert.h>
 #include <stdio.h>
@@ -9,17 +9,28 @@ struct greeting {
     char text[16];
 };
 
-static status_t show(const struct greeting *p)
+static _Noreturn void die(const char *what)
+{
+    assert(what != NULL);
+
+    perror(what);
+    exit(EXIT_FAILURE);
+}
+
+static void show(const struct greeting *p)
 {
     assert(p != NULL);
 
-    if (!memchr(p->text, '\0', sizeof p->text))
-        return fail(EIO);
+    if (!memchr(p->text, '\0', sizeof p->text)) {
+        errno = EIO;
+        die("unterminated greeting");
+    }
 
-    return puts(p->text) == EOF ? failure : success;
+    if (puts(p->text) == EOF)
+        die("puts");
 }
 
-static status_t greet(struct isam_file *file)
+static void greet(struct isam_file *file)
 {
     assert(file != NULL);
 
@@ -27,19 +38,22 @@ static status_t greet(struct isam_file *file)
     uint64_t id;
 
     if (!isam_record_insert(file, &row, &id))
-        return failure;
+        die("isam_record_insert");
 
-    if (!isam_record_get(file, id, &row) || !show(&row))
-        return failure;
+    if (!isam_record_get(file, id, &row))
+        die("isam_record_get");
 
+    show(&row);
     row = (struct greeting){ "Hello, boa!" };
     if (!isam_record_update(file, id, &row))
-        return failure;
+        die("isam_record_update");
 
-    if (!isam_record_get(file, id, &row) || !show(&row))
-        return failure;
+    if (!isam_record_get(file, id, &row))
+        die("isam_record_get");
 
-    return isam_record_delete(file, id);
+    show(&row);
+    if (!isam_record_delete(file, id))
+        die("isam_record_delete");
 }
 
 static struct isam_file *open_files(struct isam_env *env)
@@ -47,19 +61,33 @@ static struct isam_file *open_files(struct isam_env *env)
     assert(env != NULL);
 
     const size_t size = sizeof(struct greeting);
-    struct isam_schema *schema = isam_schema_new(size, size);
-    if (schema == NULL)
-        return NULL;
+    struct isam_file *file = isam_file_open(env, "hello");
+    if (file == NULL) {
+        const struct isam_error *error = isam_last_error(env);
+        if (errno != ENOENT || !error || error->component != ISAM_COMPONENT_DAT)
+            die("isam_file_open");
 
-    status_t created = isam_file_create(env, "hello", schema);
-    int cause = errno;
-    isam_schema_free(schema);
-    if (!created) {
-        errno = cause;
-        return NULL;
+        struct isam_schema *schema = isam_schema_new(size, size);
+        if (schema == NULL)
+            die("isam_schema_new");
+
+        if (!isam_file_create(env, "hello", schema))
+            die("isam_file_create");
+
+        isam_schema_free(schema);
+        file = isam_file_open(env, "hello");
+        if (file == NULL)
+            die("isam_file_open");
     }
 
-    return isam_file_open(env, "hello");
+    const struct isam_schema *schema = isam_file_get_schema(file);
+    if (isam_schema_get_min_len(schema) != size ||
+        isam_schema_get_max_len(schema) != size) {
+        errno = EINVAL;
+        die("unexpected greeting size");
+    }
+
+    return file;
 }
 
 int main(int argc, char **argv)
@@ -70,30 +98,19 @@ int main(int argc, char **argv)
     }
 
     struct isam_env *env = isam_env_open(argv[1]);
-    if (env == NULL) {
-        perror("isam_env_open");
-        return EXIT_FAILURE;
-    }
+    if (env == NULL)
+        die("isam_env_open");
 
     struct isam_file *file = open_files(env);
-    status_t ok = failure;
-    if (file == NULL)
-        perror("open_files");
-    else {
-        ok = greet(file);
-        if (!ok)
-            perror("greet");
+    greet(file);
+    if (!isam_file_close(file))
+        die("isam_file_close");
 
-        if (!isam_file_close(file)) {
-            perror("isam_file_close");
-            ok = failure;
-        }
-    }
+    if (!isam_env_close(env))
+        die("isam_env_close");
 
-    if (!isam_env_close(env)) {
-        perror("isam_env_close");
-        ok = failure;
-    }
+    if (fflush(stdout) == EOF)
+        die("fflush");
 
-    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    return EXIT_SUCCESS;
 }

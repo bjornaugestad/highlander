@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 See [Start here](MANIFEST.md#start-here) for the handoff.
-For 0051k8a4 simplify error handling in examples/hello.c.
+For 0051k8b under ISAM-04, define the representative Beep schema.
 See Fixed stack tops in DESIGN.md for the implemented format.
 ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
@@ -343,7 +343,9 @@ bcheck coverage and corruption tests with each persistent structure.
       and the public example. Run make fullcheck and the benchmark.
 - [x] 0051k8a3: Adopt HI-API-002 for fixed records and cursors.
       See isam_handles_test.c and check_record_get() in isam_test.c.
-- [ ] 0051k8a4: Use die() in hello and close explicitly on success.
+- [x] 0051k8a4: Reopen hello, use die() and close explicitly on success.
+      Test repeated runs, existing rows, incomplete pairs and schema size
+      in examples/hello_test.sh.
 - [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
       Use only the public isam.h API and standard C/POSIX facilities.
       Keep libisam independent of Beep and Berkeley DB. Add users.c
