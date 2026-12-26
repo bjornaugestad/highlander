@@ -33,13 +33,18 @@ ifneq ($(filter check toolcheck fullcheck sanitize valgrind,$(MAKECMDGOALS)),)
 .SILENT:
 endif
 
-targets := all bcheck benchmark check clean coverage fullcheck help \
+targets := all bcheck benchmark check clean coverage fullcheck hello help \
     mtmulti mtprobe mtstress profile profile-scale run-benchmark sanitize toolcheck valgrind
 
 .PHONY: $(targets)
 all: $(out)/libisam.a $(out)/bcheck
 
 bcheck: $(out)/bcheck
+
+hello: $(out)/hello
+
+$(out)/hello: examples/hello.c isam.h $(out)/libisam.a
+	$(CC) $(CPPFLAGS) -I. $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 help.all           := Build libisam.a and bcheck (default)
 help.bcheck        := Build the read-only consistency checker
@@ -48,6 +53,7 @@ help.check         := Run tests quietly, report failures (make -k to continue)
 help.clean         := Remove all build artifacts
 help.coverage      := Run tests and report GCC code coverage
 help.fullcheck     := Run toolcheck with both GCC and Clang
+help.hello         := Build the fixed-length CRUD example
 help.help          := List targets and their descriptions
 help.mtmulti       := Exercise concurrent access to four tables (MT_JITTER=1 optional)
 help.mtprobe       := Test lock contention, cursors and ID allocation
@@ -217,9 +223,9 @@ tests := isam_test isam_stack_test isam_node_test isam_leaf_test \
     isam_error_test isam_handles_test isam_mt_test isam_mt_stress \
     isam_mt_multi isam_profile_test
 cases := $(addprefix run-,$(tests)) run-scale run-stress run-fsync \
-    run-fdatasync run-none run-bcheck
+    run-fdatasync run-none run-bcheck run-hello
 
-check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck)
+check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck hello)
 	$(MAKE) --no-print-directory run-suite
 
 .PHONY: run-suite $(cases)
@@ -232,6 +238,7 @@ run-stress: command = $(runner) $(out)/profile_stress 8 512 42 0
 run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
 run-fdatasync run-none: command = MT_SYNC=$(@:run-%=%) $(runner) $(out)/profile_multi 4 42 0
 run-bcheck: command = sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
+run-hello: command = sh examples/hello_test.sh $(out)/hello $(out)/bcheck $(runner)
 
 # Preserve stderr, including sanitizer diagnostics. Replay stdout on failure.
 $(addprefix run-,$(tests)): command = $(runner) $(out)/$(@:run-%=%) $(args)

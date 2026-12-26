@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k7d. **Next:** 0051k8 (public examples).
+**Current:** 0051k8a. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The .dat format and public API are unchanged.
 
@@ -34,6 +34,33 @@ from the allocator to a standalone release and Beep trials.
    affected pair. Preserve errno and copy isam_last_error(env)
    immediately. A clean structural check cannot establish that a
    payload update completed. There is no rollback or recovery yet.
+
+### First example (0051k8a)
+
+Build and run from isam/ with an unused directory name.
+
+    make hello bcheck
+    mkdir demo
+    .build/gcc/debug/hello demo
+    .build/gcc/debug/bcheck demo/hello
+
+[examples/hello.c](examples/hello.c) includes only isam.h and
+standard headers. Start with greet() for the record operations.
+The example reads back "Hello, world!" and then "Hello, boa!".
+After deletion, reading the same slot must fail with ENOENT.
+The slot may be reused. Deleted payload bytes can remain on disk.
+
+As with C-ISAM isbuild and iswrite (8-16 and 8-68), the application
+defines a file and writes a record. Here creation and open are
+separate. Equal schema lengths specify a fixed record. The caller
+passes the returned slot number explicitly to get, update and
+delete. The file has no indexes and needs no cursor.
+
+The program leaves hello.dat and hello.idx for inspection.
+A second invocation in the same directory must fail at creation.
+make check runs examples/hello_test.sh in a temporary directory,
+checks the greetings and the pair, and compares both files byte
+for byte after the rejected second run.
 
 ### Fixed stack tops (0051k7b)
 
@@ -143,7 +170,7 @@ transaction commits or justify changing the sync policy.
 
 ### After the allocator
 
-1. **0051k8 and 0051k9.** Start examples/ with fixed-length CRUD
+1. **0051k8 and 0051k9.** Extend examples/ with fixed-length CRUD
    and a small Beep schema. Use the public API alone. Consult
    [Beep's schema](../beep/schema.md) for realistic workloads.
    Add indexed examples as the calls become available. Evaluate

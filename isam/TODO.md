@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 See [Start here](MANIFEST.md#start-here) for the handoff.
-For 0051k8 under ISAM-04, start examples/ with fixed-length CRUD.
+For 0051k8b under ISAM-04, define the representative Beep schema.
 See Fixed stack tops in DESIGN.md for the implemented format.
 ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
@@ -337,11 +337,13 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k7d: Compare call counts and latch times with 0051k6.
       See Allocator measurements in MANIFEST.md for workloads,
       sync controls, results and limitations.
-- [ ] 0051k8: Start examples/ with hello.c and a representative
-      Beep schema in examples/beep/. Use only the public isam.h
-      API and standard C/POSIX facilities. Keep libisam independent
-      of Beep and Berkeley DB. Add users.c and comments.c as indexed
-      operations become available. Grow the Beep example with
+- [x] 0051k8a: Build examples/hello.c with make hello. Test CRUD,
+      ENOENT after delete, bcheck and exclusive creation in make check.
+- [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
+      Use only the public isam.h API and standard C/POSIX facilities.
+      Keep libisam independent of Beep and Berkeley DB. Add users.c
+      and comments.c as indexed operations become available. Grow
+      the Beep example with
       seeded data, CRUD, transactions and benchmarks over time.
 - [ ] 0051k9: Evaluate block reservation of unique application IDs
       per logical file, shared across worker handles. Persist the
