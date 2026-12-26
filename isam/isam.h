@@ -265,7 +265,7 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first);
 /* Record IDs may be reused after deletion. Indexed insert requires
  * all indexes to be unique and each key to fit in 240 bytes. Return
  * EEXIST before writing for a duplicate, E2BIG for a wider key.
- * Duplicate-enabled indexes and indexed update or delete remain
+ * Duplicate-enabled indexes and indexed update or slot delete remain
  * unsupported (ENOTSUP). Physical reads remain available. */
 /*
  * All fixed-length transfers use the open file record size. The caller
@@ -336,8 +336,8 @@ status_t isam_tx_record_update(
     const void *src);
 
 /*
- * Delete a live fixed-length record by marking the slot deleted and
- * pushing its ID onto the free list. Payload bytes remain readable in
+ * Unindexed files only. Mark the live slot deleted and push
+ * its ID onto the free list. Payload bytes remain readable in
  * the raw file until reuse. Absent or deleted IDs return ENOENT.
  * Invalid geometry or state returns EIO. A failed free-list update
  * can leave an unlisted deleted slot. No rollback or sync is guaranteed.
@@ -345,6 +345,12 @@ status_t isam_tx_record_update(
 status_t isam_record_delete(
     struct isam_file *p,
     uint64_t record_id);
+
+/* Delete by complete unique primary key in a record buffer. Ignore
+ * other fields. Remove every index entry under the same write lock.
+ * Missing primary: EINVAL. Missing row: ENOENT. Only unique indexes
+ * up to 240 bytes are supported. No rollback or sync guarantee. */
+status_t isam_record_delete_key(struct isam_file *p, const void *record);
 
 status_t isam_tx_record_delete(
     struct isam_txn *p,
@@ -379,7 +385,9 @@ status_t isam_cursor_start(
  * Keyed operations on physical cursors return ENOTSUP. A search miss or
  * exhaustion gives ENOENT and clears the position. Deleted physical slots
  * give ENOENT on CURR and remain anchors for movement. Reuse is
- * visible between calls. I/O errors preserve the position.
+ * visible between calls. Indexed CURR returns ENOENT for a missing
+ * key or changed slot. Keep the anchor for NEXT and PREV. Identical
+ * key and slot reuse cannot be detected. I/O errors preserve position.
  * Supply a full record buffer. Discard its contents on read error.
  * out_record_id may be NULL and is only written on success. */
 status_t isam_cursor_read(

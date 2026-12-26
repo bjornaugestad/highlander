@@ -4189,6 +4189,128 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     puts("ISAM persistent roots, allocator reuse and paired tree checks: OK");
 }
 
+static void check_deleted_anchor(struct isam_file *file, struct isam_file *other)
+{
+    assert(file != NULL && other != NULL && file != other);
+
+    struct isam_cursor *a = isam_cursor_open(file, 64);
+    struct isam_cursor *b = isam_cursor_open(file, 64);
+    struct isam_cursor *pending = isam_cursor_open(file, 64);
+    char row[2] = { '?', 'b' };
+    uint64_t slot = 0;
+    check(a && b && pending &&
+        isam_cursor_read(a, row, &slot, ISAM_FIRST) && slot == 1 &&
+        isam_cursor_read(b, row, &slot, ISAM_NEXT) == failure && errno == ENODATA,
+        "independent cursors before delete");
+    row[1] = 'b';
+    check(isam_cursor_read(b, row, &slot, ISAM_EQ) && slot == 2 &&
+        isam_cursor_start(pending, row, 0, ISAM_EQ), "position on B");
+    check(isam_record_delete_key(other, "2a") &&
+        !isam_record_delete_key(other, "2b") && errno == ENOENT &&
+        !isam_record_get(file, 2, row) && errno == ENOENT,
+        "delete B using primary only");
+    check(!isam_cursor_read(b, row, &slot, ISAM_CURR) && errno == ENOENT &&
+        slot == 2 && isam_cursor_read(b, row, &slot, ISAM_PREV) && slot == 1,
+        "missing CURR retains anchor for PREV");
+    check(isam_cursor_read(a, row, &slot, ISAM_NEXT) && slot == 3 &&
+        isam_cursor_read(pending, row, &slot, ISAM_NEXT) && slot == 3,
+        "skip deleted neighbor and pending hit");
+    check(isam_record_insert(other, "4b", &slot) && slot == 2 &&
+        isam_cursor_read(a, row, &slot, ISAM_PREV) && slot == 2 &&
+        isam_cursor_start(pending, row, 0, ISAM_EQ), "reuse B");
+    check(isam_record_delete_key(other, "4?") &&
+        isam_record_insert(other, "5d", &slot) && slot == 2 &&
+        isam_record_insert(other, "6b", &slot) && slot == 4,
+        "same secondary in different slot");
+    slot = 999;
+    check(!isam_cursor_read(a, row, &slot, ISAM_CURR) && errno == ENOENT &&
+        slot == 999 && isam_cursor_read(a, row, &slot, ISAM_NEXT) && slot == 3 &&
+        isam_cursor_read(pending, row, &slot, ISAM_PREV) && slot == 1,
+        "skip replacement in both directions");
+    check(isam_cursor_read(a, row, &slot, ISAM_PREV) && slot == 4 &&
+        isam_record_delete_key(other, "6?") &&
+        isam_record_insert(other, "7b", &slot) && slot == 4 &&
+        isam_cursor_read(a, row, &slot, ISAM_CURR) && !memcmp(row, "7b", 2),
+        "identical key and slot reuse is visible");
+    check(isam_cursor_close(a) && isam_cursor_close(b) &&
+        isam_cursor_close(pending), "close delete cursors");
+}
+
+static void check_key_delete(void)
+{
+    static const struct isam_table_spec spec = {
+        .name = "names", .min_len = 2, .max_len = 2,
+        .indexes = {
+            [1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .part_len = 1, .key_type = ISAM_KEY_BYTES
+            }}},
+            [64] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .record_offset = 1, .part_len = 1, .key_type = ISAM_KEY_BYTES
+            }}}
+        }
+    };
+    char dir[] = "./isam-delete-key-XXXXXX", base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "delete directory");
+    snprintf(base, sizeof base, "%s/names", dir);
+    snprintf(dat, sizeof dat, "%s/names.dat", dir);
+    snprintf(idx, sizeof idx, "%s/names.idx", dir);
+    struct isam_env *env = isam_env_new();
+    struct insert_fixture io = { .max_write = 997 };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &io;
+    ops.read_at = update_fixture_read;
+    ops.write_at = insert_fixture_write;
+    check(env != NULL, "delete environment");
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_bind(env, dir) == success, "bind delete environment");
+
+    /* Each three-entry tree rewrites one leaf before the slot and stack. */
+    const size_t page = ISAM_IDX_PAGE_SIZE;
+    const size_t budgets[] = { SIZE_MAX, 0, 7, page, page + 7,
+        2 * page, 2 * page + 1, 2 * page + 8 };
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        io.budget = SIZE_MAX;
+        struct isam_file *file = isam_file_build_from_spec(env, &spec);
+        struct isam_file *other = isam_file_open(env, spec.name);
+        uint64_t slot;
+        check(file && other && isam_record_insert(file, "1a", &slot) &&
+            isam_record_insert(file, "2b", &slot) &&
+            isam_record_insert(file, "3c", &slot), "seed delete pair");
+        size_t writes = io.writes;
+        io.read_error = EACCES;
+        check(!isam_record_delete_key(file, "2?") && errno == EACCES &&
+            io.writes == writes, "preflight failure does not write");
+        io.read_error = 0;
+        io.budget = budgets[i];
+        if (i == 0) {
+            check_deleted_anchor(file, other);
+        } else {
+            check(!isam_record_delete_key(file, "2?") && errno == ENOSPC &&
+                io.budget == 0, "original delete error");
+            char row[2];
+            check(!isam_record_get(other, 1, row) && errno == EIO &&
+                !isam_record_delete_key(file, "1?") && errno == EIO &&
+                !isam_file_open(env, spec.name) && errno == EIO,
+                "stop active pair after failed delete");
+        }
+
+        check(isam_file_close(other) && isam_file_close(file), "close delete pair");
+        if (i == 0) {
+            struct isam_check_error error;
+            check(isam_check_pair(&ops, base, &error) == success, "check reuse");
+            file = isam_file_open(env, spec.name);
+            char row[2] = { '?', 'b' };
+            check(file && isam_record_find(file, 64, row, &slot) && slot == 4 &&
+                row[0] == '7' && isam_file_close(file), "reopen after reuse");
+        }
+
+        check(!unlink(dat) && !unlink(idx), "discard delete fixture");
+    }
+
+    check(isam_env_unbind(env) && !rmdir(dir), "close delete directory");
+    isam_env_free(env);
+}
+
 static void check_vote_insert(void)
 {
     static const struct isam_table_spec votes = {
@@ -4232,7 +4354,14 @@ static void check_vote_insert(void)
         slot == 1 && !memcmp(vote, "cc+", 3), "missing composite pair");
     check(!isam_record_update(file, 1, "ab-") && errno == ENOTSUP &&
         !isam_record_delete(file, 1) && errno == ENOTSUP,
-        "keep indexed update and delete disabled");
+        "keep indexed update and slot delete disabled");
+    check(isam_record_delete_key(file, "ab?") &&
+        !isam_record_delete_key(file, "ab+") && errno == ENOENT,
+        "delete by composite primary ignores payload");
+    memcpy(vote, "ab?", 3);
+    check(!isam_record_find(file, 2, vote, &slot) && errno == ENOENT &&
+        isam_record_get(file, 2, vote) && !memcmp(vote, "ac+", 3),
+        "remove only the matching vote");
     struct isam_check_error error;
     check(isam_file_close(file) && isam_check_pair(isam_io_posix_ops(), base,
         &error) && !unlink(dat) && !unlink(idx), "verify both vote orders");
@@ -4240,6 +4369,8 @@ static void check_vote_insert(void)
     struct isam_table_spec secondary = votes;
     secondary.indexes[1] = (struct isam_index_spec){0};
     file = isam_file_build_from_spec(env, &secondary);
+    check(file && !isam_record_delete_key(file, "ab+") && errno == EINVAL,
+        "delete needs a primary");
     check(file && isam_record_insert(file, "ab+", &slot) &&
         !isam_record_insert(file, "ab-", &slot) && errno == EEXIST &&
         isam_file_close(file) && isam_check_pair(isam_io_posix_ops(), base,
@@ -4251,6 +4382,8 @@ static void check_vote_insert(void)
     wide.indexes[2].parts[0].key_type = ISAM_KEY_BYTES;
     unsigned char record[241] = {0};
     file = isam_file_build_from_spec(env, &wide);
+    check(file && !isam_record_delete_key(file, record) && errno == E2BIG,
+        "wide delete");
     slot = 999;
     check(file && !isam_record_find(file, 2, record, &slot) &&
         errno == E2BIG && slot == 999, "wide lookup");
@@ -4468,6 +4601,8 @@ static void check_unique_insert(void)
     check(isam_env_unbind(env) && isam_env_bind_readonly(env, dir),
         "reopen users read-only");
     file = isam_file_open(env, "users");
+    check(file && !isam_record_delete_key(file, &row) && errno == EROFS,
+        "read-only key delete");
     by_name = isam_cursor_open(file, 64);
     check(by_name != NULL, "reopen descending cursor");
     for (uint64_t i = 620; i > 0; i--)
@@ -4500,6 +4635,9 @@ static void check_unique_insert(void)
     by_name = isam_cursor_open(file, 64);
     check(by_name && !isam_cursor_read(by_name, &row, &slot, ISAM_LAST) &&
         errno == EIO && slot == 888 && isam_cursor_close(by_name), "stale cursor hit");
+    row = (struct user){ .id = 1 };
+    check(!isam_record_delete_key(file, &row) && errno == EIO &&
+        fixture.writes == writes_before, "reject stale secondary before writes");
     row = (struct user){ .name = "boa" };
     check(file && !isam_record_find(file, 64, &row, &slot) && errno == EIO &&
         slot == 888 && isam_file_close(file), "reject mismatched key");
@@ -4668,8 +4806,24 @@ static void check_prefix_runs(void)
         isam_cursor_read(p, &row, NULL, ISAM_NEXT) && row.marker == 255 &&
         isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.marker == 256,
         "strict upper bound inside descending part");
+    for (int16_t group = -1; group <= 1; group++) {
+        for (uint16_t i = 0; i < 512; i++) {
+            row = (struct member){ .group = group };
+            row.name[236] = (unsigned char)(i >> 8);
+            row.name[237] = (unsigned char)(i & 255);
+            check(isam_record_delete_key(file, &row) == success, "drain prefix tree");
+        }
+    }
+
+    check(!isam_cursor_read(p, &row, NULL, ISAM_FIRST) && errno == ENOENT &&
+        isam_record_insert(file, &row, &slot) && slot == 1536 &&
+        isam_cursor_read(p, &row, NULL, ISAM_LAST), "recreate root and reuse slot");
     check(isam_cursor_close(p) && isam_file_close(file) && isam_env_close(env),
         "close prefix file");
+    struct isam_check_error error;
+    snprintf(path, sizeof path, "%s/members", dir);
+    check(isam_check_pair(isam_io_posix_ops(), path, &error) == success,
+        "check contracted tree and record stack");
     snprintf(path, sizeof path, "%s/members.dat", dir);
     check(!unlink(path), "remove prefix data");
     snprintf(path, sizeof path, "%s/members.idx", dir);
@@ -4732,9 +4886,13 @@ static void check_table_spec(void)
             "paired check after spec build");
         file = isam_file_open(env, tables[i].name);
         check(file != NULL, "reopen spec");
-        if (i == 0)
+        if (i == 0) {
+            unsigned char key[8] = {0};
+            check(!isam_record_delete_key(file, key) && errno == ENOTSUP,
+                "duplicate delete deferred");
             check(!isam_cursor_open(file, 5) && errno == ENOTSUP,
                 "duplicate cursor deferred");
+        }
 
         const struct isam_schema *schema = isam_file_get_schema(file);
         for (uint32_t id = 1; id <= ISAM_MAX_INDEXES; id++) {
@@ -5006,6 +5164,7 @@ int main(int argc, char *argv[])
     check_comment_cursor();
     check_prefix_runs();
     check_vote_insert();
+    check_key_delete();
     check_table_spec();
     check_stored_definitions(argv[0]);
     check_schema_indexes();

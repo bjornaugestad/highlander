@@ -204,7 +204,21 @@ static status_t indexed_locked(struct isam_cursor *p, const void *query,
         return failure;
 
     uint64_t id;
-    if (!isam_tree_select(&tree, key, seek, prefix, match, &id)) {
+    status_t hit = isam_tree_select(&tree, key, seek, prefix, match, &id);
+    if (reread && (!hit || id != p->record_id)) {
+        if (!hit && (errno != ENOENT || isam_io_pending()))
+            return failure;
+
+        /* Missing or replaced. CURR leaves the movement anchor intact.
+         * First NEXT/PREV after start resumes beyond the vanished hit. */
+        if (mode == ISAM_CURR)
+            return fail(ENOENT);
+
+        seek = mode == ISAM_NEXT ? ISAM_SEEK_GT : ISAM_SEEK_LT;
+        hit = isam_tree_select(&tree, key, seek, NULL, match, &id);
+    }
+
+    if (!hit) {
         if (errno == ENOENT && !isam_io_pending()) {
             p->record_id = 0;
             p->pending = false;
@@ -212,9 +226,6 @@ static status_t indexed_locked(struct isam_cursor *p, const void *query,
 
         return failure;
     }
-
-    if (reread && id != p->record_id)
-        return fail(EIO);
 
     if (record && !isam_read_hit_locked(file, def, match, id, record))
         return failure;

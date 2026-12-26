@@ -740,6 +740,58 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
     check_pair("stack");
 }
 
+static void *replace_user(void *arg)
+{
+    assert(arg != NULL);
+
+    struct worker *p = arg;
+    uint64_t slot;
+    meet(p);
+    CHECK(isam_record_delete_key(p->file, "42??"));
+    CHECK(isam_record_insert(p->file, "97zz", &slot) && slot == 1);
+    meet(p);
+    return NULL;
+}
+
+static void check_stale_delete(struct isam_env *env)
+{
+    assert(env != NULL);
+
+    static const struct isam_table_spec users = {
+        .name = "users", .min_len = 4, .max_len = 4,
+        .indexes = {
+            [1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .part_len = 2, .key_type = ISAM_KEY_BYTES
+            }}},
+            [64] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .record_offset = 2, .part_len = 2, .key_type = ISAM_KEY_BYTES
+            }}}
+        }
+    };
+    struct isam_file *file = isam_file_build_from_spec(env, &users);
+    struct worker writer = { .file = isam_file_open(env, users.name) };
+    CHECK(file && writer.file);
+    THREAD(pthread_barrier_init(&writer.gate, NULL, 2));
+    uint64_t slot;
+    CHECK(isam_record_insert(file, "42aa", &slot) && slot == 1);
+    pthread_t thread;
+    THREAD(pthread_create(&thread, NULL, replace_user, &writer));
+    char row[4] = "42";
+    CHECK(isam_record_find(file, 1, row, &slot) && slot == 1);
+    meet(&writer);
+    meet(&writer);
+    CHECK(!isam_record_delete_key(file, row) && errno == ENOENT);
+    CHECK(!memcmp(row, "42aa", 4));
+    CHECK(!isam_record_find(file, 64, row, &slot) && errno == ENOENT);
+    CHECK(isam_record_get(file, 1, row) && !memcmp(row, "97zz", 4));
+    CHECK(isam_record_find(file, 1, row, &slot) && slot == 1);
+    CHECK(isam_record_find(file, 64, row, &slot) && slot == 1);
+    THREAD(pthread_join(thread, NULL));
+    THREAD(pthread_barrier_destroy(&writer.gate));
+    CHECK(isam_file_close(writer.file) && isam_file_close(file));
+    check_pair(users.name);
+}
+
 int main(void)
 {
     alarm(60);
@@ -756,6 +808,7 @@ int main(void)
     THREAD(pthread_barrier_init(&a.gate, NULL, 2));
     isam_env_set_io_ops(env, &ops);
     CHECK(isam_env_bind(env, directory));
+    check_stale_delete(env);
     CHECK(build_and_close(env, "data", schema));
     CHECK(build_and_close(env, "other", schema));
     CHECK(isam_file_bind(a.file, env, "data"));

@@ -3134,8 +3134,8 @@ children without inventing a sentinel for arbitrary collations.
 Start copies the hit without fetching data. Read validates the live
 slot and its extracted key before publishing a position. No page or
 lock survives the call. Inserts may split the root between calls.
-Indexed update and deletion remain disabled. Revisit missing anchors
-before enabling those mutations.
+At 0052d indexed update and deletion were disabled. See 0052f
+for missing anchors after deletion.
 
 ### Castle Bravo traversal (0052d1)
 
@@ -3184,3 +3184,23 @@ used 4097 read locks and 8193 fstat calls. Primary forward and reverse
 used 24580 and 24850 pread calls, secondary 28677 and 29247. Both
 builds gave these counts. Tree shape can vary with writer scheduling.
 These are call counts for full scans, not timings of prefix searches.
+
+### Indexed deletion (0052f)
+
+Follow isdelete (C-ISAM 7.2, 8-26) under one pair write lock.
+The key identifies the target when the call runs. Using a previously
+observed slot could delete its new occupant. Keep isdelrec-style
+deletion restricted to unindexed tables. Do not require a surrogate
+ID: a composite primary works as well. Use the stored row, never
+caller-supplied secondary fields, to verify and remove entries.
+Keep the original bytes through removal, then mark and push as in
+0029a. As with insert, WAL and rollback remain future work. A failed
+write stops ordinary access on the active pair, not across reopen.
+
+Manual pages 1-37, 4-11, 8-25 to 8-26 and C-3 describe space reuse,
+locking and absent current records. They do not promise detection
+of identical key and slot reuse on unlocked reads. Our cursors retain
+no lock across calls. Preserve the selected key as a movement anchor
+when the current pair disappears. A pending NEXT or PREV skips a
+missing or replaced pair. The new occupant can still be observed if
+both key and slot match. Use permanent application keys for identity.

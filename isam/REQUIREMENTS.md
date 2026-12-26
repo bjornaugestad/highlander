@@ -185,8 +185,8 @@ from isrewrec because Beep references stable application keys.
 Reject a unique collision on the last index before changing anything.
 Test: Repeat after reopen and slot reuse. Compare every ordered
 sequence with live records and run bcheck. See HI-KEY-008.
-Status: 0052a supports insert for unique indexes. Indexed update
-and delete still return ENOTSUP.
+Status: Unique indexes support insert and primary-key deletion.
+Indexed update and physical deletion by slot still return ENOTSUP.
 
 ### HI-IDX-005 — stop ordinary access after possible corruption
 
@@ -1057,7 +1057,7 @@ primary and secondary-only cases. Check failed writes and cleanup,
 corrupt definitions, the reserved tail and retry after failed open.
 Both checkers must reject malformed definitions with EIO.
 
-Indexed update, delete and insert with duplicate-enabled indexes
+Indexed update, indexed deletion by slot and mutations on duplicate indexes
 return ENOTSUP without writes or a published ID. For unique indexes,
 reject duplicate keys with EEXIST before writing. Keep the file
 usable. Application IDs remain independent.
@@ -1732,3 +1732,26 @@ Test EQ and GE at the first matching prefix, GT after all matches,
 gaps, both ends, embedded zeros, descending parts, large runs across
 subtrees and noncontiguous composite fields. Verify a complete hit
 is retained, later reads use full keys and scans can leave a group.
+
+### HI-API-010 Delete by primary key (0052f)
+
+C-ISAM 7.2 isdelete (8-26) selects a row by its unique primary
+and removes all its index entries. isdelrec (8-30) addresses a
+physical position. Keep physical deletion on unindexed files.
+For indexed deletion use isam_record_delete_key with a record
+containing the complete primary fields. Ignore other fields.
+Require a primary (EINVAL) and unique indexes (ENOTSUP for duplicate
+policies). Reject keys wider than 240 bytes with E2BIG.
+Missing keys give ENOENT. Validate all secondary hits
+before writing. Preserve backend errors and apply 0051m on failure.
+
+Check composite keys, sparse indexes, empty roots, contraction,
+reopen, slot reuse, stale deletes from another worker, read-only
+access and failures during both removals, marking and free-list
+publication. Run paired checks on successful files.
+
+A missing indexed CURR or a changed slot gives ENOENT without
+discarding the logical anchor. NEXT and PREV resume strictly beyond
+it, also if the pending hit disappears after start. Test reuse at
+a different slot and document indistinguishable same-key, same-slot
+reuse. No identity guarantee spans calls.

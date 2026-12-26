@@ -2,7 +2,12 @@
 
 ## Start here
 
-**Current:** 0052e. isam_cursor_start supports prefix searches on
+**Current:** 0052f. isam_record_delete_key selects the current row
+by primary key and removes all its unique index entries under one
+write lock. Indexed CURR reports ENOENT for a missing key or changed
+slot. NEXT and PREV can continue. See HI-API-010.
+
+0052e: isam_cursor_start supports prefix searches on
 unique indexes. For (user_id, id), pass sizeof user_id to start at
 the first comment for that user. Check user_id while scanning.
 Keyed reads still use the full key. See HI-API-009.
@@ -100,8 +105,8 @@ For example, two runs in a fresh directory print
 C-ISAM 7.2 (6-5, 8-64) lets the application obtain a unique number
 and store it in a key field. Here isam_unique_id writes row.id.
 The slot returned by insert addresses the record for CRUD. Keep
-the ID across updates. A unique primary index on id must wait for
-indexed update and delete. The generator alone does not enforce uniqueness.
+the ID across updates. Use a unique primary index on id for keyed
+deletion. The generator alone does not enforce uniqueness.
 After deletion, reading the same slot must fail with ENOENT.
 The slot may be reused. Deleted payload bytes can remain on disk.
 
@@ -314,7 +319,7 @@ Create persists complete definitions in .dat. Open reconstructs the
 schema. Borrow it with isam_file_get_schema() until the file becomes
 closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
 validate DEF-1. Indexed insert supports unique keys up to 240 bytes.
-Indexed update, delete and insert with duplicate-enabled indexes
+Indexed update, indexed deletion by slot and mutations on duplicate indexes
 return ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions remain
 ENOSYS stubs. isam_check(env, path) checks one physical

@@ -405,8 +405,9 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051k8a2: Public cursor open allocates and close consumes.
   - [x] Test early close during indexed traversal.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
-- [ ] Decide how to target mutations after slot reuse. Test a stale
-      delete against a new occupant before enabling indexed delete.
+- [x] 0052f: Delete by primary key with isam_record_delete_key.
+      See check_key_delete, check_deleted_anchor and check_stale_delete.
+      Test contraction and reuse in check_prefix_runs.
 - [ ] 0052: Complete automatic index maintenance (HI-IDX-004).
       Reject primary changes before writing. Test changing a unique
       secondary, unchanged keys and conflicts on the last index.
