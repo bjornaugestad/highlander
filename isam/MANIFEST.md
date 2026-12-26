@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k7b, based on `3666f7f0`. **Next:** 0051k7c.
+**Current:** 0051k7c, based on `a53f49bd`. **Next:** 0051k7d.
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The .dat format and public API are unchanged.
 
@@ -49,8 +49,14 @@ holds reusable .idx page numbers. Dynamic pages start at 3.
    reopen and I/O errors. A locally valid link can skip a group.
    The paired checker accounts for both chains and all trees to
    detect unreachable pages. bcheck_test.sh exercises the CLI.
-3. **0051k7c.** Repeat the boundary cases under contention and
-   injected I/O failures. Compare the same release workloads with
+3. **0051k7c.** check_page_boundary() in isam_mt_test.c seeds 511
+   or 1022 free pages with both handles idle. A delete and insert
+   move a page between stacks. Pause on retry after seven bytes of
+   the page top, prove latch contention and check independent I/O.
+   Fail a record peek before mutation and verify the next writer
+   gets the expected slot. Check both stacks across reopen, drain
+   in LIFO order and refill without growth. Run with make mtprobe.
+4. **0051k7d.** Compare the same release workloads with
    0051k6. Keep the sync mode, filesystem, seed and operation counts
    constant. Check correctness before comparing elapsed time.
 
