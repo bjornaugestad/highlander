@@ -392,12 +392,14 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0052c4: Race public indexed inserts and exact lookups across
       splits. Verify both unique indexes and reopen.
 - [ ] Extend Castle Bravo to move secondary keys with indexed UPDATE.
-- [ ] Measure scan costs before adding prefix searches or duplicate runs.
+- [x] Measure full scan costs before prefix searches. See 0052e in DESIGN.md.
 - [x] 0052d: Bidirectional unique index cursors and full-key
       start and read. See check_unique_insert and check_comment_cursor.
 - [x] 0052d1: Race six indexed cursor readers against two writers.
       Verify ordered and shuffled inserts and all four reopened walks.
-- [ ] 0052: Partial searches and duplicate traversal. Test duplicate
+- [x] 0052e: Partial key positioning on unique indexes. See
+      check_prefix_runs, check_comment_cursor and check_unique_insert.
+- [ ] 0052: Duplicate traversal. Test duplicate
       runs and page reuse.
       Test serialized behavior first, then exercise worker handles.
   - [x] 0051k8a2: Public cursor open allocates and close consumes.

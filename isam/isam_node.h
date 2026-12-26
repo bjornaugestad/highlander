@@ -168,9 +168,11 @@ status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,
     enum isam_seek seek, uint64_t *out_record_id);
 
 /* Optional match receives a full extracted key on success. A NULL
- * input selects the first entry for GE or the last for LE. */
+ * input selects the first entry for GE or the last for LE. A prefix
+ * changes comparisons only. Decode and return complete keys. */
 status_t isam_tree_select(const struct isam_tree *p, const unsigned char *key,
-    enum isam_seek seek, unsigned char *match, uint64_t *out_record_id);
+    enum isam_seek seek, const struct isam_index_def *prefix,
+    unsigned char *match, uint64_t *out_record_id);
 
 /* Insert one extracted key. Exclude all other access from dictionary
  * read through publication. Discard old tree snapshots afterwards.

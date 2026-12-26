@@ -2,7 +2,12 @@
 
 ## Start here
 
-**Current:** 0052d1. Castle Bravo scans both indexes during splits.
+**Current:** 0052e. isam_cursor_start supports prefix searches on
+unique indexes. For (user_id, id), pass sizeof user_id to start at
+the first comment for that user. Check user_id while scanning.
+Keyed reads still use the full key. See HI-API-009.
+
+0052d1: Castle Bravo scans both indexes during splits.
 
 0052d: Physical and unique indexed cursors support
 bidirectional reads. Use a defined unique index ID at open. EQ, GT

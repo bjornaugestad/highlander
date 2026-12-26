@@ -3159,3 +3159,28 @@ After the paired check and reopen, walk every row in each direction
 on each index. Compare the entire payload and physical slot against
 the arithmetic mapping and insert results. Exercise restart after
 EOF on the same cursor. No private tree traversal supplies the oracle.
+
+### Prefix positioning (0052e)
+
+A partial length selects a starting point, not a range constraint.
+Compare the leading parts in index order. Count packed key bytes,
+excluding gaps in the record. Restrict a final byte part to the
+remaining significant bytes. Splitting an integer could violate the
+tree order, for example when the first byte is the least significant.
+Keep the existing guard there.
+
+Use a call-local shortened definition for query extraction and bound
+comparisons only. Full keys sharing a prefix form a contiguous run,
+so existing lower and upper bounds work for branch maxima and leaves.
+Padding with invented suffix values would depend on part type and
+direction. Keep the full definition for decoding, order checks and
+copying the selected key. No changes to the schema or disk layout.
+
+Scan baseline (0052d1 and 0052e): in a temporary GCC release build
+of isam_bravo_index_test, wrap pread, fstat and pthread_rwlock_rdlock.
+Reset thread-local counters at entry to walk and read them just after
+its EOF check. With 4096 rows and seed zero, each of the four walks
+used 4097 read locks and 8193 fstat calls. Primary forward and reverse
+used 24580 and 24850 pread calls, secondary 28677 and 29247. Both
+builds gave these counts. Tree shape can vary with writer scheduling.
+These are call counts for full scans, not timings of prefix searches.

@@ -14,6 +14,17 @@
 #error "Unsupported integer byte order"
 #endif
 
+struct isam_index_def {
+    enum isam_index_flags flags;
+    size_t nparts;
+    size_t key_len;
+    struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
+};
+
+/* Build a private comparison and extraction definition for a strict prefix. */
+status_t isam_key_prefix(const struct isam_index_def *p, size_t len,
+    struct isam_index_def *out);
+
 status_t isam_schema_add_specs(struct isam_schema *p,
     const struct isam_index_spec *indexes);
 

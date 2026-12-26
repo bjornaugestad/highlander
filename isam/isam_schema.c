@@ -6,13 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct isam_index_def {
-    enum isam_index_flags flags;
-    size_t nparts;
-    size_t key_len;
-    struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
-};
-
 struct isam_schema {
     size_t min_len;
     size_t max_len;
@@ -255,6 +248,33 @@ size_t isam_index_def_get_key_len(const struct isam_index_def *p)
     assert((p->nparts == 0) == (p->key_len == 0));
 
     return p->key_len;
+}
+
+status_t isam_key_prefix(const struct isam_index_def *p, size_t len,
+    struct isam_index_def *out)
+{
+    assert(p != NULL && out != NULL && p != out);
+    assert(len > 0 && len < p->key_len);
+
+    size_t remaining = len;
+    for (size_t i = 0; i < p->nparts; i++) {
+        const struct isam_key_part *part = &p->parts[i];
+        if (remaining > part->part_len) {
+            remaining -= part->part_len;
+            continue;
+        }
+
+        if (remaining < part->part_len && part->key_type != ISAM_KEY_BYTES)
+            return fail(ENOTSUP);
+
+        *out = *p;
+        out->nparts = i + 1;
+        out->parts[i].part_len = remaining;
+        out->key_len = len;
+        return success;
+    }
+
+    return fail(EINVAL);
 }
 
 status_t isam_key_extract(const struct isam_index_def *p,

@@ -1717,3 +1717,18 @@ and GT reads and a reversing cursor. Check the nearest eligible
 published row or a nearer concurrent insert. Require exact slots,
 full row contents, clean exhaustion and restart. After reopen walk
 both indexes in both directions and verify every row exactly once.
+
+### HI-API-009 Partial key positioning (0052e)
+
+C-ISAM 7.2 isstart (8-61 to 8-62) counts significant bytes in the
+key, with zero denoting the whole key. isread (8-47) uses all parts
+for keyed reads. This supersedes the short-key guard in HI-API-008
+for complete leading parts and prefixes ending inside a byte part.
+The cited pages do not specify how to compare a truncated integer.
+Keep ENOTSUP for that case and EINVAL for a length over the full key.
+Both errors preserve the position, including pending status.
+
+Test EQ and GE at the first matching prefix, GT after all matches,
+gaps, both ends, embedded zeros, descending parts, large runs across
+subtrees and noncontiguous composite fields. Verify a complete hit
+is retained, later reads use full keys and scans can leave a group.

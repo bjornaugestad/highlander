@@ -359,8 +359,12 @@ struct isam_cursor *isam_cursor_open(
 
 /* Position without fetching a payload. FIRST and LAST ignore record
  * and keylen. Pass NULL and zero. On a unique index, EQ, GT and GE
- * extract all key fields from record. Supply zero or the complete key
- * length. Prefixes return ENOTSUP, excessive lengths EINVAL.
+ * use fields at their record offsets. keylen counts significant bytes
+ * in the packed key. Zero means the entire key. A prefix may end
+ * inside a byte part, never inside an integer (ENOTSUP). Longer than
+ * the full key gives EINVAL. EQ and GE select the first matching key
+ * if present. GT skips the entire matching group in index order.
+ * The prefix does not constrain subsequent reads.
  * The first CURR, NEXT or PREV reads the selected live slot. */
 status_t isam_cursor_start(
     struct isam_cursor *p,

@@ -163,14 +163,24 @@ static status_t indexed_locked(struct isam_cursor *p, const void *query,
     const struct isam_index_def *def = isam_schema_get_index(file->schema, p->index_id);
     size_t len = isam_index_def_get_key_len(def);
     unsigned char input[240], match[240];
+    struct isam_index_def shortened;
+    const struct isam_index_def *prefix = NULL;
     const unsigned char *key = NULL;
     enum isam_seek seek;
     bool reread = false;
     if (keyed(mode)) {
-        if (keylen && keylen != len)
-            return fail(keylen < len ? ENOTSUP : EINVAL);
+        if (keylen > len)
+            return fail(EINVAL);
 
-        if (!isam_key_extract(def, query, file->record_len, input, sizeof input))
+        if (keylen && keylen < len) {
+            if (!isam_key_prefix(def, keylen, &shortened))
+                return failure;
+
+            prefix = &shortened;
+        }
+
+        if (!isam_key_extract(prefix ? prefix : def, query, file->record_len,
+            input, sizeof input))
             return failure;
 
         key = input;
@@ -194,7 +204,7 @@ static status_t indexed_locked(struct isam_cursor *p, const void *query,
         return failure;
 
     uint64_t id;
-    if (!isam_tree_select(&tree, key, seek, match, &id)) {
+    if (!isam_tree_select(&tree, key, seek, prefix, match, &id)) {
         if (errno == ENOENT && !isam_io_pending()) {
             p->record_id = 0;
             p->pending = false;

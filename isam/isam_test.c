@@ -4354,9 +4354,8 @@ static void check_unique_insert(void)
     check(isam_cursor_start(by_name, &row, 32, ISAM_GE) && !strcmp(row.name, "oz"),
         "descending GE selects ola without payload");
     fixture.reject_size = 0;
-    check(!isam_cursor_start(by_name, &row, 2, ISAM_EQ) && errno == ENOTSUP &&
-        !isam_cursor_start(by_name, &row, 33, ISAM_GT) && errno == EINVAL,
-        "unsupported lengths preserve pending hit");
+    check(!isam_cursor_start(by_name, &row, 33, ISAM_GT) && errno == EINVAL,
+        "excessive length preserves pending hit");
     for (uint64_t i = 4; i <= 620; i++) {
         row = (struct user){ .id = 1000 - i };
         snprintf(row.name, sizeof row.name, "user-%04u", (unsigned)i);
@@ -4404,6 +4403,30 @@ static void check_unique_insert(void)
         isam_cursor_read(by_id, &row, NULL, ISAM_CURR) && row.id == 381 &&
         isam_cursor_read(by_id, &row, NULL, ISAM_GT) && row.id == 382,
         "zero means full key, direct GT");
+    row = (struct user){ .name = "user-02zzz" };
+    fixture.reject_size = sizeof row;
+    check(isam_cursor_start(by_name, &row, 7, ISAM_EQ) == success,
+        "prefix start avoids payload");
+    fixture.reject_size = 0;
+    check(isam_cursor_read(by_name, &row, &slot, ISAM_CURR) && slot == 299 &&
+        isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) && slot == 298,
+        "descending prefix keeps full hit");
+    check(isam_cursor_start(by_name, &row, 7, ISAM_GT) &&
+        isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) && slot == 199,
+        "descending GT skips prefix");
+    row = (struct user){ .name = "user-99" };
+    check(!isam_cursor_start(by_name, &row, 7, ISAM_EQ) && errno == ENOENT &&
+        !isam_cursor_read(by_name, &row, NULL, ISAM_CURR) && errno == ENODATA &&
+        isam_cursor_start(by_name, &row, 7, ISAM_GE) &&
+        isam_cursor_read(by_name, &row, &slot, ISAM_CURR) && slot == 620,
+        "missing descending prefix and restart");
+    row = (struct user){ .name = "boa" };
+    row.name[3] = 't';
+    check(isam_cursor_start(by_name, &row, strlen("boa"), ISAM_EQ) &&
+        isam_cursor_read(by_name, &row, &slot, ISAM_NEXT) && slot == 1 &&
+        !strcmp(row.name, "boa"), "three significant bytes of boat");
+    check(!isam_cursor_start(by_name, &row, 3, ISAM_GT) && errno == ENOENT,
+        "descending GT past last prefix");
     check(isam_cursor_close(by_id) && isam_cursor_close(by_name),
         "early indexed close");
     struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL);
@@ -4551,12 +4574,106 @@ static void check_comment_cursor(void)
     check(isam_cursor_read(p, &row, NULL, ISAM_GT) && row.id == 30 &&
         isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.id == 10,
         "direct composite GT and reverse");
+    row = (struct comment){7, 0, 999};
+    check(isam_cursor_start(p, &row, sizeof row.owner, ISAM_EQ) &&
+        row.id == 999, "owner prefix ignores suffix");
+    for (size_t n = 1; n < sizeof row.owner + sizeof row.id; n++) {
+        if (n == sizeof row.owner)
+            continue;
+
+        check(!isam_cursor_start(p, &row, n, ISAM_GE) && errno == ENOTSUP,
+            "partial integer rejected");
+    }
+
+    check(isam_cursor_read(p, &row, &slot, ISAM_NEXT) && row.id == 10 &&
+        isam_cursor_read(p, &row, &slot, ISAM_NEXT) && row.id == 30 &&
+        isam_cursor_read(p, &row, &slot, ISAM_NEXT) && row.owner == 8,
+        "pending prefix survives errors and does not limit the scan");
+    row = (struct comment){7, 0, 0};
+    check(isam_cursor_start(p, &row, 4, ISAM_GT) &&
+        isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.owner == 8 &&
+        isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.id == 30,
+        "GT skips owner and PREV crosses boundary");
+    row = (struct comment){7, 0, 20};
+    check(isam_cursor_start(p, &row, 4, ISAM_EQ) &&
+        !isam_cursor_read(p, &row, NULL, ISAM_EQ) && errno == ENOENT,
+        "keyed read uses both fields after prefix start");
     check(isam_cursor_close(p) && isam_file_close(file) && isam_env_close(env),
         "close comments");
     snprintf(path, sizeof path, "%s/comments.dat", dir);
     check(!unlink(path), "remove comments data");
     snprintf(path, sizeof path, "%s/comments.idx", dir);
     check(!unlink(path) && !rmdir(dir), "remove comments index");
+}
+
+/* Packed key: signed group, then 238 descending bytes. The final
+ * two bytes distinguish 512 members, spanning several subtrees. */
+static void check_prefix_runs(void)
+{
+    struct member {
+        unsigned char name[238];
+        uint16_t marker;
+        int16_t group;
+    };
+    static const struct isam_table_spec spec = {
+        .name = "members", .min_len = sizeof(struct member),
+        .max_len = sizeof(struct member),
+        .indexes[1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {
+            { .record_offset = offsetof(struct member, group),
+                .part_len = 2, .key_type = ISAM_KEY_SINT },
+            { .part_len = 238, .key_type = ISAM_KEY_BYTES, .descending = true }
+        }}
+    };
+    char dir[] = "./isam-prefix-XXXXXX", path[128];
+    check(mkdtemp(dir) != NULL, "prefix directory");
+    struct isam_env *env = isam_env_open(dir);
+    check(env != NULL, "prefix environment");
+    struct isam_file *file = isam_file_build_from_spec(env, &spec);
+    check(file != NULL, "prefix file");
+    struct isam_cursor *p = isam_cursor_open(file, 1);
+    struct member row = {0};
+    check(p && !isam_cursor_start(p, &row, 1, ISAM_GE) && errno == ENOTSUP &&
+        !isam_cursor_start(p, &row, 2, ISAM_GE) && errno == ENOENT,
+        "validate before empty lookup");
+    uint64_t slot;
+    for (int16_t group = -1; group <= 1; group++) {
+        for (uint16_t i = 0; i < 512; i++) {
+            row = (struct member){ .group = group, .marker = i };
+            row.name[236] = (unsigned char)(i >> 8);
+            row.name[237] = (unsigned char)(i & 255);
+            check(isam_record_insert(file, &row, &slot) == success, "prefix member");
+        }
+    }
+
+    for (size_t len = 2; len <= 240; len++) {
+        struct member query = { .marker = 999 };
+        query.name[237] = 42;
+        unsigned first = len < 239 ? 511 : len == 239 ? 255 : 42;
+        check(isam_cursor_start(p, &query, len, ISAM_EQ) &&
+            isam_cursor_read(p, &row, &slot, ISAM_NEXT) && row.group == 0 &&
+            row.marker == first && slot == 513 + first,
+            "EQ at first matching member");
+        check(isam_cursor_start(p, &query, len, ISAM_GE) &&
+            isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.marker == first &&
+            row.group == 0, "GE at first matching member");
+        check(isam_cursor_start(p, &query, len, ISAM_GT) &&
+            isam_cursor_read(p, &row, NULL, ISAM_CURR) &&
+            row.group == (len < 240 ? 1 : 0) &&
+            row.marker == (len < 240 ? 511 : 41), "GT after entire group");
+    }
+
+    row = (struct member){0};
+    row.name[236] = 1;
+    check(isam_cursor_start(p, &row, 239, ISAM_GT) &&
+        isam_cursor_read(p, &row, NULL, ISAM_NEXT) && row.marker == 255 &&
+        isam_cursor_read(p, &row, NULL, ISAM_PREV) && row.marker == 256,
+        "strict upper bound inside descending part");
+    check(isam_cursor_close(p) && isam_file_close(file) && isam_env_close(env),
+        "close prefix file");
+    snprintf(path, sizeof path, "%s/members.dat", dir);
+    check(!unlink(path), "remove prefix data");
+    snprintf(path, sizeof path, "%s/members.idx", dir);
+    check(!unlink(path) && !rmdir(dir), "remove prefix index");
 }
 
 static void check_table_spec(void)
@@ -4887,6 +5004,7 @@ int main(int argc, char *argv[])
     check_definition_slots();
     check_unique_insert();
     check_comment_cursor();
+    check_prefix_runs();
     check_vote_insert();
     check_table_spec();
     check_stored_definitions(argv[0]);
