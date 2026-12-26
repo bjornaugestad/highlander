@@ -255,7 +255,7 @@ run-isam_mt_stress: args := 8 512 "$(MT_SEED)" "$(MT_JITTER)"
 run-isam_mt_multi: args := 8 "$(MT_SEED)" "$(MT_JITTER)"
 run-scale: command = $(runner) $(out)/profile_stress 1 256 42 0 scale
 run-stress: command = $(runner) $(out)/profile_stress 8 512 42 0
-run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
+run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 257 42 0
 run-fdatasync run-none: command = MT_SYNC=$(@:run-%=%) $(runner) $(out)/profile_multi 4 42 0
 run-bcheck: command = sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 run-hello: command = sh examples/hello_test.sh $(out)/hello $(out)/bcheck $(out)/isam_test $(runner)

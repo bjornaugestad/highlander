@@ -401,6 +401,11 @@ static void *run(void *arg)
     return NULL;
 }
 
+static size_t reservations(size_t ids)
+{
+    return (ids + 15) / 16;
+}
+
 static void verify(size_t t)
 {
     assert(t < TABLES);
@@ -434,7 +439,7 @@ static void verify(size_t t)
     struct isam_file *file = isam_file_open(env, names[t]);
     CHECK(file != NULL);
     uint64_t next;
-    CHECK(isam_unique_id(file, &next) && next == total + 1);
+    CHECK(isam_unique_id(file, &next) && next == 16 * reservations(total) + 1);
     unsigned char expected[MAX_BYTES], data[MAX_BYTES];
     sentinel(t, expected);
     CHECK(isam_record_get(file, 1, data));
@@ -540,8 +545,10 @@ int main(int argc, char **argv)
     jitter_report(&total);
 #ifdef ISAM_PROFILE
     /* Four visits each to users, posts and comments, two to votes. */
-    size_t ids = 14 * ((rounds + PERIOD - 1) / PERIOD);
-    CHECK(summary.item[PROFILE_SYNC].calls == ids);
+    size_t batches = (rounds + PERIOD - 1) / PERIOD;
+    size_t ids = 14 * batches;
+    size_t blocks = 3 * reservations(4 * batches) + reservations(2 * batches);
+    CHECK(summary.item[PROFILE_SYNC].calls == blocks);
     CHECK(summary.item[HOLD_OPEN].calls == rounds);
     CHECK(summary.item[HOLD_ID].calls == ids);
     /* One latch per row, plus the final EOF read of each scan. */

@@ -832,7 +832,7 @@ int main(void)
     CHECK(isam_file_bind(b, env, "data"));
     check_byte(b, a.result, 'A');
     check_byte(b, slot, 'B');
-    CHECK(isam_unique_id(b, &second) && second == 3);
+    CHECK(isam_unique_id(b, &second) && second == 17);
 
     a.op = READ_SLOT;
     pthread_t reader;
@@ -859,9 +859,11 @@ int main(void)
     check_byte(b, 2, 'B');
     check_byte(b, 3, 'B');
 
+    /* Pause at the next reservation write, not a cache hit. */
+    CHECK(isam_set_unique(b, 33));
     a.op = ISSUE;
     compete(&a, b, other, RAISE_FLOOR, &second);
-    CHECK(a.result == 4);
+    CHECK(a.result == 33);
     CHECK(isam_unique_id(b, &second) && second == 100);
     CHECK(isam_set_unique(b, UINT64_MAX));
     compete(&a, b, other, EXHAUSTED, &second);

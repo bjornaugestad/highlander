@@ -2,7 +2,11 @@
 
 ## Start here
 
-**Current:** 0052h. Castle Bravo races indexed CRUD and checks both
+**Current:** 0051k9 (after 0052h). Worker handles share 16 application
+IDs per reservation under the file pair write lock. Last close drops
+unused values. See HI-UNIQUE-002.
+
+0052h: Castle Bravo races indexed CRUD and checks both
 indexes and the physical slots before and after reuse.
 
 0052g: Use isam_record_update_key with the complete
@@ -108,8 +112,8 @@ For example, two runs in a fresh directory print
 
     id=1 slot=1 Hello, world!
     id=1 slot=1 Hello, boa!
-    id=2 slot=1 Hello, world!
-    id=2 slot=1 Hello, boa!
+    id=17 slot=1 Hello, world!
+    id=17 slot=1 Hello, boa!
 
 C-ISAM 7.2 (6-5, 8-64) lets the application obtain a unique number
 and store it in a key field. Here isam_unique_id writes row.id.
@@ -236,10 +240,26 @@ including synchronization. Each cell lists 0051k6 then 0051k7c.
 | fdatasync | 9.064 / 5.867 | 59.3 / 39.2 | 1296 / 1038 |
 | none | 6.310 / 4.175 | 38.4 / 24.6 | 4.3 / 3.5 |
 
-The 2,198 ID sync requests remain expensive. The none control skips
-them and loses durability. Keep fsync as the baseline. Compare ID
-block reservation separately in 0051k9. These runs do not measure
+These runs predate 0051k9 and made 2,198 ID sync requests. The none control skips
+them and loses durability. Keep fsync as the baseline. See ID
+block reservation below. These runs do not measure
 transaction commits or justify changing the sync policy.
+
+### ID block reservation (0051k9)
+
+Seven alternating runs per build on the same host, GCC debug,
+profile_multi 1000 42 0, eight workers and real fsync. Medians in
+milliseconds. Hold includes sync. Wait sums write lock acquisition
+time across workers. Neither is additive with wall time.
+
+| Revision | IDs | Syncs | Wall | ID hold | Sync | Write wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0052h | 224 | 224 | 540.426 | 378.222 | 376.883 | 1454.775 |
+| 0051k9 | 224 | 14 | 317.847 | 29.570 | 29.501 | 856.305 |
+
+The three busiest files issue 64 IDs each, the fourth 32. Verification
+after last close runs outside the timer. Timing depends on storage
+and scheduling. Only the call counts are test requirements.
 
 ### After the allocator
 
@@ -604,8 +624,9 @@ Run separately on the same filesystem and rotate the order on repeats.
 Both executables use the normal archive and disable jitter. mtstress
 uses MT_THREADS (8), MT_OPERATIONS (20000) and MT_SEED (42). It never
 syncs. mtmulti uses eight workers, four tables and MT_ROUNDS (1000).
-Only the latter measures ID sync, once per writer route entry every
-64 rounds starting with the first. MT_SYNC defaults to fsync. The
+Only the latter issues IDs, once per writer route entry every
+64 rounds starting with the first. Sync once per block of up to 16
+IDs per file. MT_SYNC defaults to fsync. The
 none control is deliberately non-durable and counts skipped requests.
 The four verification IDs outside the timer always use real fsync.
 Neither workload measures WAL, checkpointing or durable CRUD.

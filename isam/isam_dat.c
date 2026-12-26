@@ -263,8 +263,7 @@ status_t isam_dat_check_zero(const struct isam_io_ops *ops, int fd,
     return success;
 }
 
-/* Read through the shared backend on every call. Another serialized
- * handle may have advanced the same counter since our last call. */
+/* Validate both copies before extending the shared reservation. */
 static status_t read_last_id(const struct isam_file *p, uint64_t *out_id)
 {
     assert(p != NULL && p->env != NULL && p->dat_fd >= 0);
@@ -282,7 +281,11 @@ static status_t read_last_id(const struct isam_file *p, uint64_t *out_id)
     if (len != p->record_len)
         return fail(EIO);
 
-    *out_id = isam_decode_uint(header + LAST_ID_OFFSET, 8);
+    uint64_t last = isam_decode_uint(header + LAST_ID_OFFSET, 8);
+    if (last < p->shared->last_reserved)
+        return fail(EIO);
+
+    *out_id = last;
     return success;
 }
 
@@ -307,17 +310,29 @@ static status_t unique_id_locked(struct isam_file *p, uint64_t *out_id)
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(out_id != NULL);
 
-    uint64_t last;
-    if (!read_last_id(p, &last))
-        return failure;
+    enum { UNIQUE_ID_BLOCK_SIZE = 16 };
+    struct isam_shared_file *s = p->shared;
+    assert(s != NULL && s->last_issued <= s->last_reserved);
 
-    if (last == UINT64_MAX)
-        return fail(EOVERFLOW);
+    if (s->last_issued == s->last_reserved) {
+        uint64_t last;
+        if (!read_last_id(p, &last))
+            return failure;
 
-    if (!write_last_id(p, last + 1))
-        return failure;
+        if (last == UINT64_MAX)
+            return fail(EOVERFLOW);
 
-    *out_id = last + 1;
+        uint64_t end = UINT64_MAX - last < UNIQUE_ID_BLOCK_SIZE
+            ? UINT64_MAX : last + UNIQUE_ID_BLOCK_SIZE;
+        if (!write_last_id(p, end))
+            return failure;
+
+        s->last_issued = last;
+        s->last_reserved = end;
+    }
+
+    s->last_issued++;
+    *out_id = s->last_issued;
     return success;
 }
 
@@ -339,14 +354,29 @@ static status_t set_unique_locked(struct isam_file *p, uint64_t first)
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(first > 0);
 
-    uint64_t last;
-    if (!read_last_id(p, &last))
-        return failure;
+    struct isam_shared_file *s = p->shared;
+    assert(s != NULL && s->last_issued <= s->last_reserved);
 
-    if (first - 1 <= last)
+    uint64_t floor = first - 1;
+    if (floor <= s->last_issued)
         return success;
 
-    return write_last_id(p, first - 1);
+    if (floor > s->last_reserved) {
+        uint64_t last;
+        if (!read_last_id(p, &last))
+            return failure;
+
+        if (floor <= last)
+            return success;
+
+        if (!write_last_id(p, floor))
+            return failure;
+
+        s->last_reserved = floor;
+    }
+
+    s->last_issued = floor;
+    return success;
 }
 
 status_t isam_set_unique(struct isam_file *p, uint64_t first)

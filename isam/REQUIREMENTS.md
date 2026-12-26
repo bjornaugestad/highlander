@@ -1541,7 +1541,8 @@ the normal library and workloads unchanged. Run the existing data
 checks. Test counts independently of clock resolution and scheduling.
 For mtstress expect one file latch acquisition per operation and
 no sync. For mtmulti count the writer routes and ID batches. Require
-one sync per ID, including a second batch at round 65. Exclude setup,
+one latch per ID and one sync per block per file (0051k9). Test
+refill at round 257 on the three busiest files. Exclude setup,
 controlled probes, joins, verification and the extra IDs on reopen.
 Check that measured intervals fit in worker lifetimes. Preserve
 errno. Never require a particular speed or ranking in a test.
@@ -1775,3 +1776,13 @@ a disjoint range. Before reuse, check each missing slot and key, and
 each retained row through both indexes. Reinsert and restore while
 scanning, then swap roles. Require one live row per original slot,
 stable slots across updates and exact contents after reopen.
+
+### HI-UNIQUE-002 Shared reservations (0051k9)
+
+Extend HI-UNIQUE-001. One logical file shares blocks of 16 across
+worker handles. Check exact sync counts, independent files, cached
+and boundary calls, a racing floor change, exhaustion and failure
+before publication. Closing one of two handles retains the cache.
+After last close or process exit skip the entire unused suffix.
+Check both counter copies, partial writes and a failed sync. Compare
+profile counts per file with the 0052h baseline under real fsync.

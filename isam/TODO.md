@@ -364,12 +364,12 @@ bcheck coverage and corruption tests with each persistent structure.
       and comments.c as indexed operations become available. Grow
       the Beep example with
       seeded data, CRUD, transactions and benchmarks over time.
-- [ ] 0051k9: Evaluate block reservation of unique application IDs
+- [x] 0051k9: Reserve 16 unique application IDs at a time
       per logical file, shared across worker handles. Persist the
       high watermark before issuing IDs. Allow gaps after restart.
       Test concurrent allocation, isam_set_unique, exhaustion, failed
-      sync, crash and reopen without duplicates. Compare against
-      0051k6 using the same durability guarantees.
+      sync, process exit and reopen without duplicates. Compare against
+      0052h with real fsync. See MANIFEST.md.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
       stress, TSan and Helgrind. Include the optional eight-instance
       test in HI-ENV-003. Keep routine checks fast.

@@ -21,9 +21,9 @@ check_run()
 }
 
 check_run 1 1 "$@"
-# The fixture keeps application ID 2 in the first physical slot.
+# The fixture keeps application ID 17 in the first physical slot.
 "$@" "$test_program" --hello-seed "$dir"
-for id in 3 4; do
+for id in 33 49; do
     check_run "$id" 2 "$@"
     "$@" "$test_program" --hello-check "$dir"
 done

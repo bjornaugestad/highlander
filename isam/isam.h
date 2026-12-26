@@ -254,7 +254,8 @@ status_t isam_tx_commit(struct isam_txn *p);
 status_t isam_tx_rollback(struct isam_txn *p);
 
 /* Per-file application IDs, independent of reusable slot numbers.
- * The first ID is 1.
+ * The first ID is 1. Handles share a reservation of up to 16 IDs.
+ * Last close or process exit discards unused IDs.
  * On failure leave out_id unchanged. Gaps are possible. EOVERFLOW
  * means exhaustion. The caller stores the ID in the record. */
 status_t isam_unique_id(struct isam_file *p, uint64_t *out_id);

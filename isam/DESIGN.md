@@ -3238,3 +3238,26 @@ Use barriers for exact checks before slot reuse. Writer ownership
 follows the input permutation. During refill readers must not read
 slot assignments that another worker is replacing. No new locks in
 the library and no assumption about the order of competing inserts.
+
+### Application ID blocks (0051k9)
+
+C-ISAM 7.2 isuniqueid (8-64) advances a per-file sequence. As with
+issetunique (8-60), recovery must preserve advances across rollback.
+These calls specify no block size. Reserve 16 at a time to amortize
+the measured sync cost. No public API or disk format change.
+
+Supersede the per-call header read in 0042r2. All handles share one
+range under the existing pair write lock. Track last_issued (including
+values skipped by a floor) and last_reserved. Equal bounds mean empty,
+including a new zeroed pair. On refill read and validate the header.
+Reject a counter below this pair's previous reservation. Clamp the
+last block to UINT64_MAX. Write both copies and sync before publishing
+any value. A cached allocation performs no storage I/O. A floor inside
+the block skips numbers in memory. Beyond it, persist first minus one
+and discard the block, leaving the next allocation to refill.
+
+Closing the last handle discards unused numbers, just like process
+exit. Never rewind on close. Other handles retain the range while
+the pair survives. The two copies detect some incomplete writes.
+They cannot establish that a matching header is current. Future WAL
+must redo reservation advances and must never undo them.

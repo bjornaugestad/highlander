@@ -2266,8 +2266,28 @@ static void check_unique_ids(void)
         isam_record_insert(other, "next", &slot) && slot == 1,
         "new application ID despite physical reuse");
     check(isam_unique_id(p, &id) && id == 3, "alternate ID handles");
+    size_t cached_writes = fixture.writes;
+    ops.read_at = fail_header_read;
+    ops.sync = unique_sync_error;
+    check(isam_set_unique(other, 8) && isam_set_unique(p, 5) &&
+        isam_unique_id(p, &id) && id == 8, "share floor inside reserved range");
+    for (uint64_t i = 9; i <= 16; i++)
+        check(isam_unique_id(i % 2 ? other : p, &id) && id == i,
+            "issue from shared block without I/O");
+
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 16 &&
+        fixture.writes == cached_writes, "first refill needs a header read");
+    ops.read_at = isam_io_posix_ops()->read_at;
+    ops.sync = isam_io_posix_ops()->sync;
+    check(isam_unique_id(other, &id) && id == 17 &&
+        fixture.writes == cached_writes + 1, "retry refill");
     check(isam_file_unbind(other) && isam_file_bind(other, env, "other")
         && isam_unique_id(other, &id) && id == 1, "independent file IDs");
+    check(isam_unique_id(p, &id) && id == 18, "one close keeps the block");
+    check(isam_file_unbind(p) && isam_file_bind(p, env, "data") &&
+        isam_unique_id(p, &id) && id == 33, "last close discards the tail");
+    check(isam_set_unique(p, 49) && isam_unique_id(p, &id) && id == 49,
+        "set floor exactly one past the block");
 
     fixture.max_write = 1;
     check(isam_set_unique(p, 10000) && isam_set_unique(p, 2),
@@ -2279,12 +2299,16 @@ static void check_unique_ids(void)
         "both copies store 9999 little endian");
     check(isam_file_unbind(p) && isam_file_bind(p, env, "data") &&
         isam_unique_id(p, &id) && id == 10000, "persist ID floor");
+    check(isam_set_unique(p, UINT64_MAX - 2) && isam_unique_id(p, &id) &&
+        id == UINT64_MAX - 2 && isam_unique_id(p, &id) && id == UINT64_MAX - 1,
+        "short final reservation");
     check(isam_set_unique(p, UINT64_MAX) && isam_unique_id(p, &id) &&
         id == UINT64_MAX, "last application ID");
     id = 42;
     check(isam_set_unique(p, 1) && !isam_unique_id(p, &id) &&
         errno == EOVERFLOW && id == 42, "exhaustion cannot wrap");
 
+    check(isam_set_unique(other, 17) == success, "consume first block");
     ops.read_at = fail_header_read;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "ID read failure");
@@ -2296,21 +2320,37 @@ static void check_unique_ids(void)
     /* A valid header can still disagree with the open handle. */
     unsigned char saved[ISAM_DAT_HEADER_LEN], changed[ISAM_DAT_HEADER_LEN];
     check(isam_io_read_exact(&ops, other->dat_fd, 0, saved, sizeof saved) &&
-        isam_dat_header_encode(changed, sizeof changed, 8) &&
+        isam_dat_header_encode(changed, sizeof changed, 4) &&
         isam_io_write_exact(&ops, other->dat_fd, 0, changed, sizeof changed),
-        "substitute header with different record length");
+        "substitute matching copies below reservation");
+    writes = fixture.writes;
+    check(!isam_unique_id(other, &id) && errno == EIO && id == 42 &&
+        fixture.writes == writes, "never rewind active pair");
+    check(isam_dat_header_encode(changed, sizeof changed, 8) &&
+        isam_io_write_exact(&ops, other->dat_fd, 0, changed, sizeof changed),
+        "replace record length");
     writes = fixture.writes;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42 &&
         fixture.writes == writes, "reject changed record length on ID read");
     check(!isam_set_unique(other, 100) && errno == EIO &&
         fixture.writes == writes, "reject changed record length on ID update");
     check(isam_io_write_exact(&ops, other->dat_fd, 0, saved, sizeof saved) &&
-        isam_unique_id(other, &id) && id == 2, "ID sequence after header restore");
+        isam_unique_id(other, &id) && id == 17, "ID sequence after header restore");
+    check(isam_set_unique(other, 33) == success, "force next refill");
     id = 42;
     ops.sync = unique_sync_error;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "ID sync failure does not publish");
     check(!isam_set_unique(other, 1) && errno == EIO, "failed sync stops ID calls");
+    check(isam_file_unbind(other) && isam_file_bind(other, env, "other"),
+        "reopen fixture after completed write and injected sync error");
+    ops.sync = isam_io_posix_ops()->sync;
+    check(isam_unique_id(other, &id) && id == 49, "skip unconfirmed block");
+    ops.sync = unique_sync_error;
+    check(!isam_set_unique(other, 100) && errno == EIO &&
+        !isam_unique_id(other, &id) && errno == EIO && id == 49,
+        "failed floor sync prevents cached issue");
+    id = 42;
     check(isam_file_unbind(other) && build_and_close(env, "torn", schema) &&
         isam_file_bind(other, env, "torn"), "independent torn ID fixture");
     ops.sync = isam_io_posix_ops()->sync;
@@ -3455,6 +3495,8 @@ static void persistence_read(const char *directory)
     check(isam_env_bind(env, directory) == success, "open reader env");
     check(isam_file_bind(p, env, "data") == success,
         "open persistence reader file");
+    uint64_t id;
+    check(isam_unique_id(p, &id) && id == 17, "skip block after abrupt exit");
     uint64_t reused;
     check(isam_record_insert(p, &persistence_records[1], &reused) && reused == 2,
         "reuse after writer process exit");
@@ -3511,6 +3553,7 @@ static void check_persistence(const char *program)
     check(n > 0 && (size_t)n < sizeof path, "persistence file path");
 
     run_persistence_process(program, "--persist-write", directory);
+    run_persistence_process(program, "--id-exit", directory);
     /* The writer has exited. The reader starts with a fresh image. */
     run_persistence_process(program, "--persist-read", directory);
 
@@ -5221,6 +5264,15 @@ int main(int argc, char *argv[])
     assert(argc > 0);
     assert(argv != NULL && argv[0] != NULL);
 
+    if (argc == 3 && strcmp(argv[1], "--id-exit") == 0) {
+        struct isam_env *env = isam_env_open(argv[2]);
+        check(env != NULL, "open ID exit environment");
+        struct isam_file *file = isam_file_open(env, "data");
+        uint64_t id;
+        check(file && isam_unique_id(file, &id) && id == 1, "reserve before exit");
+        _exit(EXIT_SUCCESS);
+    }
+
     if (argc == 3 && (strcmp(argv[1], "--hello-seed") == 0 ||
         strcmp(argv[1], "--hello-check") == 0)) {
         struct saved_greeting {
@@ -5240,13 +5292,13 @@ int main(int argc, char *argv[])
             uint64_t slot;
             check(!isam_record_get(file, 1, &row) && errno == ENOENT,
                 "expected deleted greeting");
-            check(isam_unique_id(file, &row.id) && row.id == 2,
+            check(isam_unique_id(file, &row.id) && row.id == 17,
                 "allocate next greeting ID after delete");
             check(isam_record_insert(file, &row, &slot) && slot == 1,
                 "reuse first slot for existing greeting");
         } else {
             check(isam_record_get(file, 1, &row) &&
-                row.id == 2 && memcmp(row.text, "Keep me", sizeof "Keep me") == 0,
+                row.id == 17 && memcmp(row.text, "Keep me", sizeof "Keep me") == 0,
                 "keep existing greeting and ID");
             check(!isam_record_get(file, 2, &row) && errno == ENOENT,
                 "delete only the new greeting");

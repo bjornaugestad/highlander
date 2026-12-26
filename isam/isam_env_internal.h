@@ -24,6 +24,9 @@ struct isam_shared_file {
     int idx_guard;
     size_t references;
     pthread_rwlock_t latch;
+    /* Protected by latch. Equal bounds mean no unused IDs. */
+    uint64_t last_issued;
+    uint64_t last_reserved;
     bool failed; /* Protected by latch until the last detach. */
 };
 
