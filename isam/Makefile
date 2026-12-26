@@ -28,6 +28,11 @@ sources = isam_schema.c isam_key.c isam_env.c isam_file.c isam_tx.c \
     isam_dat.c isam_idx.c isam_page.c isam_bitset.c isam_node.c
 objects = $(sources:%.c=$(out)/%.o)
 
+# Keep compiler diagnostics visible during quiet test builds.
+ifneq ($(filter check toolcheck fullcheck sanitize valgrind,$(MAKECMDGOALS)),)
+.SILENT:
+endif
+
 targets := all bcheck benchmark check clean coverage fullcheck help \
     mtmulti mtprobe mtstress profile profile-scale run-benchmark sanitize toolcheck valgrind
 
@@ -39,7 +44,7 @@ bcheck: $(out)/bcheck
 help.all           := Build libisam.a and bcheck (default)
 help.bcheck        := Build the read-only consistency checker
 help.benchmark     := Run the benchmark with a release build
-help.check         := Run the test suite for the selected build
+help.check         := Run tests quietly, report failures (make -k to continue)
 help.clean         := Remove all build artifacts
 help.coverage      := Run tests and report GCC code coverage
 help.fullcheck     := Run toolcheck with both GCC and Clang
@@ -176,10 +181,13 @@ $(out)/isam_bench: isam_bench.c isam.h $(out)/libisam.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(out)/libisam.a $(LDFLAGS) $(LDLIBS) -o $@
 
 # Keep configurations separate even when the caller uses -j.
-toolcheck:
-	$(MAKE) check BUILD=debug
-	$(MAKE) check BUILD=release
-	$(MAKE) sanitize
+.NOTPARALLEL: fullcheck toolcheck run-suite
+.PHONY: check-gcc check-clang check-debug check-release
+
+toolcheck: check-debug check-release sanitize
+
+check-debug check-release:
+	$(MAKE) --no-print-directory check BUILD=$(@:check-%=%)
 
 coverage:
 	rm -rf .build/gcc/coverage
@@ -190,44 +198,49 @@ coverage:
 	    $(sources:=.gcov) bcheck.c.gcov > summary.txt
 	cat .build/gcc/coverage/summary.txt
 
-fullcheck:
-	$(MAKE) toolcheck TOOLCHAIN=gcc
-	$(MAKE) toolcheck TOOLCHAIN=clang
+fullcheck: check-gcc check-clang
+
+check-gcc check-clang:
+	$(MAKE) --no-print-directory toolcheck TOOLCHAIN=$(@:check-%=%)
 
 sanitize:
-	$(MAKE) check BUILD=sanitize
+	$(MAKE) --no-print-directory check BUILD=sanitize
 
 # The CLI tests expect exit codes 0, 1 and 2. Reserve 99 for Memcheck.
 valgrind:
-	$(MAKE) check BUILD=debug runner="valgrind --quiet --trace-children=yes \
+	$(MAKE) --no-print-directory check BUILD=debug runner="valgrind --quiet --trace-children=yes \
 	    --leak-check=full --error-exitcode=99"
 
-check: $(out)/isam_test $(out)/isam_stack_test $(out)/bcheck $(out)/isam_node_test \
-    $(out)/isam_leaf_test $(out)/isam_tree_test $(out)/isam_split_test \
-    $(out)/isam_growth_test $(out)/isam_wrap_test $(out)/isam_mt_test \
-    $(out)/isam_mt_stress $(out)/isam_error_test $(out)/isam_handles_test \
-    $(out)/isam_mt_multi $(out)/profile_stress $(out)/profile_multi $(out)/isam_profile_test
-	@echo "=== $(TOOLCHAIN) $(BUILD) $(firstword $(runner)) ==="
-	$(runner) $<
-	$(runner) $(out)/isam_stack_test
-	$(runner) $(out)/isam_node_test
-	$(runner) $(out)/isam_leaf_test
-	$(runner) $(out)/isam_tree_test
-	$(runner) $(out)/isam_split_test
-	$(runner) $(out)/isam_growth_test
-	$(runner) $(out)/isam_wrap_test
-	$(runner) $(out)/isam_error_test
-	$(runner) $(out)/isam_handles_test
-	$(runner) $(out)/isam_mt_test
-	$(runner) $(out)/isam_mt_stress 8 512 "$(MT_SEED)" "$(MT_JITTER)"
-	$(runner) $(out)/isam_mt_multi 8 "$(MT_SEED)" "$(MT_JITTER)"
-	$(runner) $(out)/isam_profile_test
-	$(runner) $(out)/profile_stress 1 256 42 0 scale
-	$(runner) $(out)/profile_stress 8 512 42 0
-	MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
-	MT_SYNC=fdatasync $(runner) $(out)/profile_multi 4 42 0
-	MT_SYNC=none $(runner) $(out)/profile_multi 4 42 0
-	sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
+# Build in parallel, then run each case as a separate make target.
+tests := isam_test isam_stack_test isam_node_test isam_leaf_test \
+    isam_tree_test isam_split_test isam_growth_test isam_wrap_test \
+    isam_error_test isam_handles_test isam_mt_test isam_mt_stress \
+    isam_mt_multi isam_profile_test
+cases := $(addprefix run-,$(tests)) run-scale run-stress run-fsync \
+    run-fdatasync run-none run-bcheck
+
+check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck)
+	$(MAKE) --no-print-directory run-suite
+
+.PHONY: run-suite $(cases)
+run-suite: $(cases)
+
+run-isam_mt_stress: args := 8 512 "$(MT_SEED)" "$(MT_JITTER)"
+run-isam_mt_multi: args := 8 "$(MT_SEED)" "$(MT_JITTER)"
+run-scale: command = $(runner) $(out)/profile_stress 1 256 42 0 scale
+run-stress: command = $(runner) $(out)/profile_stress 8 512 42 0
+run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
+run-fdatasync run-none: command = MT_SYNC=$(@:run-%=%) $(runner) $(out)/profile_multi 4 42 0
+run-bcheck: command = sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
+
+# Preserve stderr, including sanitizer diagnostics. Replay stdout on failure.
+$(addprefix run-,$(tests)): command = $(runner) $(out)/$(@:run-%=%) $(args)
+$(cases):
+	@output=$$($(command)) || { \
+	    status=$$?; \
+	    printf '%s\n' "FAILED: $(TOOLCHAIN) $(BUILD) $@" "$$output" >&2; \
+	    exit "$$status"; \
+	}
 
 clean:
 	rm -rf .build

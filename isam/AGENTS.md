@@ -169,6 +169,9 @@ layers merely because the manual describes an optional facility.
   check, apply, diff check and test commands grouped in parentheses
   with "|& tee x". Leave the clipboard untouched. Supply a
   separate git add/commit/push command with the patch number.
+- Keep routine checks quiet on success. Preserve diagnostics and
+  failure status. Let make -k continue with independent tests.
+  Use pipefail when piping make output through tee.
 - Respect the caller's MAKEFLAGS. Leave job counts to the user.
   Keep Valgrind out of toolcheck and fullcheck. Leave make valgrind
   for the user to run locally when needed.

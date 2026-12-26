@@ -341,6 +341,14 @@ toolcheck TOOLCHAIN=clang for Clang alone. The optional make
 fullcheck runs both toolchains and stops on failure. Run make
 valgrind separately when needed.
 
+Routine checks are quiet on success (0051k7b3). Each test command
+runs separately. On failure make shows the case, build and captured
+stdout. Stderr stays visible. Use make -k check to continue with
+independent cases, or make -k fullcheck for the whole matrix. Both
+return failure if a test fails. Direct stress and profile targets
+retain their reports. GNU Make 4.4 supports parallel compilation
+with ordered test execution. Older versions may serialize builds.
+
 The regular suite runs isam_error_test for independent worker
 diagnostics, short transfers and failure during cleanup.
 
