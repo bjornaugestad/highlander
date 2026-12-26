@@ -7,7 +7,7 @@
 #include <string.h>
 
 struct isam_index_def {
-    uint32_t flags;
+    enum isam_index_flags flags;
     size_t nparts;
     size_t key_len;
     struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
@@ -19,7 +19,7 @@ struct isam_schema {
     struct isam_index_def *indexes[ISAM_MAX_INDEXES + 1];
 };
 
-static struct isam_index_def *isam_index_def_new(uint32_t flags)
+static struct isam_index_def *isam_index_def_new(enum isam_index_flags flags)
 {
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
 
@@ -69,7 +69,8 @@ size_t isam_schema_get_max_len(const struct isam_schema *p)
     return p->max_len;
 }
 
-static status_t add_index_at(struct isam_schema *p, uint32_t id, uint32_t flags)
+static status_t add_index_at(struct isam_schema *p, uint32_t id,
+    enum isam_index_flags flags)
 {
     assert(p != NULL);
     assert(id >= ISAM_INDEX_PRIMARY && id <= ISAM_MAX_INDEXES);
@@ -82,7 +83,8 @@ static status_t add_index_at(struct isam_schema *p, uint32_t id, uint32_t flags)
     return p->indexes[id] ? success : failure;
 }
 
-status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags)
+status_t isam_schema_add_primary(struct isam_schema *p,
+    enum isam_index_flags flags)
 {
     assert(p != NULL);
     assert(flags == ISAM_INDEX_UNIQUE || flags == ISAM_INDEX_DUPLICATES);
@@ -92,7 +94,7 @@ status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags)
 
 status_t isam_schema_add_index(
     struct isam_schema *p,
-    uint32_t flags,
+    enum isam_index_flags flags,
     uint32_t *out_index_id)
 {
     assert(p != NULL);
@@ -119,7 +121,7 @@ status_t isam_schema_add_index_part(
     uint32_t index_id,
     uint64_t record_offset,
     size_t part_len,
-    uint32_t key_type)
+    enum isam_key_flags key_type)
 {
     assert(p != NULL);
     assert(index_id >= ISAM_INDEX_PRIMARY);
@@ -238,7 +240,8 @@ const struct isam_key_part *isam_index_def_get_part(
     return &p->parts[part_id];
 }
 
-uint32_t isam_index_def_get_flags(const struct isam_index_def *p)
+enum isam_index_flags isam_index_def_get_flags(
+    const struct isam_index_def *p)
 {
     assert(p != NULL);
 

@@ -2,7 +2,12 @@
 
 ## Start here
 
-**Current:** 0052c2. Physical cursors support bidirectional reads.
+**Current:** 0052c2a. Rebuild callers using the public header.
+Transaction modes, index policies and key flags have separate enum
+types. Enable -Werror=enum-conversion in application builds to catch
+direct mixups. See HI-API-007 and isam_flags_test.sh.
+
+Physical cursors support bidirectional reads.
 Open with a file and ISAM_INDEX_PHYSICAL. Use isam_cursor_read
 with ISAM_FIRST then ISAM_NEXT, or ISAM_LAST then ISAM_PREV.
 See HI-API-006 for start, CURR, exhaustion and restart.

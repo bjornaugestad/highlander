@@ -4,7 +4,7 @@ AR ?= ar
 BUILD ?= debug
 CFLAGS += -std=gnu17 -Wall -Wextra -Wpedantic -Werror \
     -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
-    -Wsign-conversion -pthread
+    -Wsign-conversion -Wenum-conversion -pthread
 ifeq ($(BUILD),release)
 CPPFLAGS += -DNDEBUG
 CFLAGS += -O2
@@ -223,7 +223,7 @@ tests := isam_test isam_stack_test isam_node_test isam_leaf_test \
     isam_error_test isam_handles_test isam_mt_test isam_mt_stress \
     isam_mt_multi isam_profile_test
 cases := $(addprefix run-,$(tests)) run-scale run-stress run-fsync \
-    run-fdatasync run-none run-bcheck run-hello
+    run-fdatasync run-none run-bcheck run-hello run-flags
 
 check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck hello)
 	$(MAKE) --no-print-directory run-suite
@@ -239,6 +239,7 @@ run-fsync: command = MT_SYNC=fsync $(runner) $(out)/profile_multi 65 42 0
 run-fdatasync run-none: command = MT_SYNC=$(@:run-%=%) $(runner) $(out)/profile_multi 4 42 0
 run-bcheck: command = sh bcheck_test.sh $(out)/isam_test $(out)/bcheck $(runner)
 run-hello: command = sh examples/hello_test.sh $(out)/hello $(out)/bcheck $(out)/isam_test $(runner)
+run-flags: command = sh isam_flags_test.sh $(CC) $(CPPFLAGS) $(CFLAGS)
 
 # Preserve stderr, including sanitizer diagnostics. Replay stdout on failure.
 $(addprefix run-,$(tests)): command = $(runner) $(out)/$(@:run-%=%) $(args)

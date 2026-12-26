@@ -65,8 +65,9 @@ struct isam_index_def;
  * first untransferred byte for reads and writes, -1 otherwise. */
 const struct isam_error *isam_last_error(const struct isam_env *p);
 
-#define ISAM_TXN_READ           UINT32_C(1)
-#define ISAM_TXN_WRITE          UINT32_C(2)
+enum isam_tx_mode {
+    ISAM_TXN_READ = 1, ISAM_TXN_WRITE = 2
+};
 
 enum isam_mode {
     ISAM_FIRST, ISAM_LAST, ISAM_CURR, ISAM_NEXT, ISAM_PREV
@@ -76,15 +77,19 @@ enum isam_seek {
     ISAM_EQ, ISAM_GT, ISAM_GE, ISAM_LT, ISAM_LE
 };
 
-#define ISAM_KEY_BYTES          UINT32_C(1)
-#define ISAM_KEY_UINT           UINT32_C(2)
-#define ISAM_KEY_SINT           UINT32_C(3)
-#define ISAM_KEY_BIG_ENDIAN     UINT32_C(0x10)
-#define ISAM_KEY_LITTLE_ENDIAN  UINT32_C(0x20)
-#define ISAM_KEY_DESCENDING     UINT32_C(0x80)
+/* Combine key flags only. See isam_schema_add_index_part. */
+enum isam_key_flags {
+    ISAM_KEY_BYTES = 1,
+    ISAM_KEY_UINT = 2,
+    ISAM_KEY_SINT = 3,
+    ISAM_KEY_BIG_ENDIAN = 0x10,
+    ISAM_KEY_LITTLE_ENDIAN = 0x20,
+    ISAM_KEY_DESCENDING = 0x80
+};
 
-#define ISAM_INDEX_UNIQUE       UINT32_C(1)
-#define ISAM_INDEX_DUPLICATES   UINT32_C(2)
+enum isam_index_flags {
+    ISAM_INDEX_UNIQUE = 1, ISAM_INDEX_DUPLICATES = 2
+};
 
 /* Cursor selector 0 has no schema definition. */
 #define ISAM_INDEX_PHYSICAL     UINT32_C(0)
@@ -95,9 +100,9 @@ enum isam_seek {
 struct isam_key_part {
     uint64_t record_offset;
     size_t part_len;
-    uint32_t key_type;
+    enum isam_key_flags key_type;
     bool descending;
-    uint32_t byte_order;  /* Resolved integer order, zero for byte keys. */
+    enum isam_key_flags byte_order;  /* Zero for byte keys. */
 };
 
 /*
@@ -112,7 +117,7 @@ struct isam_key_part {
  * Zero integer byte_order selects native order at build time.
  * Part bounds and widths follow isam_schema_add_index_part. */
 struct isam_index_spec {
-    uint32_t flags;
+    enum isam_index_flags flags;
     struct isam_key_part parts[ISAM_MAX_KEY_PARTS];
 };
 
@@ -136,7 +141,8 @@ size_t isam_schema_get_max_len(const struct isam_schema *p);
  * A file build requires UNIQUE for the primary. Secondary indexes
  * accept UNIQUE or DUPLICATES.
  */
-status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags);
+status_t isam_schema_add_primary(struct isam_schema *p,
+    enum isam_index_flags flags);
 
 /*
  * Allocate the first free secondary ID from 2 through ISAM_MAX_INDEXES.
@@ -144,7 +150,7 @@ status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags);
  */
 status_t isam_schema_add_index(
     struct isam_schema *p,
-    uint32_t flags,
+    enum isam_index_flags flags,
     uint32_t *out_index_id);
 
 /*
@@ -156,7 +162,8 @@ const struct isam_index_def *isam_schema_get_index(
     const struct isam_schema *p,
     uint32_t index_id);
 
-uint32_t isam_index_def_get_flags(const struct isam_index_def *p);
+enum isam_index_flags isam_index_def_get_flags(
+    const struct isam_index_def *p);
 
 /*
  * Append a key part to an existing index in comparison order.
@@ -176,7 +183,7 @@ status_t isam_schema_add_index_part(
     uint32_t index_id,
     uint64_t record_offset,
     size_t part_len,
-    uint32_t key_type);
+    enum isam_key_flags key_type);
 
 size_t isam_index_def_get_nparts(const struct isam_index_def *p);
 
@@ -243,7 +250,7 @@ const struct isam_schema *isam_file_get_schema(const struct isam_file *p);
 /* Handle ownership after failed commit or rollback is still open. */
 status_t isam_tx_begin(
     struct isam_env *p,
-    uint32_t mode,
+    enum isam_tx_mode mode,
     struct isam_txn **out_txn);
 
 status_t isam_tx_commit(struct isam_txn *p);

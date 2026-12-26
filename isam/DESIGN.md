@@ -3064,3 +3064,20 @@ reports a missing slot. Reuse exposes its new occupant as before.
 Publish only after a complete read. Keep explicit worker cursors
 and an optional slot output instead of a global isrecnum. Indexed
 start and read modes remain separate work.
+
+## Flag families (0052c2a)
+
+C-ISAM 7.2 passes integer modes and key descriptors (2-7 to 2-8,
+8-44, 8-46). Keep the compact expressions for combining a key type,
+direction and byte order. Use distinct C enums for transaction modes,
+cursor modes, seek bounds, index policies and key flags. Equal
+numeric values in different families need not imply equal meaning.
+Index identifiers and counts remain numbers. Validate fixed-width
+disk fields before assigning them to enums. Never persist an enum
+object or depend on its size.
+
+Use GCC and Clang enum-conversion diagnostics for direct mixups.
+C permits integer conversions and bitwise expressions can lose their
+enum type. Retain argument assertions and disk validation. Recompile
+callers after the header change. The former flag macros are now C
+constants and cannot be tested with preprocessor conditionals.

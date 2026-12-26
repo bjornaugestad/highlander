@@ -1673,3 +1673,10 @@ holes, reuse, early close and restart without closing. A deleted
 current slot gives ENOENT on CURR but remains a physical anchor.
 After a clean scan boundary, clear the position. I/O failures
 preserve the position, pending state and caller's slot output.
+
+### HI-API-007 Flag diagnostics (0052c2a)
+
+With the project warning flags, compile a valid combined integer key
+and reject direct crossings between unrelated enum families. Exercise
+the public header with both compilers. Preserve all encoded values
+and verify existing byte fixtures. No new runtime operation.

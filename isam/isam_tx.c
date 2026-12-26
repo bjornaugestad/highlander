@@ -6,7 +6,7 @@
 
 status_t isam_tx_begin(
     struct isam_env *p,
-    uint32_t mode,
+    enum isam_tx_mode mode,
     struct isam_txn **out_txn)
 {
     assert(p != NULL);
