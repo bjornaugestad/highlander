@@ -271,6 +271,65 @@ status_t isam_record_get(
     return isam_file_unlock(p, get_locked(p, record_id, dest));
 }
 
+static status_t find_locked(struct isam_file *p, uint32_t index_id,
+    void *record, uint64_t *out_record_id)
+{
+    assert(p != NULL && p->env != NULL && p->schema != NULL);
+    assert(index_id >= ISAM_INDEX_PRIMARY && index_id <= ISAM_MAX_INDEXES);
+    assert(record != NULL && out_record_id != NULL);
+
+    const struct isam_index_def *def = isam_schema_get_index(p->schema, index_id);
+    if (def == NULL)
+        return fail(EINVAL);
+
+    if (isam_index_def_get_flags(def) != ISAM_INDEX_UNIQUE)
+        return fail(ENOTSUP);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    struct isam_tree tree;
+    if (!isam_tree_read(ops, p->idx_fd, p->schema, index_id, &tree))
+        return failure;
+
+    unsigned char key[240], actual[240];
+    uint64_t id;
+    if (!isam_key_extract(def, record, p->record_len, key, sizeof key) ||
+        !isam_tree_lookup(&tree, key, ISAM_EQ, &id))
+        return failure;
+
+    if (!get_locked(p, id, record)) {
+        if (errno == ENOENT && isam_io_pending() == NULL)
+            return fail(EIO);
+
+        return failure;
+    }
+
+    size_t len = isam_index_def_get_key_len(def);
+    int cmp;
+    if (!isam_key_extract(def, record, p->record_len, actual, sizeof actual) ||
+        !isam_key_compare(def, key, len, actual, len, &cmp))
+        return failure;
+
+    if (cmp != 0)
+        return fail(EIO);
+
+    *out_record_id = id;
+    return success;
+}
+
+status_t isam_record_find(struct isam_file *p, uint32_t index_id,
+    void *record, uint64_t *out_record_id)
+{
+    assert(p != NULL && p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(p->env != NULL && p->record_len > 0);
+    assert(index_id >= ISAM_INDEX_PRIMARY && index_id <= ISAM_MAX_INDEXES);
+    assert(record != NULL && out_record_id != NULL);
+
+    if (!isam_file_read_lock(p))
+        return failure;
+
+    return isam_file_unlock(p, find_locked(p, index_id, record, out_record_id));
+}
+
 static status_t update_locked(
     struct isam_file *p,
     uint64_t record_id,

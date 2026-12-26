@@ -2971,3 +2971,17 @@ For each unique tree, bcheck compares leaf keys with the selected
 bytes of live records and counts entries. Strict key order excludes
 two entries for the same record once their bytes match. Equality
 with the live count then proves coverage without another bitset.
+
+## Exact unique lookup (0052b)
+
+C-ISAM 7.2 isread with ISEQUAL (8-46 to 8-48) takes key fields
+in the record buffer and fills the record on success. It sets
+isrecnum and establishes a current record. Reusing the layout likely
+spared callers from packing composite keys. Keep that convention and
+require every byte of each selected field, including fixed padding.
+
+Use the existing explicit index ID and slot output instead of shared
+position and global state. An independent cursor keeps its position.
+Hold the existing pair read lock through lookup, fetch and comparison.
+A hit must point to a live slot with the requested key. A miss alone
+cannot establish that the tree covers all records. Use bcheck for that.

@@ -376,8 +376,9 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0052a: Insert into unique indexes under the pair write lock.
       See check_unique_insert and check_vote_insert in isam_test.c
       for collisions, splits, incomplete writes and paired checks.
-- [ ] 0052b: Look up complete unique keys on one table. Verify the
-      live record and key under the same read lock.
+- [x] 0052b: Find a row by a complete unique key (HI-API-005).
+      See check_unique_insert and check_vote_insert in isam_test.c
+      for splits, composite keys, read-only reopen and stale hits.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.

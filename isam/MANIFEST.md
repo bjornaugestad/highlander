@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0052a. **Next:** 0052b (single-table indexed lookup).
+**Current:** 0052b. **Next:** 0052c (indexed cursor design).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
@@ -26,7 +26,8 @@ from the allocator to a standalone release and Beep trials.
    them. Private B+ tree operations in isam_node.c support lookup,
    insertion, cascading splits, removal and root contraction on
    disk. Public insert maintains all unique indexes on files with
-   no duplicate-enabled indexes. Applications
+   no duplicate-enabled indexes. isam_record_find reads a complete
+   row and its physical slot by a unique key. Applications
    must never update indexes themselves.
 3. Use a separate file handle and cursors per worker in one open
    environment. A per-file latch covers .dat and .idx together for
@@ -194,8 +195,8 @@ transaction commits or justify changing the sync policy.
 
 ### After the allocator
 
-1. **0052.** Finish single-table indexed access first. Test unique
-   lookup, traversal, delete and update, then concurrent CRUD. Keep
+1. **0052.** Finish single-table indexed access first. Test indexed
+   traversal, delete and update, then concurrent CRUD. Keep
    the primary stable. Extend hello once all its calls work.
 2. **0053.** Try users and comments with the public API before WAL.
    Preserve physical scans. Test a batch of
@@ -269,6 +270,7 @@ C-ISAM are not promised.
 | Data file | Exclusive build, open/close, geometry validation |
 | Insert | Reuse before append, return uint64_t record ID |
 | Get | Retrieve fixed-length records by ID, validating geometry and state |
+| Find | Exact unique key in a record buffer, no cursor movement |
 | Update | Replace a live fixed-length payload in place |
 | Delete | Mark deleted, push ID |
 | Check | Read-only paired bcheck with record and page bitsets |
@@ -289,7 +291,7 @@ Exclude writers during either check. No automatic repair.
 
 Slot allocation has no persistent counter. A slot is
 one state byte followed by the payload. Deleted bytes remain readable
-in the raw file until overwritten. Both checkers skip slot payloads.
+in the raw file until overwritten. The paired checker reads live key fields.
 Record IDs start at 1. Deleted slots are reused via the disk-backed
 list in .idx. A failed mutation can desynchronize the pair.
 The append boundary is the file size. A failed insert may leave a

@@ -986,7 +986,7 @@ static status_t publish_root(const struct isam_tree *p, uint64_t page,
     return isam_idx_set_root(p->ops, p->fd, p->index_id, page);
 }
 
-static status_t read_tree(const struct isam_io_ops *ops, int fd,
+status_t isam_tree_read(const struct isam_io_ops *ops, int fd,
     const struct isam_schema *schema, uint32_t index_id, struct isam_tree *out)
 {
     assert(ops != NULL && ops->read_at != NULL && ops->get_size != NULL);
@@ -1023,7 +1023,7 @@ status_t isam_tree_insert(const struct isam_io_ops *ops, int fd,
     assert(key != NULL && record_id);
 
     struct isam_tree tree;
-    if (!read_tree(ops, fd, schema, index_id, &tree))
+    if (!isam_tree_read(ops, fd, schema, index_id, &tree))
         return failure;
 
     uint64_t root;
@@ -1154,7 +1154,7 @@ status_t isam_tree_remove(const struct isam_io_ops *ops, int fd,
     assert(key != NULL && record_id);
 
     struct isam_tree tree;
-    if (!read_tree(ops, fd, schema, index_id, &tree))
+    if (!isam_tree_read(ops, fd, schema, index_id, &tree))
         return failure;
 
     if (!tree.root)

@@ -4103,6 +4103,16 @@ static void check_vote_insert(void)
         "allow repeated parts in distinct pairs");
     check(!isam_record_insert(file, "ab-", &slot) && errno == EEXIST &&
         slot == 3, "one vote per user and post");
+    char vote[3] = {'a', 'c', '?'};
+    check(isam_record_find(file, 2, vote, &slot) && slot == 2 &&
+        !memcmp(vote, "ac+", 3), "reverse composite lookup");
+    vote[1] = 'b';
+    check(isam_record_find(file, 1, vote, &slot) && slot == 1 &&
+        !memcmp(vote, "ab+", 3), "composite primary lookup");
+    vote[0] = 'c';
+    vote[1] = 'c';
+    check(!isam_record_find(file, 1, vote, &slot) && errno == ENOENT &&
+        slot == 1 && !memcmp(vote, "cc+", 3), "missing composite pair");
     check(!isam_record_update(file, 1, "ab-") && errno == ENOTSUP &&
         !isam_record_delete(file, 1) && errno == ENOTSUP,
         "keep indexed update and delete disabled");
@@ -4122,9 +4132,11 @@ static void check_vote_insert(void)
     wide.min_len = wide.max_len = 241;
     wide.indexes[2].parts[0].part_len = 240;
     wide.indexes[2].parts[0].key_type = ISAM_KEY_BYTES;
-    const unsigned char record[241] = {0};
+    unsigned char record[241] = {0};
     file = isam_file_build_from_spec(env, &wide);
     slot = 999;
+    check(file && !isam_record_find(file, 2, record, &slot) &&
+        errno == E2BIG && slot == 999, "wide lookup");
     check(file && !isam_record_insert(file, record, &slot) &&
         errno == E2BIG && slot == 999 && isam_file_close(file) &&
         isam_check_pair(isam_io_posix_ops(), base, &error) &&
@@ -4174,6 +4186,12 @@ static void check_unique_insert(void)
     check(file != NULL, "build users");
     struct isam_file *other = isam_file_open(env, "users");
     check(other != NULL, "second users handle");
+    struct user probe = { .name = "boa" };
+    uint64_t unchanged = 99;
+    check(!isam_record_find(file, 64, &probe, &unchanged) && errno == ENOENT &&
+        unchanged == 99 && !strcmp(probe.name, "boa"), "empty tree");
+    check(!isam_record_find(file, 2, &probe, &unchanged) && errno == EINVAL &&
+        unchanged == 99, "undefined index");
     const struct user rows[] = {
         {1, "boa"}, {2, "ola"}, {1, "per"}, {3, "boa"}, {1, "ola"}, {3, "per"}
     };
@@ -4208,14 +4226,68 @@ static void check_unique_insert(void)
             "grow both trees through separate handles");
     }
 
+    size_t writes_before = fixture.writes;
+    struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL,
+        ISAM_CURSOR_ASCENDING);
+    check(cursor && isam_cursor_first(cursor), "position before find");
+
+    for (uint64_t i = 4; i <= 620; i++) {
+        struct user key = { .id = 1000 - i };
+        char name[32] = {0};
+        snprintf(name, sizeof name, "user-%04u", (unsigned)i);
+        check(isam_record_find(other, ISAM_INDEX_PRIMARY, &key, &slot) &&
+            slot == i && !memcmp(key.name, name, sizeof name),
+            "find primary across leaf splits");
+        key.id = 0;
+        check(isam_record_find(file, 64, &key, &slot) &&
+            slot == i && key.id == 1000 - i, "find descending secondary");
+    }
+
+    check(isam_cursor_get(cursor, &slot, &row) && slot == 1 && row.id == 1 &&
+        isam_cursor_close(cursor), "find preserves cursor position");
+
+    row = (struct user){ .name = "boa" };
+    slot = 777;
+    fixture.read_error = EACCES;
+    check(!isam_record_find(other, 64, &row, &slot) && errno == EACCES &&
+        slot == 777, "lookup read error");
+    const struct isam_error *error_info = isam_last_error(env);
+    check(error_info && error_info->operation == ISAM_IO_READ &&
+        error_info->component == ISAM_COMPONENT_IDX, "lookup index diagnostic");
+    fixture.read_error = 0;
+    check(isam_record_find(other, 64, &row, &slot) && slot == 1 &&
+        row.id == 1 && fixture.writes == writes_before, "read boa after retry");
+    row.name[31] = 'x';
+    check(!isam_record_find(file, 64, &row, &slot) && errno == ENOENT &&
+        slot == 1 && row.name[31] == 'x', "compare full byte field");
     check(isam_file_close(other) && isam_file_close(file), "close users");
+    check(isam_env_unbind(env) && isam_env_bind_readonly(env, dir),
+        "reopen users read-only");
+    file = isam_file_open(env, "users");
+    row = (struct user){ .name = "boa" };
+    check(file && isam_record_find(file, 64, &row, &slot) && slot == 1 &&
+        row.id == 1 && isam_file_close(file), "read-only secondary lookup");
+    check(isam_env_unbind(env) && isam_env_bind(env, dir), "reopen writer");
     struct isam_check_error error;
     check(isam_check_pair(&ops, base, &error) == success, "check both trees");
     int fd = open(dat, O_RDWR);
     off_t pos = ISAM_DAT_PREFIX_LEN + 1 + offsetof(struct user, name);
     check(fd >= 0 && pwrite(fd, "x", 1, pos) == 1 &&
-        !isam_check_pair(&ops, base, &error) && errno == EIO &&
-        pwrite(fd, "b", 1, pos) == 1 && !close(fd), "detect stale username");
+        !isam_check_pair(&ops, base, &error) && errno == EIO,
+        "detect stale username");
+    file = isam_file_open(env, "users");
+    slot = 888;
+    row = (struct user){ .name = "boa" };
+    check(file && !isam_record_find(file, 64, &row, &slot) && errno == EIO &&
+        slot == 888 && isam_file_close(file), "reject mismatched key");
+    check(pwrite(fd, "b", 1, pos) == 1 &&
+        pwrite(fd, "\0", 1, ISAM_DAT_PREFIX_LEN) == 1, "mark stale slot");
+    file = isam_file_open(env, "users");
+    row = (struct user){ .id = 1 };
+    check(file && !isam_record_find(file, 1, &row, &slot) && errno == EIO &&
+        slot == 888 && isam_file_close(file), "deleted hit is not a miss");
+    check(pwrite(fd, "\1", 1, ISAM_DAT_PREFIX_LEN) == 1 && !close(fd),
+        "restore users");
 
     file = isam_file_open(env, "users");
     other = isam_file_open(env, "users");
@@ -4228,6 +4300,8 @@ static void check_unique_insert(void)
     check(!isam_record_insert(file, &row, &slot) && errno == ENOSPC &&
         !fixture.budget && slot == 777, "fail after primary write");
     check(!isam_record_get(other, 1, &row) && errno == EIO,
+        "failed pair blocks physical reads");
+    check(!isam_record_find(other, 1, &row, &slot) && errno == EIO && slot == 777,
         "failed pair blocks other handle");
     check(isam_file_close(file) && isam_file_close(other), "close failed pair");
     check(!isam_check_pair(&ops, base, &error) && errno == EIO,
@@ -4377,6 +4451,10 @@ static void check_stored_definitions(const char *program)
     struct isam_check_error error;
     check(isam_check(env, dat) && isam_check_pair(&ops, base, &error) &&
         isam_file_bind(file, env, "data"), "check and open secondary");
+    unsigned char probe[8] = {0};
+    uint64_t unchanged = 77;
+    check(!isam_record_find(file, 2, probe, &unchanged) && errno == ENOTSUP &&
+        unchanged == 77, "duplicate lookup deferred");
     uint64_t rid = 77;
     const unsigned char record[8] = {1};
     size_t writes = fixture.writes;

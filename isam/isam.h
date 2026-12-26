@@ -292,6 +292,21 @@ status_t isam_record_get(
     uint64_t record_id,
     void *dest);
 
+/* Exact lookup by a unique index (1..ISAM_MAX_INDEXES).
+ * Set every byte of the selected fields in record, including padding
+ * in fixed byte strings. Success replaces record with the full row
+ * and sets out_record_id. No cursor moves. A miss (ENOENT) leaves
+ * both unchanged. EINVAL for an undefined index, ENOTSUP for a
+ * duplicate-enabled index, E2BIG for keys over 240 bytes.
+ * A stale hit gives EIO. Discard record on read or validation error.
+ * Use separate storage for out_record_id, unchanged on any failure.
+ */
+status_t isam_record_find(
+    struct isam_file *p,
+    uint32_t index_id,
+    void *record,
+    uint64_t *out_record_id);
+
 status_t isam_tx_record_get(
     struct isam_txn *p,
     struct isam_file *file,

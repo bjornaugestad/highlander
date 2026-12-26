@@ -104,6 +104,10 @@ struct isam_tree {
     uint64_t root;
 };
 
+/* Read the current dictionary for one defined index under the pair lock. */
+status_t isam_tree_read(const struct isam_io_ops *ops, int fd,
+    const struct isam_schema *schema, uint32_t index_id, struct isam_tree *out);
+
 struct isam_bitset;
 
 /* Stable tree, defined index. Mark reachable pages in a shared set

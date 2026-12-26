@@ -1602,3 +1602,14 @@ ownership rules as HI-API-003. Preserve sparse IDs, composite part
 order, direction and integer byte order across close and reopen.
 Reject incomplete definitions with EINVAL before creating files.
 Keep the incremental schema API public.
+
+### HI-API-005 Exact unique lookup (0052b)
+
+Given a fixed record containing the complete selected key, find it
+under one pair read lock. Return the physical slot and full row only
+on success. ENOENT for a key miss leaves both inputs unchanged.
+Return EIO for a dangling hit or a mismatched key. Preserve I/O errors
+and never publish a slot on failure. As with get, discard the record
+buffer after a failed payload read or validation. Do not write files.
+Test primary, sparse secondary and composite indexes, empty trees,
+splits, reopen, read-only access and stale references.
