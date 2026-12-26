@@ -79,7 +79,7 @@ static struct row user(size_t id)
     return row;
 }
 
-/* A miss is allowed only while racing the initial insert. */
+/* A miss must leave both caller outputs intact. */
 static uint64_t probe(struct isam_file *p, size_t id, uint32_t index)
 {
     assert(p != NULL && id > 0 && id <= count);
@@ -282,6 +282,151 @@ static void *worker(void *arg)
     return NULL;
 }
 
+static bool victim(size_t id)
+{
+    assert(id > 0 && id <= count && round_no < 2);
+
+    return id % 2 == round_no;
+}
+
+/* A moving name may pass the cursor. A retained primary never can. */
+static void scan_changes(struct isam_file *file, bool refill)
+{
+    assert(file != NULL && lane >= 4 && lane < WORKERS);
+
+    bool primary = lane < 6;
+    bool reverse = lane % 2 != 0;
+    struct isam_cursor *cursor = isam_cursor_open(file, primary ? PRIMARY : SECONDARY);
+    CHECK(cursor);
+    enum isam_mode mode = reverse ? ISAM_LAST : ISAM_FIRST;
+    struct row row;
+    unsigned char previous[WIDTH];
+    size_t hits = 0, retained = 0;
+    uint64_t slot;
+    while (isam_cursor_read(cursor, &row, &slot, mode)) {
+        const unsigned char *key = primary ? row.id : row.name;
+        if (hits) {
+            int cmp = memcmp(previous, key, WIDTH);
+            CHECK(reverse ? cmp > 0 : cmp < 0);
+        }
+
+        memcpy(previous, key, WIDTH);
+        mode = reverse ? ISAM_PREV : ISAM_NEXT;
+        hits++;
+        CHECK(hits <= 2 * count && slot && slot <= count);
+        current = 0;
+        for (size_t i = WIDTH - 4; i < WIDTH; i++)
+            current = current * 256 + row.id[i];
+
+        CHECK(current && current <= count);
+        struct row want = user(current);
+        if (!victim(current)) {
+            retained++;
+            CHECK(row.name[0] <= 1);
+            want.name[0] = row.name[0];
+        }
+
+        CHECK(!memcmp(&row, &want, sizeof row));
+        if (!refill || !victim(current))
+            CHECK(slot == slots[current]);
+    }
+
+    CHECK(errno == ENOENT && hits);
+    if (primary)
+        CHECK(retained == count / 2);
+
+    CHECK(isam_cursor_close(cursor));
+}
+
+static void change_rows(struct isam_file *file, bool refill)
+{
+    assert(file != NULL && lane < 4);
+
+    for (size_t i = lane; i < count; i += 4) {
+        if (i % 4096 == 0)
+            alarm(600);
+
+        current = order[i];
+        struct row row = user(current);
+        if (victim(current)) {
+            if (refill) {
+                CHECK(isam_record_insert(file, &row, &slots[current]));
+                CHECK(slots[current] && slots[current] <= count);
+            } else {
+                CHECK(isam_record_delete_key(file, &row));
+            }
+        } else if (refill) {
+            CHECK(isam_record_update(file, slots[current], &row));
+        } else {
+            row.name[0] = 1;
+            CHECK(isam_record_update_key(file, &row));
+        }
+    }
+}
+
+/* All old names must be absent before any slot is reused. */
+static void check_changes(struct isam_file *file, bool refill)
+{
+    assert(file != NULL && lane < WORKERS);
+
+    for (size_t i = lane; i < count; i += WORKERS) {
+        current = order[i];
+        uint64_t slot = slots[current];
+        struct row row;
+        if (refill) {
+            CHECK(probe(file, current, PRIMARY) == slot);
+            CHECK(probe(file, current, SECONDARY) == slot);
+            struct row want = user(current);
+            CHECK(isam_record_get(file, slot, &row));
+            CHECK(!memcmp(&row, &want, sizeof row));
+            continue;
+        }
+
+        CHECK(!probe(file, current, SECONDARY));
+        if (victim(current)) {
+            CHECK(!probe(file, current, PRIMARY));
+            CHECK(!isam_record_get(file, slot, &row) && errno == ENOENT);
+        } else {
+            struct row want = user(current);
+            want.name[0] = 1;
+            memset(&row, 0, sizeof row);
+            memcpy(row.id, want.id, WIDTH);
+            uint64_t found;
+            CHECK(isam_record_find(file, PRIMARY, &row, &found) && found == slot);
+            CHECK(!memcmp(&row, &want, sizeof row));
+            memset(row.id, 0, WIDTH);
+            CHECK(isam_record_find(file, SECONDARY, &row, &found) && found == slot);
+            CHECK(!memcmp(&row, &want, sizeof row));
+        }
+    }
+}
+
+static void *crud_worker(void *arg)
+{
+    assert(arg != NULL);
+
+    const size_t *number = arg;
+    lane = *number;
+    struct isam_file *file = isam_file_open(env, table.name);
+    CHECK(file);
+    for (round_no = 0; round_no < 2; round_no++) {
+        for (size_t phase = 0; phase < 2; phase++) {
+            bool refill = phase != 0;
+            meet();
+            if (lane < 4)
+                change_rows(file, refill);
+            else
+                scan_changes(file, refill);
+
+            meet();
+            check_changes(file, refill);
+        }
+    }
+
+    CHECK(isam_file_close(file));
+    return NULL;
+}
+
 static void walk(struct isam_cursor *p, uint32_t index, bool reverse)
 {
     assert(p != NULL && (index == PRIMARY || index == SECONDARY));
@@ -333,16 +478,16 @@ static void verify(struct isam_file *p, uint32_t index)
     }
 }
 
-static void run(const char *path)
+static void run(const char *path, void *(*task)(void *))
 {
-    assert(path != NULL);
+    assert(path != NULL && task != NULL);
 
     pthread_t threads[WORKERS];
     size_t lanes[WORKERS];
     THREAD(pthread_barrier_init(&gate, NULL, WORKERS));
     for (size_t i = 0; i < WORKERS; i++) {
         lanes[i] = i;
-        THREAD(pthread_create(&threads[i], NULL, worker, &lanes[i]));
+        THREAD(pthread_create(&threads[i], NULL, task, &lanes[i]));
     }
 
     for (size_t i = 0; i < WORKERS; i++)
@@ -387,7 +532,8 @@ int main(int argc, char **argv)
     CHECK(isam_file_close(file));
 
     alarm(600);
-    run(path);
+    run(path, worker);
+    run(path, crud_worker);
     alarm(0);
 
     CHECK(isam_env_close(env));

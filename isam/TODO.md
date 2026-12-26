@@ -391,7 +391,8 @@ bcheck coverage and corruption tests with each persistent structure.
       with a slot model across deletion, reuse, updates and reopen.
 - [x] 0052c4: Race public indexed inserts and exact lookups across
       splits. Verify both unique indexes and reopen.
-- [ ] Extend Castle Bravo to move secondary keys with indexed UPDATE.
+- [x] 0052h: Race secondary moves, deletion and slot reuse against
+      four scans. Check exact rows between phases and after reopen.
 - [x] Measure full scan costs before prefix searches. See 0052e in DESIGN.md.
 - [x] 0052d: Bidirectional unique index cursors and full-key
       start and read. See check_unique_insert and check_comment_cursor.

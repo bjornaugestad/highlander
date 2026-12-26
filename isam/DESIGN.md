@@ -3225,3 +3225,16 @@ old entries and check every changed key for conflicts before writing.
 Move only changed secondary entries, then replace the payload. Keep
 cursor anchors as in 0052f. No disk layout change. The lock excludes
 other workers during the call. It cannot undo partial writes (0051m).
+
+### Castle Bravo indexed CRUD (0052h)
+
+Exercise the 0052f and 0052g contracts with eight worker handles.
+The C-ISAM operations are described on pages 8-26 and 8-55 to 8-56.
+A scan spans calls without a snapshot. A secondary key can cross
+the cursor, so a scan can miss a row or see it twice. Require strict
+key order and complete, valid rows. Primary keys of retained rows
+cannot move, so a primary scan must visit each retained row once.
+Use barriers for exact checks before slot reuse. Writer ownership
+follows the input permutation. During refill readers must not read
+slot assignments that another worker is replacing. No new locks in
+the library and no assumption about the order of competing inserts.

@@ -2,7 +2,10 @@
 
 ## Start here
 
-**Current:** 0052g. Use isam_record_update_key with the complete
+**Current:** 0052h. Castle Bravo races indexed CRUD and checks both
+indexes and the physical slots before and after reuse.
+
+0052g: Use isam_record_update_key with the complete
 replacement or isam_record_update with the slot and matching primary.
 The library maintains all unique indexes. See HI-API-011.
 
@@ -27,7 +30,9 @@ Run make castle-bravo-index for the indexed phase alone. BRAVO_ROWS
 defaults to 4096 (even, 512 to 1000000). Two writers and six readers
 race public inserts, exact finds and cursor reads. MT_SEED defaults
 to 42. Use zero for the original ordered input. The normal suite uses
-512 shuffled rows.
+512 shuffled rows. A second race uses four writers and four readers.
+Each row is updated twice, deleted once and reinserted once. Both
+phases end with a paired check and exact scans after reopen.
 
 make castle-bravo runs the indexed phase followed by 0052c3.
 The physical test defaults to 100000 rounds. Set BRAVO_ROUNDS and

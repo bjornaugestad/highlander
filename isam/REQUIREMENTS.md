@@ -1766,3 +1766,12 @@ a changed composite primary by slot (EINVAL), a conflict on index 64
 Check a payload-only update writes no index pages. Observe movement
 through independent handles, CURR and NEXT. Reopen and check the pair.
 Inject failures during removal, insertion and data replacement.
+
+### Castle Bravo indexed CRUD (0052h, HI-API-010 and HI-API-011)
+
+Keep the insert race. Race four writers against both directions of
+both indexes. Delete half the rows and move the remaining names into
+a disjoint range. Before reuse, check each missing slot and key, and
+each retained row through both indexes. Reinsert and restore while
+scanning, then swap roles. Require one live row per original slot,
+stable slots across updates and exact contents after reopen.
