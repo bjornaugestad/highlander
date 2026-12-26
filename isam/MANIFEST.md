@@ -2,6 +2,9 @@
 
 ## Start here
 
+See [the public API review](API-REVIEW.md) for the 0052c1 audit and
+the revised cursor proposal. No API changes have shipped in this review.
+
 **Current:** 0052b code, 0052c design review.
 See [Indexed cursors](DESIGN.md#indexed-cursors-0052c-proposal-for-review)
 and the proposed acceptance cases at the end of REQUIREMENTS.md.

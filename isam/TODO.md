@@ -381,8 +381,9 @@ bcheck coverage and corruption tests with each persistent structure.
       for splits, composite keys, read-only reopen and stale hits.
 - [x] 0052c: Extract isstart and isread behavior and propose indexed
       cursor semantics and acceptance cases. No runtime changes.
-- [ ] Review 0052c before coding. Start with unique full keys and
-      traversal. Test movement, get and concurrent splits before
+- [x] 0052c1: Compare isam.h with C-ISAM 7.2. See API-REVIEW.md.
+- [ ] Review the combined read modes and first-read rules. Migrate
+      physical callers before unique indexed scans. Test splits before
       adding prefix searches or duplicate runs.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
@@ -391,6 +392,8 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051k8a2: Public cursor open allocates and close consumes.
   - [ ] Test early close during indexed traversal.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
+- [ ] Decide how to target mutations after slot reuse. Test a stale
+      delete against a new occupant before enabling indexed delete.
 - [ ] 0052: Complete automatic index maintenance (HI-IDX-004).
       Reject primary changes before writing. Test changing a unique
       secondary, unchanged keys and conflicts on the last index.
