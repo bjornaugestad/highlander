@@ -4223,24 +4223,32 @@ int main(int argc, char *argv[])
 
     if (argc == 3 && (strcmp(argv[1], "--hello-seed") == 0 ||
         strcmp(argv[1], "--hello-check") == 0)) {
-        const char saved[16] = "Keep me";
+        struct saved_greeting {
+            uint64_t id;
+            char text[16];
+        };
         const bool seed = strcmp(argv[1], "--hello-seed") == 0;
         struct isam_env *env = seed ? isam_env_open(argv[2]) :
             isam_env_open_readonly(argv[2]);
         check(env != NULL, "open example directory");
         struct isam_file *file = isam_file_open(env, "hello");
         check(file != NULL, "open example file");
-        char row[sizeof saved];
+        struct saved_greeting row = { .text = "Keep me" };
+        check(isam_schema_get_max_len(isam_file_get_schema(file)) == sizeof row,
+            "expected greeting record size");
         if (seed) {
-            uint64_t id;
-            check(!isam_record_get(file, 1, row) && errno == ENOENT,
+            uint64_t slot;
+            check(!isam_record_get(file, 1, &row) && errno == ENOENT,
                 "expected deleted greeting");
-            check(isam_record_insert(file, saved, &id) && id == 1,
+            check(isam_unique_id(file, &row.id) && row.id == 2,
+                "allocate next greeting ID after delete");
+            check(isam_record_insert(file, &row, &slot) && slot == 1,
                 "reuse first slot for existing greeting");
         } else {
-            check(isam_record_get(file, 1, row) &&
-                memcmp(row, saved, sizeof saved) == 0, "keep existing greeting");
-            check(!isam_record_get(file, 2, row) && errno == ENOENT,
+            check(isam_record_get(file, 1, &row) &&
+                row.id == 2 && memcmp(row.text, "Keep me", sizeof "Keep me") == 0,
+                "keep existing greeting and ID");
+            check(!isam_record_get(file, 2, &row) && errno == ENOENT,
                 "delete only the new greeting");
         }
 

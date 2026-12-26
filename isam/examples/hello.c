@@ -1,11 +1,13 @@
 /* Run in a dedicated directory. The files can be reused. */
 #include "isam.h"
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct greeting {
+    uint64_t id;
     char text[16];
 };
 
@@ -17,42 +19,46 @@ static _Noreturn void die(const char *what)
     exit(EXIT_FAILURE);
 }
 
-static void show(const struct greeting *p)
+static void show(const struct greeting *p, uint64_t slot)
 {
     assert(p != NULL);
+    assert(slot > 0);
 
     if (!memchr(p->text, '\0', sizeof p->text)) {
         errno = EIO;
         die("unterminated greeting");
     }
 
-    if (puts(p->text) == EOF)
-        die("puts");
+    if (printf("id=%" PRIu64 " slot=%" PRIu64 " %s\n", p->id, slot, p->text) < 0)
+        die("printf");
 }
 
 static void greet(struct isam_file *file)
 {
     assert(file != NULL);
 
-    struct greeting row = { "Hello, world!" };
-    uint64_t id;
+    struct greeting row = { .text = "Hello, world!" };
+    uint64_t slot;
 
-    if (!isam_record_insert(file, &row, &id))
+    if (!isam_unique_id(file, &row.id))
+        die("isam_unique_id");
+
+    if (!isam_record_insert(file, &row, &slot))
         die("isam_record_insert");
 
-    if (!isam_record_get(file, id, &row))
+    if (!isam_record_get(file, slot, &row))
         die("isam_record_get");
 
-    show(&row);
-    row = (struct greeting){ "Hello, boa!" };
-    if (!isam_record_update(file, id, &row))
+    show(&row, slot);
+    row = (struct greeting){ .id = row.id, .text = "Hello, boa!" };
+    if (!isam_record_update(file, slot, &row))
         die("isam_record_update");
 
-    if (!isam_record_get(file, id, &row))
+    if (!isam_record_get(file, slot, &row))
         die("isam_record_get");
 
-    show(&row);
-    if (!isam_record_delete(file, id))
+    show(&row, slot);
+    if (!isam_record_delete(file, slot))
         die("isam_record_delete");
 }
 

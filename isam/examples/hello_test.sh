@@ -8,18 +8,24 @@ shift 3
 dir=$(mktemp -d ./isam-hello-XXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 
-printf '%s\n' 'Hello, world!' 'Hello, boa!' >"$dir/expected"
-"$@" "$hello" "$dir" >"$dir/output"
-diff -u "$dir/expected" "$dir/output"
-"$@" "$bcheck" "$dir/hello"
-"$@" "$test_program" --hello-seed "$dir"
-
-# Keep a live record while the example appends, then reuses a slot.
-for run in 2 3; do
+check_run()
+{
+    id=$1
+    slot=$2
+    shift 2
+    printf "id=%s slot=%s %s\n" "$id" "$slot" "Hello, world!" \
+        "$id" "$slot" "Hello, boa!" >"$dir/expected"
     "$@" "$hello" "$dir/" >"$dir/output"
     diff -u "$dir/expected" "$dir/output"
-    "$@" "$test_program" --hello-check "$dir"
     "$@" "$bcheck" "$dir/hello"
+}
+
+check_run 1 1 "$@"
+# The fixture keeps application ID 2 in the first physical slot.
+"$@" "$test_program" --hello-seed "$dir"
+for id in 3 4; do
+    check_run "$id" 2 "$@"
+    "$@" "$test_program" --hello-check "$dir"
 done
 
 reject()

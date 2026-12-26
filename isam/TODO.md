@@ -349,6 +349,11 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k8a5: Replace public create with isam_file_build (HI-API-003).
       Verify immediate use in hello and MT workloads, late close errors
       in isam_test.c and failed attachment cleanup in isam_wrap_test.c.
+- [x] 0051k8a6: Store a generated application ID in each greeting.
+      Check stable IDs on update, increasing IDs across reopen and
+      physical slot reuse in examples/hello_test.sh (HI-UNIQUE-001).
+- [ ] Once indexed writes work, make greeting.id a unique primary key
+      and demonstrate lookup by application ID.
 - [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
       Use only the public isam.h API and standard C/POSIX facilities.
       Keep libisam independent of Beep and Berkeley DB. Add users.c

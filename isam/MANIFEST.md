@@ -2,10 +2,10 @@
 
 ## Start here
 
-**Current:** 0051k8a5. **Next:** 0051k8b (Beep schema).
+**Current:** 0051k8a6. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
-Disk formats are unchanged. Replace create followed by open with
-isam_file_build and use the returned handle. Rebuild callers.
+The library disk formats are unchanged. The hello example now stores
+a uint64_t ID before the text. Use a fresh directory for this schema.
 
 Read [AGENTS.md](AGENTS.md) first. Use [TODO.md](TODO.md) for task
 order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and
@@ -41,16 +41,28 @@ from the allocator to a standalone release and Beep trials.
 Build and run from isam/ in a dedicated example directory.
 
     make hello bcheck
-    mkdir -p demo
-    .build/gcc/debug/hello demo
-    .build/gcc/debug/bcheck demo/hello
+    mkdir -p demo-id
+    .build/gcc/debug/hello demo-id
+    .build/gcc/debug/bcheck demo-id/hello
 
 [examples/hello.c](examples/hello.c) includes only isam.h and
 standard headers. Start with greet() for the record operations.
-Use open_files() to open or create the pair. show() only
-prints a bounded, terminated string. Store the full record size,
+Use open_files() to open or create the pair. show() checks the
+text terminator before printing. Store the full record size,
 including unused bytes. The test reopens the file to check deletion.
-The example reads back "Hello, world!" and then "Hello, boa!".
+Each run prints the application ID and physical slot with both greetings.
+For example, two runs in a fresh directory print
+
+    id=1 slot=1 Hello, world!
+    id=1 slot=1 Hello, boa!
+    id=2 slot=1 Hello, world!
+    id=2 slot=1 Hello, boa!
+
+C-ISAM 7.2 (6-5, 8-64) lets the application obtain a unique number
+and store it in a key field. Here isam_unique_id writes row.id.
+The slot returned by insert addresses the record for CRUD. Keep
+the ID across updates. A unique primary index on id must wait for
+indexed writes. The generator alone does not enforce uniqueness.
 After deletion, reading the same slot must fail with ENOENT.
 The slot may be reused. Deleted payload bytes can remain on disk.
 
