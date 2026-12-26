@@ -51,7 +51,7 @@ help.all           := Build libisam.a and bcheck (default)
 help.bcheck        := Build the read-only consistency checker
 help.benchmark     := Run the benchmark with a release build
 help.castle-bravo  := Run indexed and physical stress tests (BRAVO_ROWS, BRAVO_ROUNDS, MT_SEED)
-help.castle-bravo-index := Race indexed inserts and lookups across splits (BRAVO_ROWS)
+help.castle-bravo-index := Race indexed inserts, lookups and scans (BRAVO_ROWS, MT_SEED)
 help.check         := Run tests quietly, report failures (make -k to continue)
 help.clean         := Remove all build artifacts
 help.coverage      := Run tests and report GCC code coverage
@@ -135,7 +135,7 @@ castle-bravo: $(out)/isam_bravo_test castle-bravo-index
 	$(runner) $< "$(BRAVO_ROUNDS)" "$(MT_SEED)"
 
 castle-bravo-index: $(out)/isam_bravo_index_test
-	$(runner) $< "$(BRAVO_ROWS)"
+	$(runner) $< "$(BRAVO_ROWS)" "$(MT_SEED)"
 
 $(out)/isam_bravo_index_test: isam_bravo_index_test.c isam_check_internal.h \
     isam_file_internal.h isam_node.h isam_idx.h isam_io.h isam.h $(out)/libisam.a
@@ -250,7 +250,7 @@ check: $(addprefix $(out)/,$(tests) profile_stress profile_multi bcheck hello)
 run-suite: $(cases)
 
 run-isam_bravo_test: args := 4400 42
-run-isam_bravo_index_test: args := 512
+run-isam_bravo_index_test: args := 512 42
 run-isam_mt_stress: args := 8 512 "$(MT_SEED)" "$(MT_JITTER)"
 run-isam_mt_multi: args := 8 "$(MT_SEED)" "$(MT_JITTER)"
 run-scale: command = $(runner) $(out)/profile_stress 1 256 42 0 scale

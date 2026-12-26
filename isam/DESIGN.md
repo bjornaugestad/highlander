@@ -3136,3 +3136,26 @@ slot and its extracted key before publishing a position. No page or
 lock survives the call. Inserts may split the root between calls.
 Indexed update and deletion remain disabled. Revisit missing anchors
 before enabling those mutations.
+
+### Castle Bravo traversal (0052d1)
+
+Extend 0052c4 with six cursor owners. Four sweep both indexes in
+both directions. One does keyed primary reads, alternating random
+queries and keys being inserted. One reverses every seven rounds.
+Two of the scan workers also retain the 0052c4 exact find checks.
+A seeded permutation assigns each ID to an insert round. Seed zero
+keeps the original ascending input. Scheduling remains independent.
+
+Bracket two inserts and six cursor calls with barriers. After the
+second barrier, check each cursor against all earlier rounds plus
+the returned insert, if any. Ignore the other in-flight insert.
+This minimal visible set must yield the observed nearest hit or
+EOF. A closer earlier row cannot be skipped. A miss never requires
+either concurrent insert to be visible. The model checks individual
+calls, not the existence of a single schedule across all six readers.
+Only consult a slot after its writer has reached the second barrier.
+
+After the paired check and reopen, walk every row in each direction
+on each index. Compare the entire payload and physical slot against
+the arithmetic mapping and insert results. Exercise restart after
+EOF on the same cursor. No private tree traversal supplies the oracle.

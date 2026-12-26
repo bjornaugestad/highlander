@@ -9,7 +9,7 @@
 
 #ifdef CHECK_ISAM
 
-enum { WIDTH = 240, PRIMARY = 1, SECONDARY = 2, WORKERS = 4 };
+enum { WIDTH = 240, PRIMARY = 1, SECONDARY = 2, WORKERS = 8 };
 struct row {
     unsigned char id[WIDTH];
     unsigned char name[WIDTH];
@@ -33,12 +33,18 @@ static struct isam_env *env;
 static pthread_barrier_t gate;
 static size_t count;
 static uint64_t *slots;
+static size_t *order;
+static size_t *published;
+static uint32_t seed;
+static _Thread_local size_t lane;
+static _Thread_local size_t round_no;
 static _Thread_local size_t current;
 
-static void report(int line, const char *expr, int cause)
+static _Noreturn void report(int line, const char *expr, int cause)
 {
-    fprintf(stderr, "Castle Bravo index:%d: %s (%s, rows=%zu id=%zu errno=%d)\n",
-        line, expr, directory, count, current, cause);
+    fprintf(stderr, "Castle Bravo index:%d: %s (%s, rows=%zu seed=%u "
+        "lane=%zu round=%zu id=%zu errno=%d)\n",
+        line, expr, directory, count, seed, lane, round_no, current, cause);
     exit(EXIT_FAILURE);
 }
 
@@ -98,38 +104,170 @@ static uint64_t probe(struct isam_file *p, size_t id, uint32_t index)
     return slot;
 }
 
+static uint32_t random_value(uint32_t *state)
+{
+    assert(state != NULL);
+
+    *state = *state * 1664525u + 1013904223u;
+    return *state;
+}
+
+static void schedule(void)
+{
+    order = calloc(count, sizeof *order);
+    published = calloc(count + 1, sizeof *published);
+    CHECK(order && published);
+    for (size_t i = 0; i < count; i++)
+        order[i] = i + 1;
+
+    uint32_t state = seed;
+    if (seed) {
+        for (size_t i = count; i > 1; i--) {
+            size_t j = random_value(&state) % i;
+            size_t tmp = order[j];
+            order[j] = order[i - 1];
+            order[i - 1] = tmp;
+        }
+    }
+
+    for (size_t i = 0; i < count; i++)
+        published[order[i]] = i / 2;
+}
+
+struct read_result {
+    enum isam_mode mode;
+    size_t query;
+    struct row row;
+    uint64_t slot;
+};
+
+static size_t user_id(uint32_t index, size_t key)
+{
+    assert(index == PRIMARY || index == SECONDARY);
+    assert(key > 0 && key <= count);
+
+    return index == PRIMARY ? key : count + 1 - key;
+}
+
+/* The slot for a racing insert is checked after the second barrier. */
+static void read_one(struct isam_cursor *p, struct read_result *result,
+    size_t anchor, uint32_t *state)
+{
+    assert(p != NULL && result != NULL && state != NULL);
+    assert(anchor <= count && lane >= 2 && lane < WORKERS);
+
+    if (lane == 6) {
+        static const enum isam_mode modes[] = { ISAM_EQ, ISAM_GE, ISAM_GT };
+        result->mode = modes[random_value(state) % 3];
+        result->query = round_no % 2 ? current : 1 + random_value(state) % count;
+        encode(result->row.id, result->query);
+    } else {
+        bool reverse = lane == 7 ? (round_no / 7) % 2 != 0 : lane % 2 != 0;
+        if (anchor)
+            result->mode = reverse ? ISAM_PREV : ISAM_NEXT;
+        else
+            result->mode = reverse ? ISAM_LAST : ISAM_FIRST;
+    }
+
+    errno = 0;
+    if (isam_cursor_read(p, &result->row, &result->slot, result->mode)) {
+        CHECK(result->slot > 0 && result->slot <= count);
+    } else {
+        CHECK(errno == ENOENT && result->slot == 0);
+    }
+}
+
+/* Include every earlier insert. Of the two racing inserts only a
+ * returned hit needs to be visible. Neither may hide a closer row. */
+static size_t check_read(const struct read_result *p, size_t anchor, uint32_t index)
+{
+    assert(p != NULL && anchor <= count);
+    assert(index == PRIMARY || index == SECONDARY);
+
+    size_t key;
+    switch (p->mode) {
+    case ISAM_FIRST: key = 1; break;
+    case ISAM_LAST: key = count; break;
+    case ISAM_NEXT: key = anchor + 1; break;
+    case ISAM_PREV: key = anchor - 1; break;
+    case ISAM_EQ:
+    case ISAM_GE: key = p->query; break;
+    case ISAM_GT: key = p->query + 1; break;
+    default: report(__LINE__, "unexpected mode", EINVAL);
+    }
+
+    bool reverse = p->mode == ISAM_LAST || p->mode == ISAM_PREV;
+    while (key && key <= count) {
+        size_t id = user_id(index, key);
+        if (published[id] < round_no ||
+            (published[id] == round_no && slots[id] == p->slot)) {
+            struct row want = user(id);
+            CHECK(p->slot && slots[id] == p->slot);
+            CHECK(!memcmp(&want, &p->row, sizeof want));
+            return key;
+        }
+
+        if (p->mode == ISAM_EQ)
+            break;
+
+        key = reverse ? key - 1 : key + 1;
+    }
+
+    CHECK(!p->slot);
+    return 0;
+}
+
 static void *worker(void *arg)
 {
     assert(arg != NULL);
 
     const size_t *number = arg;
-    size_t lane = *number;
+    lane = *number;
     assert(lane < WORKERS);
 
     struct isam_file *file = isam_file_open(env, table.name);
     CHECK(file);
-    for (current = 1 + lane % 2; current <= count; current += 2) {
-        if (lane == 0 && current % 1024 == 1)
+    uint32_t index = lane == 4 || lane == 5 ? SECONDARY : PRIMARY;
+    struct isam_cursor *cursor = NULL;
+    if (lane >= 2) {
+        cursor = isam_cursor_open(file, index);
+        CHECK(cursor);
+    }
+
+    size_t anchor = 0;
+    uint32_t state = seed;
+    for (round_no = 0; round_no < count / 2; round_no++) {
+        if (lane == 0 && round_no % 512 == 0)
             alarm(600);
 
+        size_t pos = 2 * round_no + lane % 2;
+        current = order[pos];
+        struct read_result result = {0};
         uint64_t first = 0, second = 0;
         meet();
-        if (lane >= 2) {
-            first = probe(file, current, lane == 2 ? PRIMARY : SECONDARY);
-            second = probe(file, current, lane == 2 ? SECONDARY : PRIMARY);
-            CHECK(!first || first == second);
-            if (current > 2) {
-                size_t prior = current - 2;
-                CHECK(probe(file, prior, PRIMARY) == slots[prior]);
-                CHECK(probe(file, prior, SECONDARY) == slots[prior]);
-            }
+        if (cursor) {
+            read_one(cursor, &result, anchor, &state);
         } else {
             struct row row = user(current);
             CHECK(isam_record_insert(file, &row, &slots[current]));
         }
 
+        if (lane == 2 || lane == 3) {
+            first = probe(file, current, lane == 2 ? PRIMARY : SECONDARY);
+            second = probe(file, current, lane == 2 ? SECONDARY : PRIMARY);
+            CHECK(!first || first == second);
+            if (pos >= 2) {
+                size_t prior = order[pos - 2];
+                CHECK(probe(file, prior, PRIMARY) == slots[prior]);
+                CHECK(probe(file, prior, SECONDARY) == slots[prior]);
+            }
+        }
+
         meet();
-        if (lane >= 2) {
+        if (cursor)
+            anchor = check_read(&result, anchor, index);
+
+        if (lane == 2 || lane == 3) {
             CHECK(slots[current] > 0 && slots[current] <= count);
             CHECK(!second || second == slots[current]);
             CHECK(probe(file, current, PRIMARY) == slots[current]);
@@ -137,8 +275,32 @@ static void *worker(void *arg)
         }
     }
 
+    if (cursor)
+        CHECK(isam_cursor_close(cursor));
+
     CHECK(isam_file_close(file));
     return NULL;
+}
+
+static void walk(struct isam_cursor *p, uint32_t index, bool reverse)
+{
+    assert(p != NULL && (index == PRIMARY || index == SECONDARY));
+
+    enum isam_mode mode = reverse ? ISAM_LAST : ISAM_FIRST;
+    struct row row;
+    uint64_t slot;
+    for (size_t i = 0; i < count; i++) {
+        if (i % 1024 == 0)
+            alarm(600);
+
+        current = user_id(index, reverse ? count - i : i + 1);
+        struct row want = user(current);
+        CHECK(isam_cursor_read(p, &row, &slot, mode));
+        CHECK(slot == slots[current] && !memcmp(&row, &want, sizeof row));
+        mode = reverse ? ISAM_PREV : ISAM_NEXT;
+    }
+
+    CHECK(!isam_cursor_read(p, &row, NULL, mode) && errno == ENOENT);
 }
 
 static void verify(struct isam_file *p, uint32_t index)
@@ -156,6 +318,12 @@ static void verify(struct isam_file *p, uint32_t index)
     CHECK(isam_node_decode(p->schema, index, page, sizeof page, &root));
     CHECK(root.level >= 2);
     CHECK(isam_file_unlock(p, success));
+
+    struct isam_cursor *cursor = isam_cursor_open(p, index);
+    CHECK(cursor);
+    walk(cursor, index, false);
+    walk(cursor, index, true);
+    CHECK(isam_cursor_close(cursor));
 
     for (current = 1; current <= count; current++) {
         if (current % 1024 == 1)
@@ -192,7 +360,7 @@ static void run(const char *path)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 2);
+    CHECK(argc == 3);
     char *end;
     errno = 0;
     unsigned long nrows = strtoul(argv[1], &end, 10);
@@ -200,6 +368,12 @@ int main(int argc, char **argv)
         report(__LINE__, "BRAVO_ROWS must be even, 512..1000000", EINVAL);
 
     count = nrows;
+    unsigned long value = strtoul(argv[2], &end, 10);
+    if (errno || argv[2][0] < '0' || argv[2][0] > '9' || *end || value > UINT32_MAX)
+        report(__LINE__, "invalid MT_SEED", EINVAL);
+
+    seed = (uint32_t)value;
+    schedule();
     slots = calloc(count + 1, sizeof *slots);
     CHECK(slots);
     CHECK(mkdtemp(directory));
@@ -222,6 +396,8 @@ int main(int argc, char **argv)
     strcpy(path + n, ".idx");
     CHECK(unlink(path) == 0);
     CHECK(rmdir(directory) == 0);
+    free(published);
+    free(order);
     free(slots);
     return EXIT_SUCCESS;
 }

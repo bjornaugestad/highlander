@@ -1708,3 +1708,12 @@ order, gaps, reversal, EOF, restart, root splits, read-only reopen,
 noncontiguous composite keys, stale hits and retry after I/O errors.
 Reject undefined indexes (EINVAL), duplicates (ENOTSUP), unsupported
 prefixes (ENOTSUP) and excessive lengths (EINVAL) without movement.
+
+### Castle Bravo traversal (0052d1, HI-API-008)
+
+Use eight independent worker handles. Race two inserts per round
+against four directional scans covering both indexes, keyed EQ, GE
+and GT reads and a reversing cursor. Check the nearest eligible
+published row or a nearer concurrent insert. Require exact slots,
+full row contents, clean exhaustion and restart. After reopen walk
+both indexes in both directions and verify every row exactly once.

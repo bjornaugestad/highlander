@@ -2,16 +2,18 @@
 
 ## Start here
 
-**Current:** 0052d. Physical and unique indexed cursors support
+**Current:** 0052d1. Castle Bravo scans both indexes during splits.
+
+0052d: Physical and unique indexed cursors support
 bidirectional reads. Use a defined unique index ID at open. EQ, GT
 and GE extract a full key from a record. See HI-API-008. Rebuild
 callers. The tree seek enum is now private to isam_node.h.
 
-0052c4: Run make castle-bravo-index for the indexed
-phase alone (BRAVO_ROWS defaults to 4096, even, 512 to 1000000).
-The normal suite uses 512 rows. Two writers and two readers race
-public insert and find across splits. Indexed
-updates remain pending.
+Run make castle-bravo-index for the indexed phase alone. BRAVO_ROWS
+defaults to 4096 (even, 512 to 1000000). Two writers and six readers
+race public inserts, exact finds and cursor reads. MT_SEED defaults
+to 42. Use zero for the original ordered input. The normal suite uses
+512 shuffled rows. Indexed updates remain pending.
 
 make castle-bravo runs the indexed phase followed by 0052c3.
 The physical test defaults to 100000 rounds. Set BRAVO_ROUNDS and
