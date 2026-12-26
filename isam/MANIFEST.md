@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k8a6. **Next:** 0051k8b (Beep schema).
+**Current:** 0051m. **Next:** 0051k8b (Beep schema).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
@@ -31,10 +31,12 @@ from the allocator to a standalone release and Beep trials.
    environment. A per-file latch covers .dat and .idx together for
    one operation. Two cursor calls do not share a snapshot. Close
    the writer before running the standalone read-only bcheck.
-4. Treat a failed partial mutation as a reason to stop using the
-   affected pair. Preserve errno and copy isam_last_error(env)
-   immediately. A clean structural check cannot establish that a
-   payload update completed. There is no rollback or recovery yet.
+4. If a mutation fails after attempting a write, the writer gets
+   the original error. Other operations on that active pair get EIO.
+   Copy isam_last_error(env) immediately and stop the application.
+   The flag disappears on last detach. Reopening is not recovery.
+   A clean structural check cannot establish that a payload update
+   completed. No rollback or recovery yet. See 0051m2 in TODO.md.
 
 ### First example (0051k8a)
 
@@ -202,7 +204,7 @@ transaction commits or justify changing the sync policy.
    changes. Close the cursor before sending the batch to a client.
 3. **0053.** Make public mutations maintain every index and verify
    keys against records in both directions. Keep HI-IDX-005 as a
-   release gate. 0051m depends on the rollback design. A failed
+   release gate. 0051m2 depends on the rollback design. A failed
    partial change must not become visible through another handle.
 4. **ISAM-05 and ISAM-06.** Qualify multi-file transactions,
    recovery and backup before Beep migration. Compare committed

@@ -1275,8 +1275,10 @@ the damaged state. Apply HI-IDX-005 before admitting another call.
 Test an index push failure after marking a slot deleted and a failed
 ID sync. Check that close and reopen cannot silently resume service.
 Deleting an absent ID must leave the pair usable.
-Review single-handle tests that retry after partial writes when
-introducing the failure policy. Use disposable files for each fault.
+0051m covers active handles only. Reject subsequent access with EIO
+after an operation attempts a write and fails, even if the backend
+reports no progress. Close remains available. Retaining failures
+after last detach and handling reader corruption belong to 0051m2.
 
 Run seeded mixed CRUD with independent worker logs. Reconcile each
 successful ID, slot and payload against the model after joining.
@@ -1366,7 +1368,7 @@ from a different thread. Inject key creation, allocation
 and binding failures. A lost diagnostic must preserve the primary
 error. Check cleanup under Memcheck.
 
-### HI-ENV-002 — failure lifetime (0051m, deferred)
+### HI-ENV-002 — failure lifetime (0051m2, deferred)
 
 Extend HI-MT-004. Disable allocation after opening. Fail a mutation
 after partial progress. Inspect the first cause after worker exit,
@@ -1465,7 +1467,7 @@ zero with a valid CRC to isolate the membership check.
 
 #### HI-VAR-004 — failures and worker access
 
-For 0051m use the existing pair first. Pause a writer after a
+For 0051m2 use the existing pair first. Pause a writer after a
 successful mutation, queue a reader on another handle and fail
 the next I/O. Preserve the writer's error. The reader must fail
 without observing the partial change. Try a new handle and reopen

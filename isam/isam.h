@@ -199,6 +199,10 @@ struct isam_file *isam_file_build(
  * owns a handle and its cursors. Keep names stable and exclude
  * create, offline maintenance and uncoordinated external writes.
  * Conflicting active components, including aliases, return EBUSY.
+ * A mutation that fails after attempting a write keeps its original
+ * error. Further record, cursor I/O, ID and open calls on the active
+ * pair fail with EIO. Close remains available. Last detach forgets
+ * the failure. Stop using the pair until verified or recovered.
  */
 struct isam_file *isam_file_open(
     struct isam_env *env,

@@ -330,7 +330,7 @@ status_t isam_unique_id(struct isam_file *p, uint64_t *out_id)
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, unique_id_locked(p, out_id));
+    return isam_file_write_unlock(p, unique_id_locked(p, out_id));
 }
 
 static status_t set_unique_locked(struct isam_file *p, uint64_t first)
@@ -358,5 +358,5 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first)
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, set_unique_locked(p, first));
+    return isam_file_write_unlock(p, set_unique_locked(p, first));
 }

@@ -2309,13 +2309,16 @@ static void check_unique_ids(void)
     ops.sync = unique_sync_error;
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "ID sync failure does not publish");
+    check(!isam_set_unique(other, 1) && errno == EIO, "failed sync stops ID calls");
+    check(isam_file_unbind(other) && build_and_close(env, "torn", schema) &&
+        isam_file_bind(other, env, "torn"), "independent torn ID fixture");
     ops.sync = isam_io_posix_ops()->sync;
     fixture.budget = 8;
     check(!isam_unique_id(other, &id) && errno == ENOSPC && id == 42,
         "ID write failed between copies");
     check(!isam_unique_id(other, &id) && errno == EIO && id == 42,
         "never allocate from inconsistent copies");
-    check(isam_file_unbind(other) && !isam_file_bind(other, env, "other")
+    check(isam_file_unbind(other) && !isam_file_bind(other, env, "torn")
         && errno == EIO, "reject corrupt ID on reopen");
     check(isam_file_unbind(p) && isam_env_unbind(env), "close ID files");
     isam_file_free(other);
@@ -2326,6 +2329,7 @@ static void check_unique_ids(void)
     int fd = open(dir, O_RDONLY | O_DIRECTORY);
     check(fd >= 0 && unlinkat(fd, "data.dat", 0) == 0 &&
         unlinkat(fd, "data.idx", 0) == 0 && unlinkat(fd, "other.dat", 0) == 0
+        && unlinkat(fd, "torn.dat", 0) == 0 && unlinkat(fd, "torn.idx", 0) == 0
         && unlinkat(fd, "other.idx", 0) == 0 && close(fd) == 0 &&
         rmdir(dir) == 0, "remove ID files");
     puts("ISAM application IDs, slot reuse, exhaustion and I/O errors: OK");
@@ -2383,6 +2387,9 @@ static void check_pair_failures(void)
 
         check(!result && errno == ENOSPC && id == 99,
             "reuse failure preserves output");
+        unsigned char row[4];
+        check(!isam_record_get(p, 2, row) && errno == EIO,
+            "failed reuse blocks even a live neighbor");
         unsigned char expected[] = {0, 1, 2, 3, 4, 1, 7, 6, 5, 4};
         if (budgets[i] > popped)
             memcpy(expected + 1, data, budgets[i] - popped);
@@ -2406,6 +2413,8 @@ static void check_pair_failures(void)
         "report index failure after delete");
     const unsigned char deleted[5] = {0, 7, 6, 5, 4};
     check_slot_bytes(dat, deleted, sizeof deleted);
+    check(!isam_record_delete(p, id) && errno == EIO,
+        "stop after index failure following data write");
     check(isam_file_unbind(p) && isam_env_unbind(env), "close delete fault");
     isam_file_free(p);
     isam_schema_free(schema);
@@ -2413,6 +2422,20 @@ static void check_pair_failures(void)
     check(unlink(dat) == 0 && unlink(idx) == 0 && rmdir(dir) == 0,
         "remove pair fault files");
     puts("ISAM paired create, delete and reuse write failures: OK");
+}
+
+/* Only for injected failures where the test verified the bytes and
+ * knows the backend wrote nothing. Reopening is not recovery. */
+static void reopen_unchanged(struct isam_file *p)
+{
+    assert(p != NULL && p->env != NULL);
+
+    struct isam_env *env = p->env;
+    uint64_t id = 0;
+    check(!isam_unique_id(p, &id) && errno == EIO && id == 0,
+        "reject access after failed first write");
+    check(isam_file_unbind(p) && isam_file_bind(p, env, "data"),
+        "reopen verified unchanged fixture");
 }
 
 static void check_record_insert(void)
@@ -2488,6 +2511,7 @@ static void check_record_insert(void)
     check(result == failure && errno == ENOSPC && id == 99,
         "insert write failure before progress");
     check_slot_bytes(path, expected, 10);
+    reopen_unchanged(p);
 
     fixture.budget = SIZE_MAX;
     check(isam_record_insert(p, first, &id) == success
@@ -2822,14 +2846,15 @@ static void check_record_update(void)
     result = isam_record_update(p, 1, first);
     check(result == failure && errno == ENOSPC, "update write failure");
     check_slot_bytes(path, expected, sizeof expected);
+    reopen_unchanged(p);
     fixture.budget = 2;
     result = isam_record_update(p, 1, first);
     check(result == failure && errno == ENOSPC, "update partial write failure");
     check_slot_bytes(path, partial, sizeof partial);
     fixture.budget = SIZE_MAX;
-    check(isam_record_update(p, 1, replacement) == success,
-        "retry partial update");
-    check_slot_bytes(path, expected, sizeof expected);
+    check(!isam_record_update(p, 1, replacement) && errno == EIO,
+        "reject retry after partial update");
+    check_slot_bytes(path, partial, sizeof partial);
     check(isam_file_unbind(p) == success, "close update file");
     check(isam_check(env, path) == success, "check updated file");
     isam_file_free(p);
@@ -3176,6 +3201,7 @@ static void check_record_delete(void)
     result = isam_record_delete(p, 1);
     check(result == failure && errno == ENOSPC, "delete before progress");
     check_slot_bytes(path, original, sizeof original);
+    reopen_unchanged(p);
 
     fixture.budget = SIZE_MAX;
     fixture.max_write = 1;

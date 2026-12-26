@@ -7,6 +7,7 @@ _Static_assert(sizeof(off_t) >= 8, "ISAM requires large file support");
 
 static _Thread_local struct isam_error pending_error;
 static _Thread_local int index_fd = -1;
+static _Thread_local bool write_attempted;
 
 const struct isam_error *isam_io_pending(void)
 {
@@ -19,6 +20,12 @@ void isam_error_begin(int idx_fd)
 
     pending_error.operation = ISAM_IO_NONE;
     index_fd = idx_fd;
+    write_attempted = false;
+}
+
+bool isam_io_write_attempted(void)
+{
+    return write_attempted;
 }
 
 status_t isam_io_failure(enum isam_io_operation operation,
@@ -135,6 +142,7 @@ status_t isam_io_write_at(
     assert(out_nwritten != NULL);
 
     size_t nwritten = 0;
+    write_attempted = true;
     if (!p->write_at(p->context, fd, offset, src, srclen, &nwritten))
         return failure;
 

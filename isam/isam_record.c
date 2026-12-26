@@ -138,7 +138,7 @@ status_t isam_record_insert(
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, insert_locked(p, src, out_record_id));
+    return isam_file_write_unlock(p, insert_locked(p, src, out_record_id));
 }
 
 static status_t check_live_slot(const struct isam_file *p, off_t offset)
@@ -242,7 +242,7 @@ status_t isam_record_update(
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, update_locked(p, record_id, src));
+    return isam_file_write_unlock(p, update_locked(p, record_id, src));
 }
 
 static status_t delete_locked(
@@ -285,5 +285,5 @@ status_t isam_record_delete(
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, delete_locked(p, record_id));
+    return isam_file_write_unlock(p, delete_locked(p, record_id));
 }

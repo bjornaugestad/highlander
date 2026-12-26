@@ -477,17 +477,29 @@ contracts before implementation. Keep index logic in libisam.
       Define transaction binding, lifetime and separate dirty calls
       for cursors before enabling concurrent traversal.
 - [ ] Specify one WAL per environment and private worker buffers.
-      Test full record images, durable undo before overwrite,
+      Log full old and new record images (absence for the missing
+      side of insert/delete). Force undo before overwrite. Test
       commit order, replication,
       selective rebuild and interrupted recovery. Compare immediate
       and deferred writes before fixing the protocol (0051k5).
 - [ ] Drain writers for checkpoint A. Test admission under load,
       failure before publication, restart and old log retention.
       Measure sync latency and stalled writers with identical loads.
-- [ ] 0051m (deferred until rollback design): Enforce HI-IDX-005
-      across handles and reopen. Test failed undo, partial mutations
-      and sync failures before releasing access. Retain failures
-      until environment free (HI-ENV-002). Keep this a release gate.
+- [x] 0051m: Stop access to an active pair after a failed mutation
+      that attempted a write. Test waiting handles and pending opens
+      in isam_mt_test.c and write and sync failures in isam_test.c.
+- [ ] 0051m2 (release gate, HI-IDX-005 and HI-ENV-002): Replace the
+      temporary flag with failure handling aware of rollback and WAL.
+      Inject partial updates. Restore the old image on rollback and
+      redo committed changes from the new image during recovery.
+      Verify slot state, allocation and all indexes before resuming.
+      Fail halfway through undo and ensure the pair stays unavailable.
+      Distinguish rejected writes, successful undo, failed undo and
+      uncertain sync. Contain corruption detected by concurrent readers.
+      Retain the first cause and failed identity after last close until
+      environment destruction. Test aliases and reopen at zero references.
+      Require verification or recovery before a new owner resumes service.
+      Repeat with indexed CRUD and .var.
 
 - [ ] Inject failures at log, sync, publish and checkpoint boundaries.
       Reopen and recover twice. Verify atomicity across files and

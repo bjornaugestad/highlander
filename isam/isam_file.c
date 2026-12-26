@@ -95,6 +95,24 @@ static status_t read_pair(struct isam_file *p, const struct isam_io_ops *ops,
     return success;
 }
 
+static status_t lock_pair(struct isam_shared_file *p, bool write)
+{
+    assert(p != NULL);
+
+    int rc = write ? pthread_rwlock_wrlock(&p->latch) :
+        pthread_rwlock_rdlock(&p->latch);
+    if (rc != 0)
+        return fail(rc);
+
+    if (!p->failed)
+        return success;
+
+    if (pthread_rwlock_unlock(&p->latch) != 0)
+        abort();
+
+    return fail(EIO);
+}
+
 static status_t attach_pair(struct isam_file *p, struct isam_env *env,
     int dat_fd, int idx_fd)
 {
@@ -107,9 +125,11 @@ static status_t attach_pair(struct isam_file *p, struct isam_env *env,
     if (shared == NULL)
         return failure;
 
-    int cause = pthread_rwlock_rdlock(&shared->latch);
-    if (cause != 0)
+    int cause;
+    if (!lock_pair(shared, false)) {
+        cause = errno;
         goto detach;
+    }
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(env);
     status_t result = read_pair(p, ops, dat_fd, idx_fd);
@@ -373,8 +393,7 @@ status_t isam_file_read_lock(const struct isam_file *p)
 
     isam_error_begin(p->idx_fd);
     isam_env_clear_error(p->env);
-    int rc = pthread_rwlock_rdlock(&p->shared->latch);
-    return rc == 0 ? success : fail(rc);
+    return lock_pair(p->shared, false);
 }
 
 status_t isam_file_write_lock(const struct isam_file *p)
@@ -386,8 +405,7 @@ status_t isam_file_write_lock(const struct isam_file *p)
     if (isam_env_is_readonly(p->env))
         return fail(EROFS);
 
-    int rc = pthread_rwlock_wrlock(&p->shared->latch);
-    return rc == 0 ? success : fail(rc);
+    return lock_pair(p->shared, true);
 }
 
 status_t isam_file_unlock(const struct isam_file *p, status_t result)
@@ -400,6 +418,16 @@ status_t isam_file_unlock(const struct isam_file *p, status_t result)
 
     errno = cause;
     return result ? success : isam_env_result(p->env, result);
+}
+
+status_t isam_file_write_unlock(const struct isam_file *p, status_t result)
+{
+    assert(p != NULL && p->shared != NULL);
+
+    if (!result && isam_io_write_attempted())
+        p->shared->failed = true;
+
+    return isam_file_unlock(p, result);
 }
 
 struct isam_file *isam_file_open(struct isam_env *env, const char *name)

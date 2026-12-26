@@ -33,7 +33,7 @@ static void report(int line, const char *expr, int cause)
 } while (0)
 
 enum operation { ISSUE, INSERT_SLOT, DELETE_SLOT, APPEND, REPLACE, READ_SLOT,
-    PUSH_PAGE, POP_PAGE, FAIL_PEEK };
+    PUSH_PAGE, POP_PAGE, FAIL_PEEK, FAIL_UPDATE };
 enum { PER_PAGE = 510, SLOTS = 3 * PER_PAGE + 1 };
 
 struct worker {
@@ -190,18 +190,20 @@ static status_t write_at(void *context, int fd, off_t offset,
             return isam_io_posix_ops()->write_at(context, fd, offset, src, len, written);
         }
 
-        if (p->op == REPLACE && !p->partial) {
+        if ((p->op == REPLACE || p->op == FAIL_UPDATE) && !p->partial) {
             CHECK(len == 8);
             p->partial = true;
             return isam_io_posix_ops()->write_at(context, fd, offset, src, 3, written);
         }
 
-        if (p->op == REPLACE)
+        if (p->op == REPLACE || p->op == FAIL_UPDATE)
             CHECK(len == 5);
 
         armed = NULL;
         meet(p);
         meet(p);
+        if (p->op == FAIL_UPDATE)
+            return fail(ENOSPC);
     }
 
     return isam_io_posix_ops()->write_at(context, fd, offset, src, len, written);
@@ -235,6 +237,11 @@ static void *run(void *arg)
     case INSERT_SLOT:
         CHECK(isam_record_insert(p->file, &p->payload, &p->result));
         break;
+    case FAIL_UPDATE:
+        CHECK(!isam_record_update(p->file, 1, "newbytes") && errno == ENOSPC);
+        CHECK(isam_last_error(p->file->env) != NULL);
+        CHECK(isam_last_error(p->file->env)->cause == ENOSPC);
+        break;
     case REPLACE:
         CHECK(isam_record_update(p->file, 1, "newbytes"));
         break;
@@ -251,7 +258,7 @@ static void *run(void *arg)
 }
 
 enum request { NEXT_ID, INSERT_BYTE, DELETE_AGAIN, RAISE_FLOOR, EXHAUSTED,
-    OPEN, FETCH, SCAN, DELETE_TARGET };
+    OPEN, FETCH, SCAN, DELETE_TARGET, FAILED_GET, FAILED_UPDATE, FAILED_OPEN };
 
 static void compete(struct worker *p, struct isam_file *b,
     struct isam_file *other, enum request request,
@@ -263,7 +270,8 @@ static void compete(struct worker *p, struct isam_file *b,
 
     p->partial = false;
     p->short_write = false;
-    p->reader = request == OPEN || request == FETCH || request == SCAN;
+    p->reader = request == OPEN || request == FETCH || request == SCAN ||
+        request == FAILED_GET || request == FAILED_OPEN;
 
     pthread_t thread;
     THREAD(pthread_create(&thread, NULL, run, p));
@@ -277,6 +285,17 @@ static void compete(struct worker *p, struct isam_file *b,
     char data[8];
     waiting = p;
     switch (request) {
+    case FAILED_GET:
+        memset(data, 0, sizeof data);
+        CHECK(!isam_record_get(b, 1, data) && errno == EIO);
+        CHECK(data[0] == 0);
+        break;
+    case FAILED_UPDATE:
+        CHECK(!isam_record_update(b, 1, "badbytes") && errno == EIO);
+        break;
+    case FAILED_OPEN:
+        CHECK(!isam_file_bind(b, p->file->env, "fault") && errno == EIO);
+        break;
     case OPEN:
         CHECK(isam_file_bind(b, p->file->env, "data"));
         break;
@@ -826,6 +845,41 @@ int main(void)
     CHECK(isam_file_unbind(a.file));
     CHECK(isam_file_unbind(b));
     check_pair("wide");
+
+    /* A writes three bytes and fails while B is waiting for the latch. */
+    const enum request blocked[] = { FAILED_GET, FAILED_UPDATE, FAILED_OPEN };
+    for (size_t i = 0; i < sizeof blocked / sizeof blocked[0]; i++) {
+        CHECK(build_and_close(env, "fault", schema));
+        CHECK(isam_file_bind(a.file, env, "fault"));
+        if (blocked[i] != FAILED_OPEN)
+            CHECK(isam_file_bind(b, env, "fault"));
+
+        CHECK(isam_record_insert(a.file, "oldbytes", &slot));
+        struct isam_cursor *scan = isam_cursor_open(a.file,
+            ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
+        CHECK(scan && isam_cursor_first(scan));
+        a.op = FAIL_UPDATE;
+        compete(&a, b, other, blocked[i], &slot);
+        char row[8] = {0};
+        uint64_t current = 0;
+        CHECK(!isam_cursor_get(scan, &current, row) && errno == EIO);
+        CHECK(current == 0 && row[0] == 0);
+        CHECK(!isam_cursor_next(scan) && errno == EIO);
+        CHECK(isam_cursor_close(scan));
+        CHECK(a.partial);
+        if (blocked[i] != FAILED_OPEN)
+            CHECK(isam_file_unbind(b));
+
+        CHECK(!isam_file_bind(b, env, "./fault") && errno == EIO);
+        CHECK(!isam_record_delete(a.file, slot) && errno == EIO);
+        CHECK(!isam_set_unique(a.file, 100) && errno == EIO);
+        CHECK(!isam_unique_id(a.file, &slot) && errno == EIO && slot == 1);
+        a.other_id++;
+        CHECK(isam_unique_id(other, &slot) && slot == a.other_id);
+        CHECK(isam_file_unbind(a.file));
+        /* An interrupted payload update can pass a structural check. */
+        check_pair("fault");
+    }
 
     CHECK(isam_file_unbind(other));
 

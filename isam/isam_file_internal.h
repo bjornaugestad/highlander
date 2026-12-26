@@ -17,5 +17,6 @@ struct isam_file {
 status_t isam_file_read_lock(const struct isam_file *p);
 status_t isam_file_write_lock(const struct isam_file *p);
 status_t isam_file_unlock(const struct isam_file *p, status_t result);
+status_t isam_file_write_unlock(const struct isam_file *p, status_t result);
 
 #endif

@@ -129,7 +129,7 @@ Extend the shared logical file, its operation latch and HI-IDX-005
 failure state to cover .var. Hold the same latch through allocation,
 slot changes and release. Reject missing required components on
 ordinary open. Offline index rebuild is a separate operation.
-0051m is deferred until the rollback boundary is defined. Publish
+0051m2 is deferred until the rollback boundary is defined. Publish
 failure before releasing the latch, including when a later read
 fails after a write. Reopen must not bypass the failure state.
 This provides no crash recovery or transaction rollback by itself.
@@ -550,8 +550,8 @@ This avoids an allocation and a copy of the payload. Short writes
 and EINTR follow the existing exact I/O policy. Return the ID only
 after both transfers succeed; leave the output ID unchanged on
 failure. An unsuccessful append may leave a partial slot. A later
-append or reopen rejects inconsistent geometry with EIO. A failure
-before any progress permits a retry if the file is still valid.
+append or reopen rejects inconsistent geometry with EIO. After a
+failed write attempt the active pair is unavailable (0051m).
 No automatic truncation, sync or rollback is performed. See 0051l
 for operation locking.
 
@@ -704,9 +704,26 @@ not reenter ISAM.
 Only report a close failure if it determines the public result.
 Ignore errors from cleanup after an earlier failure, even when the
 first error has no I/O diagnostic. Reporting does not take a file
-out of service. The longer-lived failure state belongs to 0051m.
+out of service by itself. See the write failure rule below.
 
-#### Failure lifetime (0051m, deferred pending WAL design)
+#### Active pair failure (0051m, interim)
+
+C-ISAM 7.2 p. 5-9 describes transactions, locking and recovery.
+It does not specify this pthread policy. Without undo, a failed
+write can leave a mixed payload even when bcheck passes. A failed
+callback need not report progress. Track write attempts alongside
+the existing per-thread I/O diagnostics for one non-reentrant call.
+If that call fails, mark the shared pair under the write latch,
+even if a later read or sync produced the error. Successful retries
+and rejection before the first write leave the pair available.
+
+Check the flag after acquiring the latch, including during open.
+The writer retains its error. Later access returns EIO without
+reading the payload. Close remains available. Last detach discards
+the flag. The application must stop and arrange verification or
+recovery. This neither repairs files nor protects a fresh owner.
+
+#### Failure lifetime (0051m2, deferred pending WAL design)
 
 Extend the active-only list in 0051k. Once HI-IDX-005 applies,
 mark the existing entry before releasing access. Keep the first
@@ -719,11 +736,11 @@ Stop ordinary access to the affected logical file, including
 pending opens. Keep cleanup, administrative inspection and unrelated
 files available. Serialize publication even between readers holding
 shared latches. Avoid upgrading a held read latch. Specify the
-outcome for readers already admitted before coding 0051m.
+outcome for readers already admitted before coding 0051m2.
 
 Since 0051k8a2, inspect retained errors before closing the public
 environment. Close requires quiescence and destroys the handle.
-The deferred 0051m design must address recovery across a fresh
+The deferred 0051m2 design must address recovery across a fresh
 open before relying on retained identities.
 
 This deliberately ends protection at the object boundary. A new
@@ -969,7 +986,7 @@ the latch. The environment must outlive every call and handle.
 
 The registry cannot detect a swapped compatible pair after its last
 reference disappears. There is no new on-disk identity. Do not use
-this lifetime alone for the failure state planned in 0051m.
+this lifetime alone for the failure state planned in 0051m2.
 Keep create, path changes, environment configuration and teardown
 outside concurrent access.
 
@@ -1000,8 +1017,7 @@ update. A global lock would stall unrelated files during ID sync.
 3. No registry mutex is held while waiting for operation access.
    A handle pins its pair. Backend callbacks must not reenter ISAM.
    No fairness, transaction isolation or rollback follows from this
-   latch. A partial failure can still expose damaged state to the
-   next caller. Shared failure handling belongs to 0051m.
+   latch. See 0051m for containment while the pair remains active.
 
 isam_mt_test also pauses an append after the live byte and an update
 after three of eight bytes. Check open, get and cursor positioning
@@ -1148,9 +1164,14 @@ alternative requiring read-your-writes, reservations and a plan
 for failures applying committed changes. No choice of sync batching,
 autocommit policy or final on-disk WAL encoding yet.
 
-**Live rollback.** Undo completed changes in reverse transaction
-order. Derive old and new keys from full record images. Search the
-current tree by key and record ID. If A inserts and B then splits
+**Live rollback.** Log full old and new record images, with absence
+for the missing side of insert or delete. Use the new image for
+committed redo. Undo in reverse transaction order, including the
+operation whose write only partially completed. Restore the old
+image, slot state and allocation before restoring access. Keep the
+pair unavailable if undo fails or consistency is uncertain. Derive
+old and new keys from the logged images, never from a torn record.
+Search the current tree by key and record ID. If A inserts and B then splits
 that leaf and commits, undo A without discarding B or requiring
 the original tree shape. Never reuse an uncommitted delete's slot
 or let another transaction claim its old unique key. Record locks
@@ -1187,7 +1208,7 @@ to traverse. A rebuild cannot repair torn user data. Retain enough
 state to repeat recovery after another crash. The current prototype
 has no WAL, persistent recovery marker or automatic rebuild.
 
-**0051m deferred.** Define the rollback boundary first. Successful
+**0051m2 deferred.** Define the rollback boundary first. Successful
 undo and uncertain file integrity require different handling. Keep
 HI-IDX-005 for detected corruption, incomplete physical changes and
 failed undo. Resolve containment before releasing access to other
@@ -1399,7 +1420,7 @@ detect. There is no rollback or power-loss guarantee yet.
 Evidence: check_record_update() in isam_test.c verifies exact bytes,
 short writes, reopen/readback, unchanged neighbor and geometry,
 absent IDs, invalid state, size/read/write errors, partial payload
-writes and retry. The test also runs isam_check(env, path) after the update.
+writes and rejected retry. The test also runs isam_check(env, path) after the update.
 
 ## ISAM-04: Fixed-length record deletion (0029, revised 0051g)
 
@@ -1420,7 +1441,7 @@ Reuse writes the entire new payload before setting state 1. A failed
 reuse can leave a mixture of old and new bytes in a deleted slot.
 Retained bytes cannot substitute for undo information.
 
-Evidence: check_record_delete() covers state write failure, retry,
+Evidence: check_record_delete() covers state write failure, verified reopen,
 short writes, reopen, neighbor preservation and full replacement of
 an 8193-byte payload. Pair tests inspect partial replacement writes
 and failed free-list updates. Both checkers accept arbitrary bytes

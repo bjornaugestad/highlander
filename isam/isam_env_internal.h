@@ -24,6 +24,7 @@ struct isam_shared_file {
     int idx_guard;
     size_t references;
     pthread_rwlock_t latch;
+    bool failed; /* Protected by latch until the last detach. */
 };
 
 /* Local Linux ownership, also used by the offline checker. */
