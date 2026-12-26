@@ -2,9 +2,9 @@
 
 ## Start here
 
-**Baseline:** 0051k7a, commit `95f0c947`. **Next:** 0051k7b.
-0051k7a approved a storage change. This handoff (0051k7a1) changes
-documentation only. The library still creates version 2 index files.
+**Current:** 0051k7b, based on `3666f7f0`. **Next:** 0051k7c.
+Recreate scratch pairs. The library rejects earlier .idx versions.
+The .dat format and public API are unchanged.
 
 Read [AGENTS.md](AGENTS.md) first. Use [TODO.md](TODO.md) for task
 order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and
@@ -35,29 +35,21 @@ from the allocator to a standalone release and Beep trials.
    immediately. A clean structural check cannot establish that a
    payload update completed. There is no rollback or recovery yet.
 
-### Next change: the two free lists
+### Fixed stack tops (0051k7b)
 
-Start with HI-IDX-006 and the Fixed stack tops section in DESIGN.md.
-Keep the record stack (reusable .dat slots) distinct from the page
-stack (reusable .idx pages). Neither contains application IDs.
+See HI-IDX-006 and Fixed stack tops in DESIGN.md. The dictionary
+occupies page 0. Page 1 holds reusable .dat slot numbers and page 2
+holds reusable .idx page numbers. Dynamic pages start at 3.
 
-1. **0051k7b.** Write failing byte and transition tests first.
-   Start in isam_test.c and isam_stack_test.c. Change the dictionary
-   and allocator in isam_idx.c and isam_page.c together with paired
-   checking. Audit tree, worker, fault and CLI fixtures for assumed
-   page numbers, file lengths and I/O order. Recreate scratch pairs.
-   Do not add a reader for earlier development formats.
-2. Reserve page 0 for the dictionary, 1 for the record stack top
-   and 2 for the page stack top. Test the first dynamic page (3).
-   A zero count on page 2 with a successor still represents free
-   space. Promote the successor and allocate its former page before
-   extending the file. A LISTED marker stores the containing page's
-   next link and slot, so moving a full group needs no marker edits.
-3. Verify exact LIFO order across reopen, no writes to page zero
-   during stack operations and no growth on refill. A local check
-   can miss a skipped group when the top is empty. Require bcheck
-   to find every unreachable page. Keep it read-only.
-4. **0051k7c.** Repeat the boundary cases under contention and
+1. An empty page stack top with a successor still has space to
+   reuse. Allocation promotes the full successor and returns its
+   former page. LISTED markers retain the next link and slot across
+   both moves. Stack operations leave page 0 alone.
+2. isam_test.c and isam_stack_test.c check bytes, LIFO order, reuse,
+   reopen and I/O errors. A locally valid link can skip a group.
+   The paired checker accounts for both chains and all trees to
+   detect unreachable pages. bcheck_test.sh exercises the CLI.
+3. **0051k7c.** Repeat the boundary cases under contention and
    injected I/O failures. Compare the same release workloads with
    0051k6. Keep the sync mode, filesystem, seed and operation counts
    constant. Check correctness before comparing elapsed time.
@@ -155,7 +147,7 @@ C-ISAM are not promised.
 | Text comparison | Private callback, two byte lengths, context and error propagation |
 | Byte I/O | Replaceable io_ops, POSIX backend, exact transfers |
 | Data header | 128-byte HISAMDAT v3, 32768-byte prefix, older versions rejected |
-| Index dictionary | 4096-byte HISAMIDX v2, 64 root slots, geometry and reference bounds |
+| Index dictionary | 4096-byte HISAMIDX v3, 64 root slots, geometry and reference bounds |
 | Index allocator | Private chained free-page list, 510 IDs per block |
 | Free record IDs | LIFO stack in .idx shared by delete and insert |
 | Data file | Exclusive creation, open/close, geometry validation |

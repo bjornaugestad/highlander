@@ -116,9 +116,8 @@ static status_t read_at(void *context, int fd, off_t offset,
     return isam_io_posix_ops()->read_at(context, fd, offset, dest, len, received);
 }
 
-/* A recycled allocation may update the free-page head first.
- * Pause only at publication of the new record head. On pop,
- * observe detachment before pausing at the first release write. */
+/* Pause at publication of page 1, or just after promotion when
+ * returning the detached page to the free page stack. */
 static bool stack_pause(struct worker *p, int fd, off_t offset,
     const void *src, size_t len)
 {
@@ -129,26 +128,19 @@ static bool stack_pause(struct worker *p, int fd, off_t offset,
     if (fd != p->file->idx_fd)
         return false;
 
-    uint64_t page = 1 + (p->target - 1) / PER_PAGE;
-    CHECK(len == ISAM_IDX_PAGE_SIZE);
-    if (offset != 0) {
-        if (p->op == PUSH_PAGE)
-            return false;
-
-        CHECK(p->partial && (uint64_t)offset == page * ISAM_IDX_PAGE_SIZE);
-        return true;
-    }
-
-    struct isam_idx_header header;
-    CHECK(isam_idx_header_decode(src, len, &header));
-    if (p->op == POP_PAGE) {
-        CHECK(header.free_record_head == page - 1);
+    CHECK(len == ISAM_IDX_PAGE_SIZE && offset > 0);
+    if (offset == ISAM_IDX_PAGE_SIZE) {
+        const unsigned char *top = src;
+        CHECK(top[0] == 3);
         p->partial = true;
-        return false;
+        return p->op == PUSH_PAGE || p->target == 1;
     }
 
-    p->partial = header.free_record_head == page;
-    return p->partial;
+    if (p->op == PUSH_PAGE)
+        return false;
+
+    CHECK(p->partial && offset >= 3 * ISAM_IDX_PAGE_SIZE);
+    return true;
 }
 
 static status_t write_at(void *context, int fd, off_t offset,
@@ -339,9 +331,12 @@ static void reopen_stack(struct isam_file *a, struct isam_file *b, bool full)
     struct isam_idx_header header;
     uint64_t pages;
     CHECK(isam_idx_read_metadata(isam_io_posix_ops(), b->idx_fd, &header, &pages));
-    CHECK(pages == 5);
-    CHECK(header.free_record_head == (full ? 4 : 0));
-    CHECK(header.free_page_head == (full ? 0 : 4));
+    CHECK(pages == 6);
+    unsigned char buf[16];
+    CHECK(isam_io_read_exact(isam_io_posix_ops(), b->idx_fd, 4096, buf, sizeof buf));
+    CHECK(buf[0] == 3 && buf[4] == (full ? 1 : 0));
+    CHECK(isam_io_read_exact(isam_io_posix_ops(), b->idx_fd, 8192, buf, sizeof buf));
+    CHECK(buf[0] == 1 && buf[4] == (full ? 0 : 3));
 }
 
 /* IDX-RECORD-1 holds 510 IDs. Cross three full pages and leave

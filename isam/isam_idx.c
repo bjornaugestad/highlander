@@ -9,11 +9,10 @@ enum {
     VERSION_OFFSET = 8,
     PAGE_SIZE_OFFSET = 12,
     RECORD_LEN_OFFSET = 16,
-    FREE_RECORD_HEAD_OFFSET = 24,
-    FREE_PAGE_HEAD_OFFSET = 32,
+    UNUSED_OFFSET = 24,
     ROOTS_OFFSET = 40,
     RESERVED_OFFSET = ROOTS_OFFSET + ISAM_MAX_INDEXES * 8,
-    FORMAT_VERSION = 2
+    FORMAT_VERSION = 3
 };
 
 static const unsigned char magic[] = "HISAMIDX";
@@ -46,7 +45,7 @@ static status_t validate_roots(const struct isam_idx_header *header)
         if (!validate_page_id(root))
             return failure;
 
-        if (root == header->free_record_head || root == header->free_page_head)
+        if (root < ISAM_FIRST_DYNAMIC)
             return fail(EIO);
 
         for (size_t j = 0; j < i; j++) {
@@ -67,17 +66,13 @@ status_t isam_idx_header_encode(
     assert(destsize >= ISAM_IDX_PAGE_SIZE);
     assert(header != NULL);
     assert(header->record_len > 0);
-    assert(header->free_record_head == 0 ||
-        header->free_record_head != header->free_page_head);
 
     (void)destsize;
     uint64_t disk_len;
     if (__builtin_add_overflow(header->record_len, 0, &disk_len))
         return fail(EOVERFLOW);
 
-    if (!isam_validate_record_len(disk_len) ||
-        !validate_page_id(header->free_record_head) ||
-        !validate_page_id(header->free_page_head) || !validate_roots(header))
+    if (!isam_validate_record_len(disk_len) || !validate_roots(header))
         return failure;
 
     unsigned char *buf = dest;
@@ -86,8 +81,6 @@ status_t isam_idx_header_encode(
     isam_encode_uint(buf + VERSION_OFFSET, 4, FORMAT_VERSION);
     isam_encode_uint(buf + PAGE_SIZE_OFFSET, 4, ISAM_IDX_PAGE_SIZE);
     isam_encode_uint(buf + RECORD_LEN_OFFSET, 8, disk_len);
-    isam_encode_uint(buf + FREE_RECORD_HEAD_OFFSET, 8, header->free_record_head);
-    isam_encode_uint(buf + FREE_PAGE_HEAD_OFFSET, 8, header->free_page_head);
     for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
         isam_encode_uint(buf + ROOTS_OFFSET + 8 * i, 8, header->roots[i]);
 
@@ -115,26 +108,18 @@ status_t isam_idx_header_decode(
     if (isam_decode_uint(buf + PAGE_SIZE_OFFSET, 4) != ISAM_IDX_PAGE_SIZE)
         return fail(EIO);
 
-    if (!isam_all_zero(buf + RESERVED_OFFSET, ISAM_IDX_PAGE_SIZE - RESERVED_OFFSET))
+    if (!isam_all_zero(buf + UNUSED_OFFSET, ROOTS_OFFSET - UNUSED_OFFSET) ||
+        !isam_all_zero(buf + RESERVED_OFFSET, ISAM_IDX_PAGE_SIZE - RESERVED_OFFSET))
         return fail(EIO);
 
     uint64_t record_len = isam_decode_uint(buf + RECORD_LEN_OFFSET, 8);
-    uint64_t free_record_head = isam_decode_uint(buf + FREE_RECORD_HEAD_OFFSET, 8);
-    uint64_t free_page_head = isam_decode_uint(buf + FREE_PAGE_HEAD_OFFSET, 8);
-    if (record_len == 0 ||
-        (free_record_head != 0 && free_record_head == free_page_head))
+    if (record_len == 0)
         return fail(EIO);
 
-    if (!isam_validate_record_len(record_len) ||
-        !validate_page_id(free_record_head) ||
-        !validate_page_id(free_page_head))
+    if (!isam_validate_record_len(record_len))
         return failure;
 
-    struct isam_idx_header header = {
-        .record_len = (size_t)record_len,
-        .free_record_head = free_record_head,
-        .free_page_head = free_page_head
-    };
+    struct isam_idx_header header = { .record_len = (size_t)record_len };
     for (size_t i = 0; i < ISAM_MAX_INDEXES; i++)
         header.roots[i] = isam_decode_uint(buf + ROOTS_OFFSET + 8 * i, 8);
 
@@ -166,6 +151,19 @@ status_t isam_idx_create(
 
     isam_error_begin(fd);
     status_t result = isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes);
+    if (result) {
+        memset(bytes, 0, sizeof bytes);
+        isam_encode_uint(bytes, 4, ISAM_RECORDS);
+        result = isam_io_write_exact(ops, fd, ISAM_RECORD_TOP * ISAM_IDX_PAGE_SIZE,
+            bytes, sizeof bytes);
+    }
+
+    if (result) {
+        isam_encode_uint(bytes, 4, ISAM_LIST);
+        result = isam_io_write_exact(ops, fd, ISAM_PAGE_TOP * ISAM_IDX_PAGE_SIZE,
+            bytes, sizeof bytes);
+    }
+
     int cause = errno;
     if (!isam_io_close(ops, fd) && result == success) {
         isam_io_failure(ISAM_IO_CLOSE, ISAM_COMPONENT_IDX);
@@ -178,6 +176,26 @@ status_t isam_idx_create(
         return fail(cause);
     }
 
+    return success;
+}
+
+status_t isam_idx_page_count(const struct isam_io_ops *ops, int fd,
+    uint64_t *out_npages)
+{
+    assert(ops != NULL && fd >= 0 && out_npages != NULL);
+
+    off_t size;
+    if (!isam_io_get_size(ops, fd, &size))
+        return failure;
+
+    if (size < ISAM_FIRST_DYNAMIC * ISAM_IDX_PAGE_SIZE || size % ISAM_IDX_PAGE_SIZE != 0)
+        return fail(EIO);
+
+    uint64_t npages;
+    if (__builtin_add_overflow(size / ISAM_IDX_PAGE_SIZE, 0, &npages))
+        return fail(EOVERFLOW);
+
+    *out_npages = npages;
     return success;
 }
 
@@ -200,19 +218,9 @@ status_t isam_idx_read_metadata(
     if (!isam_idx_header_decode(bytes, sizeof bytes, &header))
         return failure;
 
-    off_t size;
-    if (!isam_io_get_size(ops, fd, &size))
-        return failure;
-
-    if (size < ISAM_IDX_PAGE_SIZE || size % ISAM_IDX_PAGE_SIZE != 0)
-        return fail(EIO);
-
     uint64_t npages;
-    if (__builtin_add_overflow(size / ISAM_IDX_PAGE_SIZE, 0, &npages))
-        return fail(EOVERFLOW);
-
-    if (header.free_record_head >= npages || header.free_page_head >= npages)
-        return fail(EIO);
+    if (!isam_idx_page_count(ops, fd, &npages))
+        return failure;
 
     for (size_t i = 0; i < ISAM_MAX_INDEXES; i++) {
         if (header.roots[i] >= npages)

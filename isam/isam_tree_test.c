@@ -9,7 +9,7 @@
 
 #ifdef CHECK_ISAM
 
-enum { PAGE = 4096, PAGES = 7 };
+enum { PAGE = 4096, PAGES = 9 };
 static unsigned char pages[PAGES][PAGE];
 static size_t reads, fail_at, limit = PAGE;
 static size_t stop, calls;
@@ -86,7 +86,7 @@ static status_t file_size(void *context, int fd, off_t *size)
 static const struct isam_io_ops io = {
     .read_at = read_page, .write_at = write_page, .get_size = file_size
 };
-static struct isam_tree tree = { &io, 3, NULL, 1, PAGES, 1 };
+static struct isam_tree tree = { &io, 3, NULL, 1, PAGES, 7 };
 
 static void expect(unsigned char key, enum isam_seek seek, uint64_t id,
     int error)
@@ -110,10 +110,14 @@ static void encode(size_t id, const struct isam_node *node)
     CHECK(isam_node_encode(tree.schema, 1, node, pages[id], PAGE));
 }
 
-/* The first two leaves have different parents. Page 2 has one child.
- * The root bounds page 2, and page 3 bounds leaf 5. */
+/* The first two leaves have different parents. Page 8 has one child.
+ * The root bounds page 8, and page 3 bounds leaf 5. */
 static void build(const unsigned char *keys, const uint64_t *ids, bool unique)
 {
+    memset(pages[1], 0, PAGE);
+    memset(pages[2], 0, PAGE);
+    pages[1][0] = 3;
+    pages[2][0] = 1;
     struct isam_node node = { .count = 2 };
     for (size_t i = 0; i < 6; i += 2) {
         node.entries[0] = (struct isam_node_entry){ keys + i, ids[i], 0 };
@@ -124,15 +128,15 @@ static void build(const unsigned char *keys, const uint64_t *ids, bool unique)
     node.count = 0;
     node.level = 1;
     node.final_child = 4;
-    encode(2, &node);
+    encode(8, &node);
     node.count = 1;
     node.entries[0] = (struct isam_node_entry){ keys + 3, unique ? 0 : ids[3], 5 };
     node.final_child = 6;
     encode(3, &node);
     node.level = 2;
-    node.entries[0] = (struct isam_node_entry){ keys + 1, unique ? 0 : ids[1], 2 };
+    node.entries[0] = (struct isam_node_entry){ keys + 1, unique ? 0 : ids[1], 8 };
     node.final_child = 3;
-    encode(1, &node);
+    encode(7, &node);
 }
 
 static const enum isam_seek seeks[] = {
@@ -166,7 +170,7 @@ static void boundaries(void)
     expect(20, ISAM_EQ, 2, 0);
     CHECK(reads == 1);
     expect(20, ISAM_GT, 0, ENOENT);
-    tree.root = 1;
+    tree.root = 7;
     /* A matching separator cannot substitute for a leaf match. */
     pages[4][16 + 9] = 19;
     expect(20, ISAM_EQ, 0, ENOENT);
@@ -199,18 +203,18 @@ static void failures(void)
     tree.root = UINT64_MAX;
     expect(20, ISAM_EQ, 0, EIO);
     CHECK(reads == 0);
-    tree.root = 2;
+    tree.root = 8;
     expect(20, ISAM_EQ, 0, EIO);
-    tree.root = 1;
+    tree.root = 7;
     /* Selected child outside the file, cycle, skipped level. */
-    pages[1][8] = PAGES;
+    pages[7][8] = PAGES;
     expect(30, ISAM_EQ, 0, EIO);
     CHECK(reads == 1);
-    pages[1][8] = 1;
+    pages[7][8] = 7;
     expect(30, ISAM_EQ, 0, EIO);
-    pages[1][8] = 5;
+    pages[7][8] = 5;
     expect(30, ISAM_EQ, 0, EIO);
-    pages[1][8] = 3;
+    pages[7][8] = 3;
     pages[5][6] = 2;
     expect(30, ISAM_EQ, 0, EIO);
     pages[5][6] = 1;
@@ -375,7 +379,7 @@ static void full_leaf(void)
     CHECK(!writes);
     expect(key, ISAM_EQ, 1, 0);
     expect(key, ISAM_LE, 453, 0);
-    tree.root = 1;
+    tree.root = 7;
 }
 
 static void insert_failures(void)
@@ -394,7 +398,7 @@ static void insert_failures(void)
     tree.root = 0;
     insert(25, 7, ENOSPC);
     CHECK(reads && !writes);
-    tree.root = 1;
+    tree.root = 7;
     insert(20, 7, EEXIST);
     CHECK(!writes);
     for (fail_at = 1; fail_at <= 4; fail_at++) {
@@ -407,10 +411,10 @@ static void insert_failures(void)
     insert(25, 7, EIO);
     CHECK(!writes);
     pages[5][16] = 30;
-    pages[1][8] = 1;
+    pages[7][8] = 7;
     insert(25, 7, EIO);
     CHECK(!writes);
-    pages[1][8] = 3;
+    pages[7][8] = 3;
     fail_write = 1;
     insert(25, 7, EROFS);
     CHECK(writes == 1 && !memcmp(before, pages, sizeof pages));
@@ -441,7 +445,7 @@ static void reopen_insert(void)
     const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
     build(keys, ids, true);
-    struct isam_idx_header h = { .record_len = 1, .roots = {1} };
+    struct isam_idx_header h = { .record_len = 1, .roots = {7} };
     CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
     char path[] = "./isam-tree-XXXXXX";
     struct isam_tree file = tree;
@@ -479,8 +483,8 @@ static void check_tree(uint64_t nslots, uint64_t claimed, int error)
         CHECK(!rc && errno == error);
     } else {
         CHECK(rc);
-        for (size_t i = 1; i < PAGES; i++)
-            CHECK(isam_bitset_has(set, i) == (tree.root == 1 || tree.root == i));
+        for (size_t i = 3; i < PAGES; i++)
+            CHECK(isam_bitset_has(set, i) == (tree.root == 7 || tree.root == i));
     }
 
     isam_bitset_free(set);
@@ -521,13 +525,13 @@ static void check_ownership(const struct isam_io_ops *ops, int fd, uint64_t root
     uint64_t slots = root ? 12 : 0;
     struct isam_bitset *records = isam_bitset_new(slots);
     CHECK(records && isam_idx_read_metadata(ops, fd, &h, &npages));
-    CHECK(h.roots[0] == root && h.free_page_head);
+    CHECK(h.roots[0] == root);
     CHECK(isam_check_pages(ops, fd, tree.schema, &h, npages, slots, records, &error));
     isam_bitset_free(records);
 }
 
 /* The first write detaches the leaf. Repair any higher bound before
- * overwriting the retired page and publishing the free-list head. */
+ * overwriting the retired page and publishing the free page ID. */
 static void retire(unsigned char key, uint64_t id, size_t leaf,
     size_t parent, size_t ancestor)
 {
@@ -555,12 +559,12 @@ static void retire(unsigned char key, uint64_t id, size_t leaf,
     if (ancestor)
         CHECK(trace[1] == ancestor);
 
-    CHECK(trace[n] == leaf && trace[n + 1] == 0);
-    CHECK(pages[leaf][0] == 1);
+    CHECK(trace[n] == leaf && trace[n + 1] == 2);
+    CHECK(pages[leaf][0] == 2);
     for (size_t i = 1; i < PAGE; i++)
         CHECK(!pages[leaf][i]);
 
-    check_ownership(&io, 3, 1);
+    check_ownership(&io, 3, 7);
     retiring = false;
 }
 
@@ -604,7 +608,7 @@ static void replace_root(unsigned char key, uint64_t id, uint64_t expected)
     CHECK(errno == EROFS && writes == 2 && trace[0] == 0);
     struct isam_idx_header h;
     CHECK(isam_idx_header_decode(pages[0], PAGE, &h));
-    CHECK(h.roots[0] == expected && !h.free_page_head);
+    CHECK(h.roots[0] == expected && !pages[2][4]);
     CHECK(!memcmp(pages + 1, before + 1, sizeof pages - PAGE));
     memcpy(pages, before, sizeof pages);
 
@@ -612,12 +616,12 @@ static void replace_root(unsigned char key, uint64_t id, uint64_t expected)
     CHECK(isam_tree_remove(&io, 3, tree.schema, 1, &key, id));
     CHECK(trace[0] == 0 && trace[1] == tree.root);
     CHECK(isam_idx_header_decode(pages[0], PAGE, &h));
-    CHECK(h.roots[0] == expected && h.free_page_head == tree.root);
+    CHECK(h.roots[0] == expected && pages[2][16] == tree.root);
     if (expected) {
         CHECK(!memcmp(before[3], pages[3], PAGE));
         check_ownership(&io, 3, expected);
     } else {
-        CHECK(pages[4][0] == 1);
+        CHECK(pages[4][0] == 2);
         for (size_t i = 1; i < PAGE; i++)
             CHECK(!pages[4][i]);
     }
@@ -632,11 +636,11 @@ static void move_middle_leaf(const unsigned char *keys, const uint64_t *ids, boo
         .level = 1, .count = 1, .final_child = 5,
         .entries = { { keys + 1, unique ? 0 : ids[1], 4 } }
     };
-    encode(2, &branch);
+    encode(8, &branch);
     branch.level = 2;
-    branch.entries[0] = (struct isam_node_entry){ keys + 3, unique ? 0 : ids[3], 2 };
+    branch.entries[0] = (struct isam_node_entry){ keys + 3, unique ? 0 : ids[3], 8 };
     branch.final_child = 3;
-    encode(1, &branch);
+    encode(7, &branch);
     branch.level = 1;
     branch.count = 0;
     branch.final_child = 6;
@@ -650,11 +654,11 @@ static void deletions(bool unique, bool descending)
     const unsigned char desc[] = {30, 20, 20, 20, 20, 10};
     const uint64_t ids[] = {8, 2, 5, 9, 12, 4};
     const unsigned char *keys = unique ? asc : descending ? desc : ties;
-    tree.root = 1;
+    tree.root = 7;
     for (size_t i = 0; i < 6; i++) {
         build(keys, ids, unique);
         size_t leaf = 4 + i / 2;
-        size_t parent = i == 1 ? 1 : i == 3 ? 3 : 0;
+        size_t parent = i == 1 ? 7 : i == 3 ? 3 : 0;
         delete_entry(keys[i], ids[i], 0, leaf, parent);
         CHECK(reads == 4);
         check_tree(12, 0, 0);
@@ -689,16 +693,16 @@ static void deletions(bool unique, bool descending)
         }
     }
 
-    /* Move leaf 5 under page 2. Both root and parent now bound
+    /* Move leaf 5 under page 8. Both root and parent now bound
      * the path to leaf 4. Only the deeper bound may change. */
     build(keys, ids, unique);
     move_middle_leaf(keys, ids, unique);
     check_tree(12, 0, 0);
-    delete_entry(keys[1], ids[1], 0, 4, 2);
+    delete_entry(keys[1], ids[1], 0, 4, 8);
     check_tree(12, 0, 0);
-    delete_entry(keys[3], ids[3], 0, 5, 1);
+    delete_entry(keys[3], ids[3], 0, 5, 7);
     check_tree(12, 0, 0);
-    retire(keys[2], ids[2], 5, 2, 1);
+    retire(keys[2], ids[2], 5, 8, 7);
 
     build(keys, ids, unique);
     delete_entry(keys[1], 99, ENOENT, 0, 0);
@@ -710,11 +714,11 @@ static void deletions(bool unique, bool descending)
     delete_entry(keys[1], ids[1], 0, 4, 0);
     check_tree(12, 0, 0);
     replace_root(keys[0], ids[0], 0);
-    tree.root = 1;
+    tree.root = 7;
 
     build(keys, ids, unique);
     /* A loose separator still routes this pair to the correct leaf. */
-    pages[1][unique ? 16 : 17]++;
+    pages[7][unique ? 16 : 17]++;
     delete_entry(keys[1], ids[1], EIO, 0, 0);
     CHECK(!writes);
     build(keys, ids, unique);
@@ -728,13 +732,13 @@ static void deletions(bool unique, bool descending)
     delete_entry(keys[1], ids[1], EROFS, 0, 0);
     CHECK(writes == 1);
     fail_write = 2;
-    delete_entry(keys[1], ids[1], EROFS, 4, 1);
+    delete_entry(keys[1], ids[1], EROFS, 4, 7);
     CHECK(writes == 2);
     check_tree(12, 0, EIO);
     fail_write = 0;
     build(keys, ids, unique);
     limit = write_limit = 777;
-    delete_entry(keys[1], ids[1], 0, 4, 1);
+    delete_entry(keys[1], ids[1], 0, 4, 7);
     limit = write_limit = PAGE;
     check_tree(12, 0, 0);
 }
@@ -752,12 +756,12 @@ static void validate(bool unique, bool descending)
     CHECK(!reads);
     tree.root = 4;
     check_tree(8, 0, 0);
-    tree.root = 2; /* A single child is legal only below the root. */
+    tree.root = 8; /* A single child is legal only below the root. */
     check_tree(12, 0, EIO);
-    tree.root = 1;
+    tree.root = 7;
     check_tree(12, 0, 0);
     size_t count = reads;
-    CHECK(count >= PAGES - 1);
+    CHECK(count >= PAGES - 3);
     for (fail_at = 1; fail_at <= count; fail_at++) {
         check_tree(12, 0, EACCES);
         CHECK(reads == fail_at);
@@ -773,17 +777,17 @@ static void validate(bool unique, bool descending)
     check_tree(12, 6, EIO);
     pages[3][8] = 5; /* Shared leaf. */
     check_tree(12, 0, EIO);
-    pages[3][8] = 1; /* Cycle. */
+    pages[3][8] = 7; /* Cycle. */
     check_tree(12, 0, EIO);
     pages[3][8] = PAGES;
     check_tree(12, 0, EIO);
     pages[3][8] = 6;
-    pages[1][7] = 3;
+    pages[7][7] = 3;
     check_tree(12, 0, EIO);
-    pages[1][7] = 2;
-    pages[1][16]++; /* Loose bound, still routes existing unique keys. */
+    pages[7][7] = 2;
+    pages[7][16]++; /* Loose bound, still routes existing unique keys. */
     check_tree(12, 0, EIO);
-    pages[1][16]--;
+    pages[7][16]--;
     if (!unique) {
         pages[3][17]++; /* Correct key, wrong maximum ID. */
         check_tree(12, 0, EIO);
@@ -810,19 +814,23 @@ static void deep_removal(void)
     CHECK(fd >= 0);
     const unsigned char keys[] = {10, 20, 30};
     enum { DEPTH = UINT8_MAX };
-    struct isam_idx_header h = { .record_len = 1, .roots = {1} };
+    struct isam_idx_header h = { .record_len = 1, .roots = {3} };
     unsigned char buf[PAGE];
     CHECK(isam_idx_header_encode(buf, PAGE, &h));
     CHECK(isam_io_write_exact(ops, fd, 0, buf, PAGE));
+    unsigned char top[PAGE] = {3};
+    CHECK(isam_io_write_exact(ops, fd, PAGE, top, PAGE));
+    top[0] = 1;
+    CHECK(isam_io_write_exact(ops, fd, 2 * PAGE, top, PAGE));
     struct isam_node node = {
-        .level = DEPTH, .count = 2, .final_child = 2 + 2 * DEPTH,
-        .entries = { { keys, 0, 2 }, { keys + 1, 0, 2 + DEPTH } }
+        .level = DEPTH, .count = 2, .final_child = 4 + 2 * DEPTH,
+        .entries = { { keys, 0, 4 }, { keys + 1, 0, 4 + DEPTH } }
     };
     CHECK(isam_node_encode(tree.schema, 1, &node, buf, PAGE));
-    CHECK(isam_io_write_exact(ops, fd, PAGE, buf, PAGE));
+    CHECK(isam_io_write_exact(ops, fd, 3 * PAGE, buf, PAGE));
     for (size_t i = 0; i < 3; i++) {
         for (size_t j = 0; j < DEPTH; j++) {
-            size_t page = 2 + i * DEPTH + j;
+            size_t page = 4 + i * DEPTH + j;
             node.level = (uint8_t)(DEPTH - 1 - j);
             node.count = node.level ? 0 : 1;
             node.final_child = node.level ? page + 1 : 0;
@@ -835,8 +843,8 @@ static void deep_removal(void)
     CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys + 1, 2));
     CHECK(isam_io_close(ops, fd));
     CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd));
-    check_ownership(ops, fd, 1);
-    struct isam_tree t = { ops, fd, tree.schema, 1, 2 + 3 * DEPTH, 1 };
+    check_ownership(ops, fd, 3);
+    struct isam_tree t = { ops, fd, tree.schema, 1, 4 + 3 * DEPTH, 3 };
     uint64_t id;
     CHECK(!isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && errno == ENOENT);
     CHECK(isam_tree_lookup(&t, keys + 1, ISAM_LT, &id) && id == 1);
@@ -848,14 +856,14 @@ static void deep_removal(void)
     CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &t.npages));
     t.fd = fd;
     t.root = h.roots[0];
-    CHECK(t.npages == 2 + 3 * DEPTH && t.root == 1 + DEPTH);
+    CHECK(t.npages == 4 + 3 * DEPTH && t.root == 3 + DEPTH);
     check_ownership(ops, fd, t.root);
     CHECK(isam_tree_lookup(&t, keys, ISAM_EQ, &id) && id == 1);
 
     CHECK(isam_tree_remove(ops, fd, tree.schema, 1, keys, 1));
     CHECK(isam_io_close(ops, fd));
     CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &t.npages));
-    CHECK(!h.roots[0] && t.npages == 2 + 3 * DEPTH);
+    CHECK(!h.roots[0] && t.npages == 4 + 3 * DEPTH);
     check_ownership(ops, fd, 0);
     CHECK(!isam_tree_remove(ops, fd, tree.schema, 1, keys, 1) && errno == ENOENT);
 
@@ -864,7 +872,7 @@ static void deep_removal(void)
     CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY, &fd, &h, &t.npages));
     t.fd = fd;
     t.root = h.roots[0];
-    CHECK(t.root && t.npages == 2 + 3 * DEPTH);
+    CHECK(t.root && t.npages == 4 + 3 * DEPTH);
     check_ownership(ops, fd, t.root);
     CHECK(isam_tree_lookup(&t, keys + 1, ISAM_EQ, &id) && id == 2);
     CHECK(isam_io_close(ops, fd));
@@ -877,7 +885,7 @@ static void damaged_deletion(void)
 {
     const unsigned char keys[] = {10, 20, 30, 40, 50, 60};
     const uint64_t ids[] = {1, 2, 3, 4, 5, 6};
-    const unsigned char bad[] = {PAGES, 3, 1, 6};
+    const unsigned char bad[] = {PAGES, 3, 7, 1, 2, 6};
     build(keys, ids, true);
     delete_entry(60, 6, 0, 6, 0);
     retiring = true;
@@ -896,7 +904,7 @@ static void damaged_deletion(void)
         .level = 1, .count = 2, .final_child = 6,
         .entries = { { keys + 1, 0, 4 }, { keys + 3, 0, 5 } }
     };
-    encode(1, &root);
+    encode(7, &root);
     pages[5][16] = 15;
     delete_entry(40, 4, EIO, 0, 0);
     CHECK(!writes);
@@ -986,7 +994,7 @@ static size_t removal_failures(unsigned char key, uint64_t id, uint64_t root)
     reads = 0;
     struct isam_idx_header h;
     CHECK(isam_idx_header_decode(pages[0], PAGE, &h) && h.roots[0] == root);
-    if (h.free_page_head)
+    if (pages[2][4])
         check_ownership(&io, 3, root);
     else
         check_tree(12, 0, 0);
@@ -1003,8 +1011,8 @@ static size_t deletion_faults(bool unique)
     /* Empty leaf 5, then remove the entire left chain. The right
      * branch now has one child, so leaf 6 becomes the root. */
     const size_t order[] = {3, 2, 1, 0, 4, 5};
-    const uint64_t roots[] = {1, 1, 1, 6, 6, 0};
-    struct isam_idx_header h = { .record_len = 1, .roots = {1} };
+    const uint64_t roots[] = {7, 7, 7, 6, 6, 0};
+    struct isam_idx_header h = { .record_len = 1, .roots = {7} };
     CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
     build(keys, ids, unique);
     if (unique)

@@ -5,18 +5,24 @@
 
 #define ISAM_IDX_PAGE_SIZE 4096
 
+enum {
+    ISAM_RECORD_TOP = 1,
+    ISAM_PAGE_TOP = 2,
+    ISAM_FIRST_DYNAMIC = 3
+};
+
+enum { ISAM_LIST = 1, ISAM_LISTED = 2, ISAM_RECORDS = 3 };
+
 /* In-memory dictionary values, not a disk representation. */
 struct isam_idx_header {
     size_t record_len;
-    uint64_t free_record_head;
-    uint64_t free_page_head;
     uint64_t roots[ISAM_MAX_INDEXES];
 };
 
 /*
- * Encode a version 2 dictionary page. destsize must be at least
- * ISAM_IDX_PAGE_SIZE. Header must have positive record_len and distinct
- * heads if both are nonzero. Source and destination must not overlap.
+ * Encode a version 3 dictionary page. destsize must be at least
+ * ISAM_IDX_PAGE_SIZE. Positive record length, distinct dynamic roots.
+ * Source and destination must not overlap.
  * On failure, dest is unchanged.
  */
 status_t isam_idx_header_encode(
@@ -35,13 +41,17 @@ status_t isam_idx_header_decode(
     size_t srclen,
     struct isam_idx_header *out_header);
 
-/* Create an empty dictionary exclusively. On failure after creation,
+/* Create a dictionary and both stack tops. On failure after creation,
  * attempt to remove the new file and preserve the original error.
  */
 status_t isam_idx_create(
     const struct isam_io_ops *ops,
     const char *path,
     size_t record_len);
+
+/* Check geometry without fetching a dictionary for each record ID. */
+status_t isam_idx_page_count(const struct isam_io_ops *ops, int fd,
+    uint64_t *out_npages);
 
 /* Read the dictionary and validate file geometry and page references.
  * npages includes the dictionary. Both outputs are unchanged on failure.
@@ -65,7 +75,7 @@ status_t isam_idx_open(
     uint64_t *out_npages);
 
 /* Exclusive access. Publish an initialized, owned tree for a defined
- * index or zero to detach it. Reread both heads after allocation.
+ * index or zero to detach it. Preserve the other roots.
  */
 status_t isam_idx_set_root(const struct isam_io_ops *ops, int fd,
     uint32_t index_id, uint64_t root);

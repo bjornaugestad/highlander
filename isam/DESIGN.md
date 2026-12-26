@@ -21,9 +21,9 @@ Highlander decisions.
 ### Free-space allocation
 
 0030a through 0030f implement the reviewed fixed-slot policy.
-See IDX-DICT-2, IDX-FREE-1, IDX-RECORD-1 and the final two 0030
-sections for the current contracts. Earlier descriptions of
-append-only insertion and single-file operation are historical.
+See IDX-DICT-3, IDX-FREE-2 and IDX-RECORD-2 for current allocation
+rules. Earlier descriptions of movable heads, append-only insertion
+and single-file operation are historical.
 Slot state determines liveness. The persistent record list must
 agree with it. Concurrency and recovery remain open. The original
 D-6 free-list encoding remains ambiguous.
@@ -1690,8 +1690,9 @@ unchanged output, and unchanged bytes before the first write.
 
 ## ISAM-03: Fixed stack tops (0051k7a, HI-IDX-006)
 
-Accepted for 0051k7b. The implementation still uses IDX-DICT-2,
-IDX-RECORD-1 and IDX-FREE-1.
+Implemented in 0051k7b. These rules supersede IDX-DICT-2,
+IDX-RECORD-1 and IDX-FREE-1, including earlier tree examples
+that use pages 1 and 2 as dynamic pages.
 
 C-ISAM 7.2 reuses deleted slots (1-37) and consumes free index
 blocks before extending the file (2-22 to 2-24, Free Block List).

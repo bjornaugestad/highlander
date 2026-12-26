@@ -55,6 +55,8 @@ expect_status 1 flock -x "$idx" "$@" "$bcheck" "$base"
 printf '\001' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
 check_pair 1 "$@"
 printf '\002' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
+check_pair 1 "$@"
+printf '\003' | dd of="$idx" bs=1 seek=8 conv=notrunc 2>/dev/null
 printf '\001' | dd of="$idx" bs=1 seek=552 conv=notrunc 2>/dev/null
 check_pair 1 "$@"
 printf '\000' | dd of="$idx" bs=1 seek=552 conv=notrunc 2>/dev/null
@@ -94,10 +96,8 @@ printf '\001' | dd of="$idx" bs=1 seek=4104 conv=notrunc 2>/dev/null
 check_pair 1 "$@"
 grep -F -- "$idx: invalid record-list page or link page=1" "$directory/stderr" >/dev/null
 
-# Remove the list and its page. Only the data scan reveals the error.
-dd if="$idx" of="$directory/header" bs=4096 count=1 2>/dev/null
-mv "$directory/header" "$idx"
-printf '\000' | dd of="$idx" bs=1 seek=24 conv=notrunc 2>/dev/null
+# Clear the record top but retain both permanent pages.
+dd if=/dev/zero of="$idx" bs=1 seek=4100 count=20 conv=notrunc 2>/dev/null
 check_pair 1 "$@"
 grep -F 'deleted record missing from free list record=2' "$directory/stderr" >/dev/null
 

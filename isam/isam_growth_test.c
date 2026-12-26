@@ -178,7 +178,6 @@ static void run(const struct isam_schema *schema, uint32_t initial)
         struct isam_idx_header h;
         uint64_t npages;
         CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
-        CHECK(!h.free_record_head && !h.free_page_head);
         struct isam_bitset *pages = isam_bitset_new(npages - 1);
         CHECK(pages);
         for (index_id = 1; index_id <= 2; index_id++) {
@@ -189,7 +188,7 @@ static void run(const struct isam_schema *schema, uint32_t initial)
             verify(&tree);
         }
 
-        for (uint64_t i = 1; i < npages; i++)
+        for (uint64_t i = 3; i < npages; i++)
             CHECK(isam_bitset_has(pages, i));
 
         isam_bitset_free(pages);
@@ -224,20 +223,20 @@ static void regrow(const struct isam_schema *schema)
 
         CHECK(isam_io_close(ops, fd));
         CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
-        CHECK(npages == 5 && !h.free_page_head && h.roots[0] == primary);
+        CHECK(npages == 7 && h.roots[0] == primary);
         struct isam_tree t = { ops, fd, schema, 2, npages, h.roots[1] };
         uint64_t found;
         CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 1);
         CHECK(isam_tree_lookup(&t, key, ISAM_LE, &found) && found == 17);
         CHECK(isam_tree_remove(ops, fd, schema, 2, key, 17));
         CHECK(isam_idx_read_metadata(ops, fd, &h, &npages));
-        CHECK(h.roots[1] && h.roots[1] != t.root && h.free_page_head);
+        CHECK(h.roots[1] && h.roots[1] != t.root);
         for (uint64_t id = 1; id <= 16; id++)
             CHECK(isam_tree_remove(ops, fd, schema, 2, key, id));
 
         CHECK(isam_io_close(ops, fd));
         CHECK(isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd, &h, &npages));
-        CHECK(npages == 5 && h.roots[0] == primary && !h.roots[1]);
+        CHECK(npages == 7 && h.roots[0] == primary && !h.roots[1]);
         t = (struct isam_tree){ ops, fd, schema, 1, npages, primary };
         CHECK(isam_tree_lookup(&t, key, ISAM_EQ, &found) && found == 42);
     }
@@ -279,7 +278,7 @@ static int reopen_mixed(const struct isam_schema *schema, const char *path,
         n++;
     }
 
-    CHECK(n == count && !h.free_record_head);
+    CHECK(n == count);
     uint64_t limit = count ? SLOTS : 0;
     struct isam_check_error error;
     struct isam_bitset *records = isam_bitset_new(limit);
@@ -384,7 +383,7 @@ int main(void)
     }
 
     regrow(schema);
-    puts("ISAM secondary root contraction and regrowth in five pages: OK");
+    puts("ISAM secondary root contraction and regrowth in seven pages: OK");
     run(schema, 0);
     run(schema, 49);
     run(schema, UINT32_C(0xdeadbeef));

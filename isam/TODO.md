@@ -2,8 +2,8 @@
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 See [Start here](MANIFEST.md#start-here) for the handoff.
-For the next implementation (0051k7b under ISAM-04), start with
-HI-IDX-006. The planned format is documented in DESIGN.md.
+For 0051k7c under ISAM-04, exercise HI-IDX-006 under contention.
+See Fixed stack tops in DESIGN.md for the implemented format.
 ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
 Keep task IDs stable. When closing a task, record what was checked
@@ -328,9 +328,9 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k6: Compare sync modes, latch hold times, latency
       percentiles and mixed CRUD scaling (HI-PROF-002).
 - [x] 0051k7a: Specify fixed stack tops and HI-IDX-006. Design only.
-- [ ] 0051k7b: Write failing fixtures first. Implement IDX-DICT-3,
-      IDX-RECORD-2 and IDX-FREE-2 together with bcheck. Update
-      allocation, tree and paired-file tests in the same patch.
+- [x] 0051k7b: Implement IDX-DICT-3, IDX-RECORD-2 and IDX-FREE-2
+      with paired bcheck. See isam_test.c for geometry and ownership,
+      isam_stack_test.c for reuse and faults and bcheck_test.sh for CLI.
 - [ ] 0051k7c: Exercise page transitions with concurrent workers
       and injected I/O failures. Compare syscall counts and latch
       times with 0051k6 using the same workloads and sync modes.

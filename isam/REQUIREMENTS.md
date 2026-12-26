@@ -201,7 +201,7 @@ in the in-memory split.
 
 ### HI-IDX-006 — fixed stack tops (0051k7a)
 
-Accepted for 0051k7b. Apply CIS72-ALLOC-002/003 and HI-IDX-001
+Implemented in 0051k7b. Apply CIS72-ALLOC-002/003 and HI-IDX-001
 through 003 with the new geometry and marker rules in IDX-DICT-3,
 IDX-RECORD-2 and IDX-FREE-2. Retire the two movable heads and
 adjust page-number fixtures. Keep HI-IDX-005 separate.

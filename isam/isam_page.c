@@ -5,13 +5,10 @@
 #include "isam_codec.h"
 #include <string.h>
 
-/* IDX-FREE-1. All page numbers have been checked against file
+/* IDX-FREE-2. All page numbers have been checked against file
  * geometry before use, except the append position checked below.
  */
 enum {
-    LIST = 1,
-    LISTED = 2,
-    RECORDS = 3,
     COUNT = 4,
     NEXT = 8,
     IDS = 16,
@@ -33,8 +30,6 @@ static status_t write_dictionary(const struct isam_io_ops *ops, int fd,
 {
     assert(ops != NULL && fd >= 0);
     assert(header != NULL);
-    assert(header->free_page_head == 0 ||
-        header->free_page_head != header->free_record_head);
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
     if (!isam_idx_header_encode(buf, sizeof buf, header))
@@ -49,7 +44,6 @@ status_t isam_idx_set_root(const struct isam_io_ops *ops, int fd,
     assert(ops != NULL && fd >= 0);
     assert(index_id >= 1 && index_id <= ISAM_MAX_INDEXES);
 
-    /* Allocation may have consumed a list head. */
     struct isam_idx_header header;
     uint64_t npages;
     if (!isam_idx_read_metadata(ops, fd, &header, &npages))
@@ -74,12 +68,18 @@ static bool is_root(const struct isam_idx_header *header, uint64_t id)
     return false;
 }
 
+static bool valid_link(uint64_t id, uint64_t next, uint64_t npages)
+{
+    assert(id > 0 && id < npages);
+
+    return !next || (next >= ISAM_FIRST_DYNAMIC && next < npages && next != id);
+}
+
 static status_t read_list(const struct isam_io_ops *ops, int fd,
-    const struct isam_idx_header *header, uint64_t npages,
-    uint64_t id, unsigned char *buf)
+    uint64_t npages, uint64_t id, unsigned char *buf)
 {
     assert(ops != NULL && fd >= 0);
-    assert(header != NULL && buf != NULL);
+    assert(buf != NULL);
     assert(id > 0 && id < npages);
 
     if (!isam_io_read_exact(ops, fd, page_offset(id), buf, ISAM_IDX_PAGE_SIZE))
@@ -87,10 +87,9 @@ static status_t read_list(const struct isam_io_ops *ops, int fd,
 
     uint64_t count = isam_decode_uint(buf + COUNT, 4);
     uint64_t next = isam_decode_uint(buf + NEXT, 8);
-    if (isam_decode_uint(buf, 4) != LIST || count > CAPACITY ||
-        (id != header->free_page_head && count != CAPACITY) ||
-        next >= npages || next == id || next == header->free_page_head ||
-        (next != 0 && next == header->free_record_head))
+    if (isam_decode_uint(buf, 4) != ISAM_LIST || count > CAPACITY ||
+        (id != ISAM_PAGE_TOP && count != CAPACITY) ||
+        !valid_link(id, next, npages))
         return fail(EIO);
 
     for (size_t i = 0; i < CAPACITY; i++) {
@@ -102,9 +101,8 @@ static status_t read_list(const struct isam_io_ops *ops, int fd,
             continue;
         }
 
-        if (entry == 0 || entry >= npages || entry == id ||
-            entry == header->free_page_head || entry == next ||
-            entry == header->free_record_head)
+        if (entry < ISAM_FIRST_DYNAMIC || entry >= npages ||
+            entry == id || entry == next)
             return fail(EIO);
     }
 
@@ -112,18 +110,18 @@ static status_t read_list(const struct isam_io_ops *ops, int fd,
 }
 
 static status_t check_marker(const struct isam_io_ops *ops, int fd,
-    uint64_t id, uint64_t owner, uint64_t slot)
+    uint64_t id, uint64_t next, uint64_t slot)
 {
     assert(ops != NULL && fd >= 0);
-    assert(id > 0 && owner > 0 && slot < CAPACITY);
+    assert(id >= ISAM_FIRST_DYNAMIC && slot < CAPACITY);
 
     unsigned char marker[ISAM_IDX_PAGE_SIZE];
     if (!isam_io_read_exact(ops, fd, page_offset(id), marker, sizeof marker))
         return failure;
 
-    if (isam_decode_uint(marker, 4) != LISTED ||
+    if (isam_decode_uint(marker, 4) != ISAM_LISTED ||
         isam_decode_uint(marker + COUNT, 4) != slot ||
-        isam_decode_uint(marker + NEXT, 8) != owner ||
+        isam_decode_uint(marker + NEXT, 8) != next ||
         !isam_all_zero(marker + IDS, sizeof marker - IDS))
         return fail(EIO);
 
@@ -143,43 +141,43 @@ status_t isam_idx_page_alloc(const struct isam_io_ops *ops, int fd,
         return failure;
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
-    uint64_t head = header.free_page_head;
-    uint64_t id = npages;
-    if (head == 0) {
+    if (!read_list(ops, fd, npages, ISAM_PAGE_TOP, buf))
+        return failure;
+
+    uint64_t count = isam_decode_uint(buf + COUNT, 4);
+    uint64_t next = isam_decode_uint(buf + NEXT, 8);
+    uint64_t id;
+    if (count) {
+        count--;
+        unsigned char *entry = buf + IDS + count * 8;
+        id = isam_decode_uint(entry, 8);
+        if (is_root(&header, id))
+            return fail(EIO);
+
+        if (!check_marker(ops, fd, id, next, count))
+            return failure;
+
+        isam_encode_uint(buf + COUNT, 4, count);
+        memset(entry, 0, 8);
+    } else if (next) {
+        /* The extra list page is itself the next free page. */
+        id = next;
+        if (is_root(&header, id))
+            return fail(EIO);
+
+        if (!read_list(ops, fd, npages, id, buf))
+            return failure;
+    } else {
         off_t end;
         if (__builtin_mul_overflow(npages + 1, ISAM_IDX_PAGE_SIZE, &end))
             return fail(EOVERFLOW);
-    } else {
-        if (!read_list(ops, fd, &header, npages, head, buf))
-            return failure;
 
-        uint64_t count = isam_decode_uint(buf + COUNT, 4);
-        if (count == 0) {
-            uint64_t next = isam_decode_uint(buf + NEXT, 8);
-            if (next != 0 && !read_list(ops, fd, &header, npages, next, buf))
-                return failure;
-
-            header.free_page_head = next;
-            if (!write_dictionary(ops, fd, &header))
-                return failure;
-
-            id = head;
-        } else {
-            count--;
-            unsigned char *entry = buf + IDS + count * 8;
-            id = isam_decode_uint(entry, 8);
-            if (is_root(&header, id))
-                return fail(EIO);
-
-            if (!check_marker(ops, fd, id, head, count))
-                return failure;
-
-            isam_encode_uint(buf + COUNT, 4, count);
-            memset(entry, 0, 8);
-            if (!isam_io_write_exact(ops, fd, page_offset(head), buf, sizeof buf))
-                return failure;
-        }
+        id = npages;
     }
+
+    if (id != npages &&
+        !isam_io_write_exact(ops, fd, page_offset(ISAM_PAGE_TOP), buf, sizeof buf))
+        return failure;
 
     memset(buf, 0, sizeof buf);
     if (!isam_io_write_exact(ops, fd, page_offset(id), buf, sizeof buf))
@@ -201,9 +199,7 @@ status_t isam_idx_page_release(const struct isam_io_ops *ops, int fd,
     if (!isam_idx_read_metadata(ops, fd, &header, &npages))
         return failure;
 
-    uint64_t head = header.free_page_head;
-    if (id >= npages || id == head || id == header.free_record_head ||
-        is_root(&header, id))
+    if (id < ISAM_FIRST_DYNAMIC || id >= npages || is_root(&header, id))
         return fail(EIO);
 
     unsigned char page[ISAM_IDX_PAGE_SIZE];
@@ -211,53 +207,52 @@ status_t isam_idx_page_release(const struct isam_io_ops *ops, int fd,
         return failure;
 
     uint64_t type = isam_decode_uint(page, 4);
-    if (type == LIST || type == LISTED)
+    if (type == ISAM_LIST || type == ISAM_LISTED)
         return fail(EIO);
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
-    uint64_t count = 0;
-    if (head != 0) {
-        if (!read_list(ops, fd, &header, npages, head, buf))
-            return failure;
+    if (!read_list(ops, fd, npages, ISAM_PAGE_TOP, buf))
+        return failure;
 
-        count = isam_decode_uint(buf + COUNT, 4);
-        if (isam_decode_uint(buf + NEXT, 8) == id)
+    uint64_t count = isam_decode_uint(buf + COUNT, 4);
+    uint64_t next = isam_decode_uint(buf + NEXT, 8);
+    if (next == id)
+        return fail(EIO);
+
+    for (size_t i = 0; i < count; i++) {
+        if (isam_decode_uint(buf + IDS + i * 8, 8) == id)
             return fail(EIO);
-
-        for (size_t i = 0; i < count; i++) {
-            if (isam_decode_uint(buf + IDS + i * 8, 8) == id)
-                return fail(EIO);
-        }
     }
 
-    memset(page, 0, sizeof page);
-    isam_encode_uint(page + NEXT, 8, head);
-    if (head == 0 || count == CAPACITY) {
-        isam_encode_uint(page, 4, LIST);
+    if (count == CAPACITY) {
+        /* Moving the whole group preserves (next, slot) on every marker. */
+        if (!isam_io_write_exact(ops, fd, page_offset(id), buf, sizeof buf))
+            return failure;
+
+        memset(buf, 0, sizeof buf);
+        isam_encode_uint(buf, 4, ISAM_LIST);
+        isam_encode_uint(buf + NEXT, 8, id);
+    } else {
+        memset(page, 0, sizeof page);
+        isam_encode_uint(page, 4, ISAM_LISTED);
+        isam_encode_uint(page + COUNT, 4, count);
+        isam_encode_uint(page + NEXT, 8, next);
         if (!isam_io_write_exact(ops, fd, page_offset(id), page, sizeof page))
             return failure;
 
-        header.free_page_head = id;
-        return write_dictionary(ops, fd, &header);
+        isam_encode_uint(buf + IDS + count * 8, 8, id);
+        isam_encode_uint(buf + COUNT, 4, count + 1);
     }
 
-    isam_encode_uint(page, 4, LISTED);
-    isam_encode_uint(page + COUNT, 4, count);
-    if (!isam_io_write_exact(ops, fd, page_offset(id), page, sizeof page))
-        return failure;
-
-    isam_encode_uint(buf + IDS + count * 8, 8, id);
-    isam_encode_uint(buf + COUNT, 4, count + 1);
-    return isam_io_write_exact(ops, fd, page_offset(head), buf, sizeof buf);
+    return isam_io_write_exact(ops, fd, page_offset(ISAM_PAGE_TOP), buf, sizeof buf);
 }
 
-/* IDX-RECORD-1. Only the first record list page may be partial. */
 static status_t read_records(const struct isam_io_ops *ops, int fd,
-    const struct isam_idx_header *header, uint64_t npages, uint64_t id,
+    uint64_t npages, uint64_t id,
     uint64_t nslots, unsigned char *buf)
 {
     assert(ops != NULL && fd >= 0);
-    assert(header != NULL && buf != NULL);
+    assert(buf != NULL);
     assert(id > 0 && id < npages);
 
     if (!isam_io_read_exact(ops, fd, page_offset(id), buf, ISAM_IDX_PAGE_SIZE))
@@ -265,11 +260,10 @@ static status_t read_records(const struct isam_io_ops *ops, int fd,
 
     uint64_t count = isam_decode_uint(buf + COUNT, 4);
     uint64_t next = isam_decode_uint(buf + NEXT, 8);
-    if (isam_decode_uint(buf, 4) != RECORDS || count == 0 ||
-        count > CAPACITY || count > nslots ||
-        (id != header->free_record_head && count != CAPACITY) ||
-        next >= npages || next == id || next == header->free_record_head ||
-        (next != 0 && next == header->free_page_head))
+    if (isam_decode_uint(buf, 4) != ISAM_RECORDS ||
+        count > CAPACITY || count > nslots || (!count && next) ||
+        (id != ISAM_RECORD_TOP && count != CAPACITY) ||
+        !valid_link(id, next, npages))
         return fail(EIO);
 
     for (size_t i = 0; i < CAPACITY; i++) {
@@ -304,51 +298,38 @@ status_t isam_idx_record_push(const struct isam_io_ops *ops, int fd,
     assert(fd >= 0);
     assert(id > 0 && id <= nslots);
 
-    struct isam_idx_header header;
     uint64_t npages;
-    if (!isam_idx_read_metadata(ops, fd, &header, &npages))
+    if (!isam_idx_page_count(ops, fd, &npages))
         return failure;
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
-    uint64_t head = header.free_record_head;
-    if (head != 0) {
-        if (!read_records(ops, fd, &header, npages, head, nslots, buf))
+    if (!read_records(ops, fd, npages, ISAM_RECORD_TOP, nslots, buf))
+        return failure;
+
+    uint64_t count = isam_decode_uint(buf + COUNT, 4);
+    if (!check_absent(buf, count, id))
+        return failure;
+
+    if (count == CAPACITY) {
+        uint64_t page;
+        if (!isam_idx_page_alloc(ops, fd, &page))
             return failure;
 
-        uint64_t count = isam_decode_uint(buf + COUNT, 4);
-        if (!check_absent(buf, count, id))
+        if (page == isam_decode_uint(buf + NEXT, 8))
+            return fail(EIO);
+
+        if (!isam_io_write_exact(ops, fd, page_offset(page), buf, sizeof buf))
             return failure;
 
-        if (count < CAPACITY) {
-            isam_encode_uint(buf + IDS + count * 8, 8, id);
-            isam_encode_uint(buf + COUNT, 4, count + 1);
-            return isam_io_write_exact(ops, fd, page_offset(head),
-                buf, sizeof buf);
-        }
+        memset(buf, 0, sizeof buf);
+        isam_encode_uint(buf, 4, ISAM_RECORDS);
+        isam_encode_uint(buf + NEXT, 8, page);
+        count = 0;
     }
 
-    uint64_t page;
-    if (!isam_idx_page_alloc(ops, fd, &page))
-        return failure;
-
-    /* Allocation may have changed free_page_head. */
-    if (!isam_idx_read_metadata(ops, fd, &header, &npages))
-        return failure;
-
-    if (header.free_record_head != head || page >= npages ||
-        page == head || page == header.free_page_head)
-        return fail(EIO);
-
-    memset(buf, 0, sizeof buf);
-    isam_encode_uint(buf, 4, RECORDS);
-    isam_encode_uint(buf + COUNT, 4, 1);
-    isam_encode_uint(buf + NEXT, 8, head);
-    isam_encode_uint(buf + IDS, 8, id);
-    if (!isam_io_write_exact(ops, fd, page_offset(page), buf, sizeof buf))
-        return failure;
-
-    header.free_record_head = page;
-    return write_dictionary(ops, fd, &header);
+    isam_encode_uint(buf + IDS + count * 8, 8, id);
+    isam_encode_uint(buf + COUNT, 4, count + 1);
+    return isam_io_write_exact(ops, fd, page_offset(ISAM_RECORD_TOP), buf, sizeof buf);
 }
 
 static status_t read_top(const struct isam_io_ops *ops, int fd,
@@ -359,22 +340,20 @@ static status_t read_top(const struct isam_io_ops *ops, int fd,
     assert(out_id != NULL);
     assert(remove == 0 || remove == 1);
 
-    struct isam_idx_header header;
     uint64_t npages;
-    if (!isam_idx_read_metadata(ops, fd, &header, &npages))
+    if (!isam_idx_page_count(ops, fd, &npages))
         return failure;
 
-    uint64_t head = header.free_record_head;
-    if (head == 0) {
+    unsigned char buf[ISAM_IDX_PAGE_SIZE];
+    if (!read_records(ops, fd, npages, ISAM_RECORD_TOP, nslots, buf))
+        return failure;
+
+    uint64_t count = isam_decode_uint(buf + COUNT, 4);
+    if (!count) {
         *out_id = 0;
         return success;
     }
 
-    unsigned char buf[ISAM_IDX_PAGE_SIZE];
-    if (!read_records(ops, fd, &header, npages, head, nslots, buf))
-        return failure;
-
-    uint64_t count = isam_decode_uint(buf + COUNT, 4);
     unsigned char *entry = buf + IDS + (count - 1) * 8;
     uint64_t id = isam_decode_uint(entry, 8);
     if (!remove) {
@@ -382,29 +361,25 @@ static status_t read_top(const struct isam_io_ops *ops, int fd,
         return success;
     }
 
-    if (count > 1) {
+    uint64_t next = isam_decode_uint(buf + NEXT, 8);
+    bool promote = count == 1 && next != 0;
+    if (promote) {
+        if (!read_records(ops, fd, npages, next, nslots, buf) ||
+            !check_absent(buf, CAPACITY, id))
+            return failure;
+    } else {
         if (!check_absent(buf, count - 1, id))
             return failure;
 
         memset(entry, 0, 8);
         isam_encode_uint(buf + COUNT, 4, count - 1);
-        if (!isam_io_write_exact(ops, fd, page_offset(head), buf, sizeof buf))
-            return failure;
-    } else {
-        uint64_t next = isam_decode_uint(buf + NEXT, 8);
-        if (next != 0) {
-            if (!read_records(ops, fd, &header, npages, next, nslots, buf) ||
-                !check_absent(buf, CAPACITY, id))
-                return failure;
-        }
-
-        header.free_record_head = next;
-        if (!write_dictionary(ops, fd, &header))
-            return failure;
-
-        if (!isam_idx_page_release(ops, fd, head))
-            return failure;
     }
+
+    if (!isam_io_write_exact(ops, fd, page_offset(ISAM_RECORD_TOP), buf, sizeof buf))
+        return failure;
+
+    if (promote && !isam_idx_page_release(ops, fd, next))
+        return failure;
 
     *out_id = id;
     return success;
@@ -440,7 +415,7 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
 
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
     uint64_t nfree = 0;
-    uint64_t id = header->free_record_head;
+    uint64_t id = ISAM_RECORD_TOP;
     while (id != 0) {
         error->page = id;
         error->reason = "repeated record-list page";
@@ -448,7 +423,7 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
             return failure;
 
         error->reason = "invalid record-list page or link";
-        if (!read_records(ops, fd, header, npages, id, nslots, buf))
+        if (!read_records(ops, fd, npages, id, nslots, buf))
             return failure;
 
         uint64_t count = isam_decode_uint(buf + COUNT, 4);
@@ -465,7 +440,7 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
         id = isam_decode_uint(buf + NEXT, 8);
     }
 
-    id = header->free_page_head;
+    id = ISAM_PAGE_TOP;
     while (id != 0) {
         error->page = id;
         error->reason = "repeated free-list page";
@@ -473,10 +448,11 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
             return failure;
 
         error->reason = "invalid free-list page or link";
-        if (!read_list(ops, fd, header, npages, id, buf))
+        if (!read_list(ops, fd, npages, id, buf))
             return failure;
 
         uint64_t count = isam_decode_uint(buf + COUNT, 4);
+        uint64_t next = isam_decode_uint(buf + NEXT, 8);
         for (size_t i = 0; i < count; i++) {
             uint64_t entry = isam_decode_uint(buf + IDS + i * 8, 8);
             error->page = entry;
@@ -484,12 +460,12 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
             if (!isam_bitset_mark(pages, entry))
                 return failure;
 
-            error->reason = "invalid free page marker, slot or owner";
-            if (!check_marker(ops, fd, entry, id, i))
+            error->reason = "invalid free page marker, slot or link";
+            if (!check_marker(ops, fd, entry, next, i))
                 return failure;
         }
 
-        id = isam_decode_uint(buf + NEXT, 8);
+        id = next;
     }
 
     /* Each free ID was marked once. check_slots verifies the list

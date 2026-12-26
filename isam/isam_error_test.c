@@ -128,7 +128,7 @@ static void *run(void *arg)
     if (p->writer)
         expect(env, ENOSPC, ISAM_IO_WRITE, ISAM_COMPONENT_DAT, ISAM_DAT_PREFIX_LEN + 2);
     else
-        expect(env, EACCES, ISAM_IO_READ, ISAM_COMPONENT_IDX, 0);
+        expect(env, EACCES, ISAM_IO_READ, ISAM_COMPONENT_IDX, 4096);
 
     CHECK(id == 77 && !interrupt && !short_io);
     return NULL;

@@ -57,14 +57,16 @@ status_t isam_node_encode(const struct isam_schema *schema, uint32_t id,
     if (p->count > PAYLOAD / l.stride)
         return fail(ENOSPC);
 
-    if ((!l.child && !p->count) || l.child != (p->final_child != 0))
+    if ((!l.child && !p->count) ||
+        (l.child ? p->final_child < ISAM_FIRST_DYNAMIC : p->final_child != 0))
         return fail(EINVAL);
 
     for (size_t i = 0; i < p->count; i++) {
         const struct isam_node_entry *e = &p->entries[i];
         assert(e->key != NULL);
 
-        if (l.record != (e->record_id != 0) || l.child != (e->child_id != 0))
+        if (l.record != (e->record_id != 0) ||
+            (l.child ? e->child_id < ISAM_FIRST_DYNAMIC : e->child_id != 0))
             return fail(EINVAL);
     }
 
@@ -109,14 +111,14 @@ status_t isam_node_decode(const struct isam_schema *schema, uint32_t id,
     size_t count = isam_decode_uint(src + 4, 2);
     uint64_t final_child = isam_decode_uint(src + 8, 8);
     if (count > PAYLOAD / l.stride || (!l.child && !count) ||
-        l.child != (final_child != 0))
+        (l.child ? final_child < ISAM_FIRST_DYNAMIC : final_child != 0))
         return fail(EIO);
 
     /* Validate every stored ID before publishing any borrowed keys. */
     const unsigned char *pos = src + HEADER;
     for (size_t i = 0; i < count; i++, pos += l.stride) {
-        if (isam_all_zero(pos + l.key_len, 8) ||
-            (l.record && l.child && isam_all_zero(pos + l.stride - 8, 8)))
+        if ((l.record && isam_all_zero(pos + l.key_len, 8)) ||
+            (l.child && isam_decode_uint(pos + l.stride - 8, 8) < ISAM_FIRST_DYNAMIC))
             return fail(EIO);
     }
 
@@ -521,7 +523,7 @@ static status_t read_node(const struct isam_tree *p, uint64_t page,
     assert(level >= -1 && level < UINT8_MAX);
     assert(buf != NULL && node != NULL && offset != NULL);
 
-    if (!page || page >= p->npages)
+    if (page < ISAM_FIRST_DYNAMIC || page >= p->npages)
         return fail(EIO);
 
     if (__builtin_mul_overflow(page, ISAM_IDX_PAGE_SIZE, offset))
@@ -1015,7 +1017,8 @@ static status_t check_children(const struct isam_tree *p, uint64_t page,
     for (size_t i = 0; i <= node->count; i++) {
         uint64_t id = i == node->count ? node->final_child
             : node->entries[i].child_id;
-        if (id >= p->npages || id == page || id == p->root || id == retired)
+        if (id < ISAM_FIRST_DYNAMIC || id >= p->npages || id == page ||
+            id == p->root || id == retired)
             return fail(EIO);
     }
 

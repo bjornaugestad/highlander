@@ -1257,11 +1257,10 @@ static void check_bad_idx_header(const unsigned char *src, size_t srclen,
     assert(src != NULL);
     assert(expected != 0);
 
-    struct isam_idx_header header = {123, 456, 789, {99}};
+    struct isam_idx_header header = {123, {99}};
     status_t result = isam_idx_header_decode(src, srclen, &header);
     check(result == failure && errno == expected, "invalid index dictionary");
-    check(header.record_len == 123 && header.free_record_head == 456 &&
-        header.free_page_head == 789 && header.roots[0] == 99,
+    check(header.record_len == 123 && header.roots[0] == 99,
         "index decode changed output on failure");
 }
 
@@ -1269,7 +1268,7 @@ static void check_idx_header(void)
 {
     const unsigned char expected[4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 2, [13] = 0x10, [16] = 4
+        [8] = 3, [13] = 0x10, [16] = 4
     };
     unsigned char bytes[sizeof expected + 2];
     unsigned char *buf = bytes + 1;
@@ -1284,21 +1283,18 @@ static void check_idx_header(void)
     check(bytes[0] == 0xff && buf[sizeof expected] == 0xff,
         "index encode exceeded page");
 
-    struct isam_idx_header decoded = {123, 456, 789, {99}};
+    struct isam_idx_header decoded = {123, {99}};
     check(isam_idx_header_decode(buf, sizeof expected + 1, &decoded)
         == success && decoded.record_len == 4 &&
-        decoded.free_record_head == 0 && decoded.free_page_head == 0,
+        !decoded.roots[0] && !decoded.roots[63],
         "decode empty dictionary with trailing data");
 
     const unsigned char populated[4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 2, [13] = 0x10, [16] = 4, 3, 2, 1,
-        [24] = 5, 4, 3, 2, 1, [32] = 8, 7, 6, 5, 4,
+        [8] = 3, [13] = 0x10, [16] = 4, 3, 2, 1,
         [40] = 7, 6, 5, 4, 3, 2, [544] = 9
     };
     header.record_len = 0x01020304;
-    header.free_record_head = UINT64_C(0x0102030405);
-    header.free_page_head = UINT64_C(0x0405060708);
     header.roots[0] = UINT64_C(0x020304050607);
     header.roots[63] = 9;
     check(isam_idx_header_encode(buf, sizeof expected, &header) == success,
@@ -1307,8 +1303,6 @@ static void check_idx_header(void)
         "index dictionary multibyte exact bytes");
     check(isam_idx_header_decode(populated, sizeof populated, &decoded)
         == success && decoded.record_len == header.record_len &&
-        decoded.free_record_head == header.free_record_head &&
-        decoded.free_page_head == header.free_page_head &&
         !memcmp(decoded.roots, header.roots, sizeof header.roots),
         "decode populated dictionary");
 
@@ -1330,7 +1324,8 @@ static void check_idx_header(void)
         unsigned char value;
         int error;
     } bad[] = {
-        {0, 'X', EINVAL}, {8, 1, ENOTSUP}, {13, 8, EIO},
+        {0, 'X', EINVAL}, {8, 1, ENOTSUP}, {8, 2, ENOTSUP},
+        {24, 1, EIO}, {39, 1, EIO}, {13, 8, EIO},
         {16, 0, EIO}, {552, 1, EIO}, {4095, 1, EIO}
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -1343,21 +1338,14 @@ static void check_idx_header(void)
     memset(buf + 16, 0xff, 8);
     check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
     memcpy(buf, expected, sizeof expected);
-    memset(buf + 24, 0xff, 8);
-    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
-    memcpy(buf, expected, sizeof expected);
-    memset(buf + 32, 0xff, 8);
-    check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
-    memcpy(buf, expected, sizeof expected);
-    buf[24] = 1;
-    buf[32] = 1;
-    check_bad_idx_header(buf, sizeof expected, EIO);
-    memcpy(buf, expected, sizeof expected);
-    buf[40] = buf[544] = 1;
+    buf[40] = buf[544] = 3;
     check_bad_idx_header(buf, sizeof expected, EIO);
     buf[40] = 0;
-    buf[24] = 1;
-    check_bad_idx_header(buf, sizeof expected, EIO);
+    for (unsigned char page = 1; page <= 2; page++) {
+        buf[544] = page;
+        check_bad_idx_header(buf, sizeof expected, EIO);
+    }
+
     memset(buf + 544, 0xff, 8);
     check_bad_idx_header(buf, sizeof expected, EOVERFLOW);
 
@@ -1370,7 +1358,7 @@ static void check_idx_header(void)
         "index encode changed destination on length failure");
 
     header.record_len = 4;
-    header.free_record_head = UINT64_MAX;
+    header.roots[0] = UINT64_MAX;
     result = isam_idx_header_encode(buf, sizeof expected, &header);
     check(result == failure && errno == EOVERFLOW,
         "index encode page offset overflow");
@@ -1380,13 +1368,12 @@ static void check_idx_header(void)
     /* The page start fits off_t, but its exclusive end does not. */
     const uint64_t partial = INT64_MAX / ISAM_IDX_PAGE_SIZE;
     header = (struct isam_idx_header){
-        .record_len = 4, .free_page_head = partial
+        .record_len = 4, .roots = {partial}
     };
     check(!isam_idx_header_encode(buf, sizeof expected, &header) &&
         errno == EOVERFLOW && !memcmp(buf, expected, sizeof expected),
         "reject partial final page without changing dictionary");
-    header.free_page_head = 0;
-    header.roots[0] = header.roots[63] = 1;
+    header.roots[0] = header.roots[63] = 3;
     check(!isam_idx_header_encode(buf, sizeof expected, &header) &&
         errno == EIO && !memcmp(buf, expected, sizeof expected),
         "reject shared root without changing dictionary");
@@ -1455,13 +1442,13 @@ static void check_bad_idx_open(const struct isam_io_ops *ops,
     assert(expected != 0);
 
     int fd = -1;
-    struct isam_idx_header header = {123, 456, 789, {99}};
+    struct isam_idx_header header = {123, {99}};
     uint64_t npages = 321;
     status_t result = isam_idx_open(ops, path, ISAM_IO_OPEN_READONLY,
         &fd, &header, &npages);
     check(result == failure && errno == expected, "invalid index open");
     check(fd == -1 && npages == 321 && header.record_len == 123 &&
-        header.free_record_head == 456 && header.free_page_head == 789,
+        header.roots[0] == 99,
         "failed index open changed outputs");
 }
 
@@ -1519,11 +1506,10 @@ static void check_idx_lifecycle(void)
         &fd, &header, &npages) == success, "open index read-only");
     check((fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDONLY,
         "index opened read-only");
-    check(header.record_len == 4 && header.free_record_head == 0 &&
-        header.free_page_head == 0 && npages == 1, "empty index metadata");
-    const unsigned char expected[4096] = {
+    check(header.record_len == 4 && npages == 3, "empty index metadata");
+    const unsigned char expected[3 * 4096] = {
         'H', 'I', 'S', 'A', 'M', 'I', 'D', 'X',
-        [8] = 2, [13] = 0x10, [16] = 4
+        [8] = 3, [13] = 0x10, [16] = 4, [4096] = 3, [8192] = 1
     };
     unsigned char bytes[sizeof expected];
     check(isam_io_read_exact(ops, fd, 0, bytes, sizeof bytes) == success &&
@@ -1534,27 +1520,20 @@ static void check_idx_lifecycle(void)
         &fd, &header, &npages) == success, "open index read/write");
     check((fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDWR,
         "index opened read/write");
-    check(ftruncate(fd, 3 * ISAM_IDX_PAGE_SIZE) == 0, "extend index fixture");
-    bytes[24] = 1;
-    bytes[32] = 2;
+    bytes[40] = 3;
     check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
-        "write index head fixture");
-    check(isam_idx_read_metadata(ops, fd, &header, &npages) == success &&
-        npages == 3 && header.free_record_head == 1 &&
-        header.free_page_head == 2, "populated index geometry");
-    check(ftruncate(fd, 2 * ISAM_IDX_PAGE_SIZE) == 0, "truncate head page");
+        "write root past EOF");
     check_bad_idx_open(ops, path, EIO);
-    bytes[24] = 2;
-    bytes[32] = 1;
+    bytes[40] = 0;
     check(isam_io_write_exact(ops, fd, 0, bytes, sizeof bytes) == success,
-        "write out of range record head");
+        "restore empty roots");
+    check(ftruncate(fd, 2 * ISAM_IDX_PAGE_SIZE) == 0, "truncate page top");
     check_bad_idx_open(ops, path, EIO);
-    header = (struct isam_idx_header){123, 456, 789, {99}};
+    header = (struct isam_idx_header){123, {99}};
     npages = 321;
     result = isam_idx_read_metadata(ops, fd, &header, &npages);
     check(result == failure && errno == EIO && npages == 321 &&
-        header.record_len == 123 && header.free_record_head == 456 &&
-        header.free_page_head == 789, "metadata outputs on failure");
+        header.record_len == 123 && header.roots[0] == 99, "metadata outputs on failure");
 
     check(isam_io_write_exact(ops, fd, 0, expected, sizeof expected) == success,
         "restore dictionary fixture");
@@ -1682,13 +1661,13 @@ static void check_release_claims(int fd)
 {
     assert(fd >= 0);
 
-    const uint64_t candidate = 1025;
+    const uint64_t candidate = 1027;
     const struct isam_io_ops *ops = isam_io_posix_ops();
     struct isam_io_ops guarded = *ops;
     guarded.write_at = fail_header_write;
-    const off_t head = 1023 * ISAM_IDX_PAGE_SIZE;
+    const off_t head = 2 * ISAM_IDX_PAGE_SIZE;
     const off_t claims[] = {
-        24, 32, 40,     /* Record head, page head and first root. */
+        24, 32, 40,     /* Reserved fields and first root. */
         head + 8, head + 16  /* Successor and first listed page. */
     };
     unsigned char id[8], saved[8];
@@ -1710,11 +1689,11 @@ static void check_list_links(const char *base, int fd)
 {
     assert(base != NULL && *base && fd >= 0);
 
-    /* Page chain 1023 -> 512 -> 1 and record chain 1028 -> 1027
-     * -> 1026. Page 1023 lists 1024 and 1025 in that order. */
+    /* Page chain 2 -> 1024 -> 513, record chain 1 -> 1029 -> 1028.
+     * The page top lists 1025 through 1027. */
     const char *list = "invalid free-list page or link";
     const char *records = "invalid record-list page or link";
-    const char *marker = "invalid free page marker, slot or owner";
+    const char *marker = "invalid free page marker, slot or link";
     const struct {
         off_t page;
         off_t field;
@@ -1722,21 +1701,21 @@ static void check_list_links(const char *base, int fd)
         uint64_t reported;
         const char *reason;
     } cases[] = {
-        {1, 8, 512, 512, "repeated free-list page"},
-        {1026, 8, 1027, 1027, "repeated record-list page"},
-        {512, 8, 1023, 512, list},
-        {1023, 8, 1028, 1023, list},
-        {1028, 8, 1023, 1028, records},
-        /* Zero, past EOF, self, head, successor and record head. */
-        {512, 16, 0, 512, list},
-        {512, 16, 1029, 512, list},
-        {512, 16, 512, 512, list},
-        {512, 16, 1023, 512, list},
-        {512, 16, 1, 512, list},
-        {512, 16, 1028, 512, list},
-        {1023, 24, 1024, 1024, "duplicate free page"},
-        {1024, 0, 0, 1024, marker}, /* Type, slot zero unchanged. */
-        {1024, ISAM_IDX_PAGE_SIZE - 8, 1, 1024, marker}
+        {513, 8, 1024, 3, marker},
+        {1028, 8, 1029, 1029, "repeated record-list page"},
+        {1024, 8, 2, 1024, list},
+        {2, 8, 1, 2, list},
+        {1, 8, 2, 1, records},
+        {1024, 16, 0, 1024, list},
+        {1024, 16, 1030, 1024, list},
+        {1024, 16, 1024, 1024, list},
+        {1024, 16, 2, 1024, list},
+        {1024, 16, 513, 1024, list},
+        {1024, 16, 1, 1024, list},
+        {2, 24, 1025, 1025, "duplicate free page"},
+        {1025, 0, 0, 1025, marker},
+        {1025, 8, 513, 1025, marker},
+        {1025, ISAM_IDX_PAGE_SIZE - 8, 1, 1025, marker}
     };
 
     const struct isam_io_ops *ops = isam_io_posix_ops();
@@ -1790,7 +1769,7 @@ static void check_page_cycle(void)
     int fd;
     check(isam_io_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd) == success,
         "open cycle fixture");
-    for (uint64_t i = 1; i <= 1025; i++) {
+    for (uint64_t i = 3; i <= 1027; i++) {
         uint64_t id;
         check(isam_idx_page_alloc(ops, fd, &id) && id == i, "seed cycle pages");
     }
@@ -1803,11 +1782,22 @@ static void check_page_cycle(void)
         check(isam_idx_record_push(ops, fd, 1021, i) == success,
             "build record chain");
 
-    for (uint64_t i = 1; i <= 1024; i++)
+    for (uint64_t i = 3; i <= 1024; i++)
         check(isam_idx_page_release(ops, fd, i) == success, "build page chain");
 
+    /* The skipped group is locally valid, but now unreachable. */
+    struct isam_check_error error;
+    const unsigned char skip[] = {1, 2}, original[] = {0, 4};
+    off_t link = 2 * 4096 + 8;
+    check(isam_io_write_exact(ops, fd, link, skip, 2) &&
+        !isam_check_pair(ops, base, &error) && errno == EIO &&
+        error.page == 514 && !strcmp(error.reason, "unreferenced index page"),
+        "detect group skipped by empty top");
+    check(isam_io_write_exact(ops, fd, link, original, 2) == success, "restore group");
+    check(isam_idx_page_release(ops, fd, 1025) &&
+        isam_idx_page_release(ops, fd, 1026), "populate permanent top");
     check_release_claims(fd);
-    check(isam_idx_page_release(ops, fd, 1025) == success, "release after restore");
+    check(isam_idx_page_release(ops, fd, 1027) == success, "release after restore");
     check_list_links(base, fd);
 
     check(isam_io_close(ops, fd) == success, "close cycle fixture");
@@ -1865,11 +1855,11 @@ static void check_pair_reuse(void)
 
     check(isam_check_pair(ops, base, &e) == success, "check chained records");
     check_pair_io(base);
-    /* Page two holds 1022 and 1024. Test bounds and a duplicate on page one. */
-    check_list_damage(base, idx, 8192 + 24, 254, 2, 0);
-    check_list_damage(base, idx, 4096 + 16 + 509 * 8, 254, 1, 1022);
+    /* Page 1 holds 1022 and 1024. Page 3 holds the full group. */
+    check_list_damage(base, idx, 4096 + 24, 254, 1, 0);
+    check_list_damage(base, idx, 12288 + 16 + 509 * 8, 254, 3, 1022);
     check_list_damage(base, idx, 4096 + 8, 2, 1, 0);
-    check_list_damage(base, idx, 8192 + 8, 0, 1, 0);
+    check_list_damage(base, idx, 4096 + 8, 0, 3, 0);
 
     check(isam_file_close(p) && isam_file_open(p, env, "data"),
         "reopen across record stack boundary");
@@ -1883,10 +1873,10 @@ static void check_pair_reuse(void)
     check(stat(dat, &st) == 0 && st.st_size == 32768 + 1024 * 5,
         "no growth during reuse");
     check(isam_check_pair(ops, base, &e) == success, "check reclaimed pages");
-    check_list_damage(base, idx, 4096 + 8, 0, 1, 0);
+    check_list_damage(base, idx, 4096 + 8, 3, 1, 0);
     check_list_damage(base, idx, 4096 + 4, 1, 1, 0);
     check_list_damage(base, idx, 8192 + 8, 2, 2, 0);
-    check_list_damage(base, idx, 32, 0, 1, 0);
+    check_list_damage(base, idx, 12288 + 4, 1, 3, 0);
     uint32_t value;
     size_t len;
     for (uint32_t i = 1; i <= 1024; i++) {
@@ -2360,17 +2350,17 @@ static void check_pair_failures(void)
         "fail extending data prefix");
     check(access(dat, F_OK) == -1 && errno == ENOENT &&
         access(idx, F_OK) == -1 && errno == ENOENT, "remove short prefix");
-    fixture.budget = 130;
-    check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
-        "fail during index header after successful data creation");
-    check(access(dat, F_OK) == -1 && errno == ENOENT &&
-        access(idx, F_OK) == -1 && errno == ENOENT, "remove both new files");
+    for (size_t page = 0; page < 3; page++) {
+        fixture.budget = 130 + page * ISAM_IDX_PAGE_SIZE;
+        check(!isam_file_create(env, "data", schema) && errno == ENOSPC,
+            "fail during dictionary or stack initialization");
+        check(access(dat, F_OK) == -1 && errno == ENOENT &&
+            access(idx, F_OK) == -1 && errno == ENOENT, "remove both new files");
+    }
 
-    /* Last pop writes the dictionary, released page and dictionary.
-     * Then come four bytes of payload and finally the live byte. */
-    enum { page = ISAM_IDX_PAGE_SIZE, popped = 3 * page };
-    const size_t budgets[] = {0, 1, page, page + 1, 2 * page,
-        popped - 1, popped, popped + 2, popped + 4};
+    /* Clear one record top, then write the payload and live byte. */
+    enum { popped = ISAM_IDX_PAGE_SIZE };
+    const size_t budgets[] = {0, 1, popped - 1, popped, popped + 2, popped + 4};
     const unsigned char old[] = {1, 2, 3, 4};
     const unsigned char data[] = {7, 6, 5, 4};
     for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
@@ -2953,10 +2943,10 @@ static void check_reuse_reads(struct isam_file *file, struct get_fixture *io)
     assert(io != NULL && !io->read_error && !io->fail_size_at);
     assert(io->max_read == SIZE_MAX && !io->interrupts);
 
-    /* Peek reads the dictionary and the record list. Reuse then
+    /* Peek reads the fixed record top. Reuse then
      * rechecks data size and reads only the state before pop. */
-    const size_t peek = 2 * ISAM_IDX_PAGE_SIZE;
-    const size_t budgets[] = {0, ISAM_IDX_PAGE_SIZE, peek, peek + 1, peek + 3};
+    const size_t peek = ISAM_IDX_PAGE_SIZE;
+    const size_t budgets[] = {0, peek - 1, peek, peek + 1, peek + 3};
     size_t writes = io->writes;
     size_t saved = io->budget;
     uint32_t value = 55;
@@ -3622,47 +3612,51 @@ static void check_idx_pages(void)
             &header, &npages), "create page fixture");
 
     uint64_t id = 0;
-    for (uint64_t i = 1; i <= 512; i++)
+    for (uint64_t i = 3; i <= 513; i++)
         check(isam_idx_page_alloc(ops, fd, &id) && id == i,
             "append consecutive index page");
 
     enum { page = 4096 };
     unsigned char buf[page];
     memset(buf, 0xab, sizeof buf);
-    check(isam_io_write_exact(ops, fd, 2 * page, buf, sizeof buf) == success,
+    check(isam_io_write_exact(ops, fd, 3 * page, buf, sizeof buf) == success,
         "seed old index contents");
-    check(!isam_idx_page_release(ops, fd, 513) && errno == EIO,
+    check(!isam_idx_page_release(ops, fd, 514) && errno == EIO,
         "reject release beyond EOF");
-    for (uint64_t i = 1; i <= 512; i++)
+    for (uint64_t i = 3; i <= 512; i++)
         check(isam_idx_page_release(ops, fd, i) == success, "release index page");
 
-    check(!isam_idx_page_release(ops, fd, 2) && errno == EIO,
-        "reject repeated release of listed page");
-    check(!isam_idx_page_release(ops, fd, 1) && errno == EIO,
-        "reject repeated release of older list page");
+    const unsigned char marker[page] = {2};
+    unsigned char full[page];
+    check(isam_io_read_exact(ops, fd, 2 * page, full, page) &&
+        full[0] == 1 && full[4] == 254 && full[5] == 1 &&
+        full[16] == 3 && full[4088] == 0 && full[4089] == 2,
+        "full list count and endpoint IDs");
+    check(isam_idx_page_release(ops, fd, 513) == success, "overflow into incoming page");
+    const uint64_t unavailable[] = {1, 2, 3, 513};
+    for (size_t i = 0; i < sizeof unavailable / sizeof unavailable[0]; i++)
+        check(!isam_idx_page_release(ops, fd, unavailable[i]) && errno == EIO,
+            "reject reserved or already free page");
+
     check(isam_io_close(ops, fd) &&
         isam_idx_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd,
-            &header, &npages) && npages == 513 &&
-        header.free_page_head == 512, "reopen chained page list");
+            &header, &npages) && npages == 514, "reopen chained page list");
 
-    const unsigned char head[page] = {1, [8] = 1};
-    const unsigned char marker[page] = {2, [8] = 1};
+    const unsigned char head[page] = {1, [8] = 1, 2};
     const unsigned char zero[page] = {0};
-    check(isam_io_read_exact(ops, fd, 512 * page, buf, sizeof buf) &&
-        memcmp(buf, head, sizeof buf) == 0, "exact second list page");
-    check(isam_io_read_exact(ops, fd, 2 * page, buf, sizeof buf) &&
-        memcmp(buf, marker, sizeof buf) == 0, "scrub listed page");
-    check(isam_io_read_exact(ops, fd, page, buf, sizeof buf) &&
-        buf[0] == 1 && buf[4] == 254 && buf[5] == 1 &&
-        buf[16] == 2 && buf[4088] == 255 && buf[4089] == 1,
-        "full list count and endpoint IDs");
+    check(isam_io_read_exact(ops, fd, 2 * page, buf, page) &&
+        !memcmp(buf, head, page), "empty top with a successor");
+    check(isam_io_read_exact(ops, fd, 3 * page, buf, page) &&
+        !memcmp(buf, marker, page), "scrub listed page");
+    check(isam_io_read_exact(ops, fd, 513 * page, buf, page) &&
+        !memcmp(buf, full, page), "copy full group unchanged");
 
     const struct {
         off_t offset;
         unsigned char value;
     } bad[] = {
-        {512 * page, 2}, {512 * page + 5, 2}, {512 * page + 16, 1},
-        {512 * page + 9, 2}, {page + 4, 0}, {page + 8, 1}
+        {2 * page, 2}, {2 * page + 5, 2}, {2 * page + 16, 1},
+        {2 * page + 9, 0}, {513 * page + 4, 0}, {513 * page + 8, 1}
     };
     id = 999;
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -3682,22 +3676,29 @@ static void check_idx_pages(void)
     injected.context = &fixture;
     injected.write_at = insert_fixture_write;
     check(!isam_idx_page_alloc(&injected, fd, &id) && errno == ENOSPC &&
-        id == 999, "failed dictionary write preserves ID");
+        id == 999, "failed promotion preserves ID");
     fixture.budget = SIZE_MAX;
-    check(isam_idx_page_alloc(&injected, fd, &id) && id == 512 &&
+    check(isam_idx_page_alloc(&injected, fd, &id) && id == 513 &&
         fixture.writes > 3, "reuse list block with short writes");
-    check(isam_io_read_exact(ops, fd, 512 * page, buf, sizeof buf) &&
+    check(isam_io_read_exact(ops, fd, 513 * page, buf, sizeof buf) &&
         memcmp(buf, zero, sizeof buf) == 0, "clear former list block");
 
-    unsigned char byte = 0;
-    check(isam_io_write_exact(ops, fd, 511 * page + 8, &byte, 1) == success,
-        "damage owner");
-    check(!isam_idx_page_alloc(ops, fd, &id) && errno == EIO &&
-        id == 512, "reject wrong owner");
-    byte = 1;
-    check(isam_io_write_exact(ops, fd, 511 * page + 8, &byte, 1) == success,
-        "restore owner");
-    for (uint64_t i = 511; i > 0; i--) {
+    check(isam_io_read_exact(ops, fd, 2 * page, buf, page) &&
+        !memcmp(buf, full, page), "promote full group unchanged");
+    const size_t fields[] = {0, 4, 8, page - 1};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        off_t pos = 512 * page + (off_t)fields[i];
+        unsigned char saved;
+        check(isam_io_read_exact(ops, fd, pos, &saved, 1) == success, "read marker");
+        unsigned char changed = saved ^ 1;
+        size_t prior = fixture.writes;
+        check(isam_io_write_exact(ops, fd, pos, &changed, 1) &&
+            !isam_idx_page_alloc(&injected, fd, &id) && errno == EIO &&
+            id == 513 && fixture.writes == prior, "reject marker before write");
+        check(isam_io_write_exact(ops, fd, pos, &saved, 1) == success, "restore marker");
+    }
+
+    for (uint64_t i = 512; i >= 3; i--) {
         check(isam_idx_page_alloc(ops, fd, &id) && id == i,
             "reuse each page once");
         check(isam_io_read_exact(ops, fd, (off_t)i * page, buf, sizeof buf) &&
@@ -3705,26 +3706,25 @@ static void check_idx_pages(void)
     }
 
     check(isam_idx_read_metadata(ops, fd, &header, &npages) &&
-        npages == 513 && header.free_page_head == 0, "no growth on reuse");
-    check(isam_idx_page_alloc(ops, fd, &id) && id == 513,
+        npages == 514, "no growth on reuse");
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 514,
         "grow after list exhausted");
     injected.read_at = fail_header_read;
     check(!isam_idx_page_alloc(&injected, fd, &id) && errno == EIO &&
-        id == 513, "failed allocator read");
+        id == 514, "failed allocator read");
     injected.read_at = ops->read_at;
     injected.get_size = insert_fixture_size;
     fixture.size_fd = fd;
     fixture.fake_size = INT64_MAX - (page - 1);
     size_t writes = fixture.writes;
     check(!isam_idx_page_alloc(&injected, fd, &id) && errno == EOVERFLOW &&
-        id == 513 && writes == fixture.writes, "append overflow before write");
+        id == 514 && writes == fixture.writes, "append overflow before write");
     fixture.fake_size = 0;
-    check(isam_idx_page_release(ops, fd, 1) &&
-        isam_idx_page_release(ops, fd, 2), "rebuild list after exhaustion");
+    check(isam_idx_page_release(ops, fd, 513) == success, "rebuild list after exhaustion");
     fixture.budget = page;
     check(!isam_idx_page_alloc(&injected, fd, &id) && errno == ENOSPC &&
-        id == 513, "failed clear after pop preserves output");
-    check(isam_io_read_exact(ops, fd, page, buf, sizeof buf) &&
+        id == 514, "failed clear after pop preserves output");
+    check(isam_io_read_exact(ops, fd, 2 * page, buf, sizeof buf) &&
         buf[4] == 0 && buf[16] == 0, "pop precedes clear");
     check(isam_io_close(ops, fd) && isam_io_unlink(ops, path),
         "discard fixture after failed clear");
@@ -3734,9 +3734,10 @@ static void check_idx_pages(void)
         "fresh fixture for release failure");
     fixture.budget = page;
     check(!isam_idx_page_release(&injected, fd, id) && errno == ENOSPC,
-        "release failed after writing new head");
+        "release failed after writing marker");
     check(isam_idx_read_metadata(ops, fd, &header, &npages) &&
-        header.free_page_head == 0, "failed publication leaves orphan");
+        isam_io_read_exact(ops, fd, 2 * page, buf, page) && !buf[4],
+        "failed publication leaves orphan");
     check(isam_io_close(ops, fd) && isam_io_unlink(ops, path) &&
         rmdir(dir) == 0, "remove page fixture");
     puts("ISAM index page allocation and chained free lists: OK");
@@ -3971,19 +3972,19 @@ static void check_roots(const char *base, const char *dat, const char *idx,
 
     /* An independent BTREE-1 leaf with record ID 1. */
     unsigned char leaf[4096] = {4, [4] = 1, [6] = 2, [18] = 1};
-    check(isam_idx_page_alloc(ops, fd, &id) && id == 2 &&
-        isam_io_write_exact(ops, fd, 8192, leaf, sizeof leaf) &&
-        isam_idx_set_root(ops, fd, 2, id), "publish index 2");
     check(isam_idx_page_alloc(ops, fd, &id) && id == 3 &&
-        isam_idx_page_release(ops, fd, id), "prepare free head");
+        isam_io_write_exact(ops, fd, 12288, leaf, sizeof leaf) &&
+        isam_idx_set_root(ops, fd, 2, id), "publish index 2");
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 4 &&
+        isam_idx_page_release(ops, fd, id), "prepare listed page");
     struct isam_idx_header h;
     uint64_t pages;
     check(isam_idx_read_metadata(ops, fd, &h, &pages) &&
-        h.free_page_head == 3 && h.roots[1] == 2, "head before reuse");
+        pages == 5 && h.roots[1] == 3, "page before reuse");
     leaf[6] = 64;
-    check(isam_idx_page_alloc(ops, fd, &id) && id == 3 &&
-        isam_io_write_exact(ops, fd, 12288, leaf, sizeof leaf),
-        "reuse free head for index 64");
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 4 &&
+        isam_io_write_exact(ops, fd, 16384, leaf, sizeof leaf),
+        "reuse listed page for index 64");
 
     struct isam_io_ops fault = *ops;
     fault.read_at = fail_header_read;
@@ -3998,20 +3999,20 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     fault.context = &writer;
     fault.write_at = insert_fixture_write;
 
-    /* Page 3 is ours. Simulate a shorter file or a conflicting
+    /* Page 4 is ours. Simulate a shorter file or a conflicting
      * dictionary entry before publishing the initialized leaf. */
     writer.size_fd = fd;
     fault.get_size = insert_fixture_size;
-    writer.fake_size = 3 * ISAM_IDX_PAGE_SIZE;
+    writer.fake_size = 4 * ISAM_IDX_PAGE_SIZE;
     check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
         !writer.writes, "root at EOF");
     writer.fake_size = ISAM_IDX_PAGE_SIZE - 1;
     check(!isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
         !writer.writes, "file shrank after dictionary read");
     writer.fake_size = 0;
-    check(pwrite(fd, "\003", 1, 48) == 1 &&
+    check(pwrite(fd, "\004", 1, 48) == 1 &&
         !isam_idx_set_root(&fault, fd, 64, id) && errno == EIO &&
-        !writer.writes && pwrite(fd, "\002", 1, 48) == 1,
+        !writer.writes && pwrite(fd, "\003", 1, 48) == 1,
         "reject conflicting root before dictionary write");
     check(!isam_idx_set_root(&fault, fd, 64, id) && errno == ENOSPC,
         "root write failure");
@@ -4019,22 +4020,22 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     check(isam_idx_set_root(&fault, fd, 64, id) && !writer.budget &&
         close(fd) == 0, "publish last root with short writes");
     check(isam_idx_open(ops, idx, ISAM_IO_OPEN_EXISTING, &fd, &h, &pages) &&
-        pages == 4 && !h.free_page_head && h.free_record_head == 1 &&
-        h.roots[1] == 2 && h.roots[63] == 3 &&
-        isam_check_pair(ops, base, &error), "roots after head reuse and reopen");
+        pages == 5 &&
+        h.roots[1] == 3 && h.roots[63] == 4 &&
+        isam_check_pair(ops, base, &error), "roots after page reuse and reopen");
     check_pair_io(base);
-    check_list_damage(base, idx, 544, 4, 0, 0);
+    check_list_damage(base, idx, 544, 5, 0, 0);
     check_list_damage(base, idx, 544, 1, 0, 0);
-    check_list_damage(base, idx, 544, 2, 0, 0);
+    check_list_damage(base, idx, 544, 3, 0, 0);
     check_list_damage(base, idx, 544, 0, 0, 0);
-    check_list_damage(base, idx, 12288 + 6, 2, 3, 0);
-    check_list_damage(base, idx, 8192 + 18, 3, 2, 0);
+    check_list_damage(base, idx, 16384 + 6, 2, 4, 0);
+    check_list_damage(base, idx, 12288 + 18, 3, 3, 0);
 
-    check(isam_idx_page_alloc(ops, fd, &id) && id == 4 &&
+    check(isam_idx_page_alloc(ops, fd, &id) && id == 5 &&
         !isam_check_pair(ops, base, &error) && errno == EIO &&
-        error.page == 4, "orphan after two trees");
+        error.page == 5, "orphan after two trees");
     struct isam_file *file = isam_file_new();
-    check(file && pwrite(fd, "\004", 1, 40) == 1 &&
+    check(file && pwrite(fd, "\005", 1, 40) == 1 &&
         !isam_file_open(file, env, "data") && errno == EIO &&
         !isam_check_pair(ops, base, &error) && errno == EIO &&
         pwrite(fd, "\000", 1, 40) == 1, "root without definition");
@@ -4042,16 +4043,15 @@ static void check_roots(const char *base, const char *dat, const char *idx,
         isam_file_open(file, env, "data") && isam_file_close(file) &&
         isam_check_pair(ops, base, &error), "trees and both lists");
     isam_file_free(file);
-    check_list_damage(base, idx, 544, 4, 0, 0);
+    check_list_damage(base, idx, 544, 5, 5, 0);
     check(isam_idx_set_root(ops, fd, 64, 0) &&
-        isam_idx_page_release(ops, fd, 3) &&
+        isam_idx_page_release(ops, fd, 4) &&
         isam_idx_read_metadata(ops, fd, &h, &pages) &&
-        !h.roots[63] && h.roots[1] == 2 && h.free_page_head == 4 &&
-        h.free_record_head == 1, "detach root before release");
+        !h.roots[63] && h.roots[1] == 3 && pages == 6, "detach root before release");
     /* A damaged root refers to a listed page, not the head. */
-    check(pwrite(fd, "\003", 1, 544) == 1 &&
+    check(pwrite(fd, "\004", 1, 544) == 1 &&
         !isam_check_pair(ops, base, &error) && errno == EIO &&
-        error.page == 3, "root already owned by the free list");
+        error.page == 4, "root already owned by the free list");
     id = 999;
     check(!isam_idx_page_alloc(ops, fd, &id) && errno == EIO && id == 999,
         "never allocate a listed root");

@@ -7,7 +7,7 @@
 
 #ifdef CHECK_ISAM
 
-enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 512 };
+enum { PAGE = 4096, WIDTH = 240, MAX_PAGES = 514 };
 static unsigned char pages[MAX_PAGES][PAGE];
 static size_t used, reads, fail_at, missing, depth;
 static bool unique;
@@ -111,7 +111,7 @@ static void reset(size_t height, size_t full_levels, size_t value)
     depth = height;
     missing = value;
     reads = fail_at = rank = 0;
-    used = 1;
+    used = 3;
     tree.root = build(height - 1, full_levels);
     tree.npages = used;
 }
@@ -121,7 +121,7 @@ static void check_pages(uint64_t nslots)
     struct isam_bitset *set = isam_bitset_new(used - 1);
     CHECK(set != NULL);
     CHECK(isam_tree_check(&tree, nslots, set));
-    for (size_t i = 1; i < used; i++)
+    for (size_t i = 3; i < used; i++)
         CHECK(isam_bitset_has(set, i));
 
     isam_bitset_free(set);
@@ -194,7 +194,7 @@ static void cascade(size_t height, size_t full_levels, size_t value)
     verify(tree.root, height - 1);
     CHECK(rank == total);
     check_pages(total);
-    for (size_t i = 1; i < used; i++)
+    for (size_t i = 3; i < used; i++)
         CHECK(seen[i]);
 
     uint64_t found;
@@ -254,7 +254,7 @@ static void failures(void)
      * Reject the inconsistent path before allocation or writes. */
     reset(3, 3, 17);
     key_for(17, key);
-    pages[2][16 + (unique ? 1 : WIDTH)] = 17;
+    pages[4][16 + (unique ? 1 : WIDTH)] = 17;
     CHECK(!isam_insert_start(&s, &tree, key, 17, left) && errno == EIO);
 
     /* The parent has room, but its damaged upper bound equals
@@ -279,13 +279,13 @@ static void limits(void)
     reset(1, 1, 17);
     struct isam_node node;
     unsigned char source[PAGE];
-    memcpy(source, pages[1], PAGE);
+    memcpy(source, pages[3], PAGE);
     CHECK(isam_node_decode(tree.schema, 1, source, PAGE, &node));
     node.count--;
-    CHECK(isam_node_encode(tree.schema, 1, &node, pages[1], PAGE));
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[3], PAGE));
     CHECK(isam_insert_start(&s, &tree, key, 17, left) && !s.splits);
     node.count++;
-    CHECK(isam_node_encode(tree.schema, 1, &node, pages[1], PAGE));
+    CHECK(isam_node_encode(tree.schema, 1, &node, pages[3], PAGE));
 
     /* Model only the selected path. No off-path child is read. */
     node.count = unique ? 16 : 15;
@@ -297,13 +297,13 @@ static void limits(void)
 
     for (size_t level = 1; level <= UINT8_MAX; level++) {
         node.level = (uint8_t)level;
-        node.final_child = level;
-        CHECK(isam_node_encode(tree.schema, 1, &node, pages[level + 1], PAGE));
+        node.final_child = level + 2;
+        CHECK(isam_node_encode(tree.schema, 1, &node, pages[level + 3], PAGE));
     }
 
     used = MAX_PAGES;
     tree.npages = used;
-    tree.root = UINT8_MAX + 1;
+    tree.root = UINT8_MAX + 3;
     reads = 0;
     CHECK(!isam_insert_start(&s, &tree, key, 17, left) && errno == EOVERFLOW);
     CHECK(reads == 256);
@@ -318,7 +318,7 @@ static void deepest_tree(void)
 {
     unsigned char keys[2][WIDTH];
     struct isam_node node = {0};
-    used = 1;
+    used = 3;
     reads = fail_at = 0;
     for (size_t i = 0; i < 2; i++) {
         key_for(i + 1, keys[i]);
@@ -339,7 +339,7 @@ static void deepest_tree(void)
     node.level = UINT8_MAX;
     node.final_child = used - 1;
     node.count = 1;
-    node.entries[0] = (struct isam_node_entry){ keys[0], unique ? 0 : 1, UINT8_MAX };
+    node.entries[0] = (struct isam_node_entry){ keys[0], unique ? 0 : 1, UINT8_MAX + 2 };
     tree.root = used++;
     tree.npages = used;
     CHECK(isam_node_encode(tree.schema, 1, &node, pages[tree.root], PAGE));
@@ -385,7 +385,7 @@ static status_t short_write(void *context, int fd, off_t offset,
     struct cascade_fault *p = context;
     size_t page = (size_t)offset / PAGE;
     CHECK(p && page < MAX_PAGES && len <= PAGE - (size_t)offset % PAGE);
-    if (page && page < used && p->append)
+    if (page >= 3 && page < used && p->append)
         CHECK(page == tree.root && !p->full_root);
 
     if (!inject(p, ENOSPC))
@@ -424,13 +424,17 @@ static size_t cascade_failures(size_t levels, bool append)
     key_for(missing, key);
     struct isam_idx_header h = { .record_len = WIDTH, .roots = {tree.root} };
     CHECK(isam_idx_header_encode(pages[0], PAGE, &h));
+    memset(pages[1], 0, PAGE);
+    memset(pages[2], 0, PAGE);
+    pages[1][0] = 3;
+    pages[2][0] = 1;
     FILE *fp = tmpfile();
     CHECK(fp);
     int fd = fileno(fp);
     const struct isam_io_ops *ops = isam_io_posix_ops();
     CHECK(isam_io_write_exact(ops, fd, 0, pages, used * PAGE));
 
-    /* Recycle a listed page and its head before appending. */
+    /* Recycle two listed pages before appending. */
     for (size_t i = 0; i < 2; i++) {
         uint64_t page;
         CHECK(isam_idx_page_alloc(ops, fd, &page) && page == used + i);
@@ -475,14 +479,13 @@ static size_t cascade_failures(size_t levels, bool append)
 
     CHECK(step < 256);
     CHECK(isam_io_read_exact(ops, fd, 0, after, (size_t)size));
-    for (size_t i = 1; i < used; i++) {
+    for (size_t i = 3; i < used; i++) {
         bool changed = memcmp(pages[i], after + i * PAGE, PAGE) != 0;
         CHECK(fault.bytes[i] == (changed ? PAGE : 0));
     }
 
     free(after);
     CHECK(isam_idx_read_metadata(ops, fd, &h, &tree.npages));
-    CHECK(!h.free_page_head && !h.free_record_head);
     CHECK(tree.npages == used + (levels == 3 ? 4 : 2));
     CHECK((tree.root != h.roots[0]) == (levels == 3));
     tree.root = h.roots[0];
@@ -509,7 +512,7 @@ static status_t fail_growth(void *context, int fd, off_t offset,
 {
     struct write_fault *p = context;
     /* Reserve sibling and root, write both halves, root, dictionary. */
-    static const off_t order[] = {2, 3, 2, 1, 3, 0};
+    static const off_t order[] = {4, 5, 4, 3, 5, 0};
     CHECK(p && p->calls < p->stop && p->stop <= sizeof order / sizeof *order);
     CHECK(offset == order[p->calls] * PAGE && len == PAGE);
     if (++p->calls == p->stop)
@@ -522,7 +525,7 @@ static status_t fail_growth(void *context, int fd, off_t offset,
 static void growth_failures(int fd)
 {
     const struct isam_io_ops *ops = isam_io_posix_ops();
-    unsigned char before[2 * PAGE], after[2 * PAGE], key[WIDTH];
+    unsigned char before[4 * PAGE], after[4 * PAGE], key[WIDTH];
     CHECK(isam_io_read_exact(ops, fd, 0, before, sizeof before));
     key_for(9, key);
     for (size_t i = 1; i <= 6; i++) {
@@ -556,7 +559,7 @@ static void grow(void)
     CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd[0]));
     CHECK(isam_io_open(ops, path, ISAM_IO_OPEN_EXISTING, &fd[1]));
     uint64_t id;
-    CHECK(isam_idx_page_alloc(ops, fd[0], &id) && id == 1);
+    CHECK(isam_idx_page_alloc(ops, fd[0], &id) && id == 3);
     CHECK(isam_idx_page_release(ops, fd[0], id));
 
     /* After inserting the median, sequential splits keep 16 entries
@@ -571,21 +574,20 @@ static void grow(void)
         key_for(value, key);
         CHECK(isam_tree_insert(ops, fd[i % 2], tree.schema, 1, key, value));
         CHECK(isam_idx_read_metadata(ops, fd[0], &h, &npages));
-        CHECK(!h.free_page_head);
         if (i == 1)
-            CHECK(h.roots[0] == 1 && npages == 2);
+            CHECK(h.roots[0] == 3 && npages == 4);
 
         if (i == 16)
             growth_failures(fd[0]);
 
         if (i == 17)
-            CHECK(h.roots[0] == 3 && npages == 4);
+            CHECK(h.roots[0] == 5 && npages == 6);
 
         if (i == 26 || i == 41)
-            CHECK(h.roots[0] == 3 && npages == 5);
+            CHECK(h.roots[0] == 5 && npages == 7);
 
         if (i == 42)
-            CHECK(h.roots[0] == 3 && npages == 6);
+            CHECK(h.roots[0] == 5 && npages == 8);
 
         if (root && h.roots[0] != root)
             depth++;
@@ -610,7 +612,7 @@ static void grow(void)
     struct isam_bitset *set = isam_bitset_new(npages - 1);
     CHECK(set && isam_tree_check(&disk, total, set));
     used = npages;
-    for (size_t i = 1; i < used; i++) {
+    for (size_t i = 3; i < used; i++) {
         CHECK(isam_bitset_has(set, i));
         CHECK(isam_io_read_exact(ops, disk.fd, (off_t)i * PAGE, pages[i], PAGE));
     }

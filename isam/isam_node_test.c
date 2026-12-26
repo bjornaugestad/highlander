@@ -125,6 +125,21 @@ static void literal(const struct isam_schema *s, const unsigned char *expected)
     memcpy(buf, expected, PAGE);
     memset(buf + 8, level ? 0 : 1, 8);
     reject(s, id, buf, PAGE, EIO);
+    if (level) {
+        for (unsigned char page = 1; page <= 2; page++) {
+            memcpy(buf, expected, PAGE);
+            memset(buf + 8, 0, 8);
+            buf[8] = page;
+            reject(s, id, buf, PAGE, EIO);
+            memcpy(buf, expected, PAGE);
+            memset(buf + end - 8, 0, 8);
+            buf[end - 8] = page;
+            reject(s, id, buf, PAGE, EIO);
+            p.final_child = page;
+            reject_input(s, id, &p, PAGE, EINVAL);
+        }
+    }
+
     p.final_child = level ? 0 : 1;
     reject_input(s, id, &p, PAGE, EINVAL);
 }
