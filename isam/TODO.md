@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 See [Start here](MANIFEST.md#start-here) for the handoff.
-For 0051k7d under ISAM-04, compare allocator profiles with 0051k6.
+For 0051k8 under ISAM-04, start examples/ with fixed-length CRUD.
 See Fixed stack tops in DESIGN.md for the implemented format.
 ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
@@ -334,8 +334,9 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0051k7c: Exercise HI-IDX-006 under contention. See check_stack
       and check_page_boundary in isam_mt_test.c for short transfers,
       failed reads, page promotion, reuse, paired checks and reopen.
-- [ ] 0051k7d: Compare syscall counts and latch times with 0051k6
-      using the same workloads and sync modes.
+- [x] 0051k7d: Compare call counts and latch times with 0051k6.
+      See Allocator measurements in MANIFEST.md for workloads,
+      sync controls, results and limitations.
 - [ ] 0051k8: Start examples/ with hello.c and a representative
       Beep schema in examples/beep/. Use only the public isam.h
       API and standard C/POSIX facilities. Keep libisam independent

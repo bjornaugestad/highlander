@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051k7c, based on `a53f49bd`. **Next:** 0051k7d.
+**Current:** 0051k7d. **Next:** 0051k8 (public examples).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The .dat format and public API are unchanged.
 
@@ -56,17 +56,16 @@ holds reusable .idx page numbers. Dynamic pages start at 3.
    Fail a record peek before mutation and verify the next writer
    gets the expected slot. Check both stacks across reopen, drain
    in LIFO order and refill without growth. Run with make mtprobe.
-4. **0051k7d.** Compare the same release workloads with
-   0051k6. Keep the sync mode, filesystem, seed and operation counts
-   constant. Check correctness before comparing elapsed time.
+4. **0051k7d.** See Allocator measurements below for paired release
+   runs on one host. The one-worker case isolates repeated reuse.
 
 ### What motivated the change
 
 In the 0051k6 Intel run, one worker made 3,249,473 pread calls and
 2,124,488 pwrite calls for one million mixed CRUD attempts (seed 42).
 The repeating two-insert, two-delete pattern repeatedly emptied and
-recreated a record-list page. Look for fewer allocator calls at that
-boundary. These are observations from one machine, not test limits.
+recreated a record-list page. Fixed tops avoid this churn at the empty
+boundary. Treat these counts as observations.
 
 Throughput on one table stayed around 61,000 to 69,000 attempts per
 second from 1 to 32 workers. In a separate four-table run with
@@ -77,7 +76,70 @@ The last run sacrificed durability. Keep fsync as the baseline.
 See Worker profiles below for measurement scope and commands.
 
     make -s BUILD=release profile-scale MT_OPERATIONS=1000000 MT_SEED=42
-    make -s BUILD=release profile MT_ROUNDS=10000 MT_SYNC=fsync
+    make -s BUILD=release profile MT_OPERATIONS=100000 MT_ROUNDS=10000 MT_SYNC=fsync
+
+### Allocator measurements (0051k7d)
+
+Compared 0051k6 (9c1a980f) and 0051k7c (1280c7bc) on the same
+Linux guest, ext4, GCC 14.2 release, seed 42, no jitter. Run one
+revision at a time with fresh fixtures. These times are local to
+the guest. Only the old single-worker call counts were cross-checked
+against the Intel run above.
+
+    make -s BUILD=release .build/gcc/release/profile_stress
+    .build/gcc/release/profile_stress 1 1000000 42 0 scale
+    make -s BUILD=release profile MT_THREADS=8 MT_OPERATIONS=100000 \
+        MT_ROUNDS=10000 MT_SEED=42 MT_SYNC=fsync
+
+Repeat the last command with fdatasync and none. See Worker profiles
+for the scope of each timer. The sync setting affects only mtmulti.
+
+One worker, one million mixed attempts, no sync. Both runs reported
+1,023 expected misses, 249,998 reused slots and 512 live records
+in 514 slots. Both passed the paired check and reopen.
+
+| Wrapped calls | 0051k6 | 0051k7c | Saved |
+| --- | ---: | ---: | ---: |
+| fstat | 2,374,995 | 1,999,996 | 374,999 |
+| pread | 3,249,473 | 1,999,480 | 1,249,993 |
+| pwrite | 2,124,488 | 1,499,491 | 624,997 |
+| Total | 7,748,956 | 5,498,967 | 2,249,989 |
+
+The 29.0% reduction includes skipping dictionary reads during
+ordinary record stack access. Emptying the stack no longer returns
+its top to the page allocator. Counts measure calls, not physical
+disk transfers. The 8 KiB reservation is per file pair.
+
+Repeating in reverse order reproduced the exact counts. Mean
+INSERT and DELETE latch hold times below are in microseconds.
+
+| Revision | Order | Wall seconds | INSERT | DELETE |
+| --- | --- | ---: | ---: | ---: |
+| 0051k6 | first | 12.760 | 25.465 | 18.441 |
+| 0051k7c | second | 6.368 | 11.647 | 7.707 |
+| 0051k7c | first on repeat | 7.193 | 12.781 | 8.509 |
+| 0051k6 | second on repeat | 12.607 | 24.785 | 18.459 |
+
+Eight workers on one table, three runs of 100,000 attempts per
+revision. Wall times ranged from 1.35 to 2.16 s before and 0.84
+to 1.44 s after. Scheduling changes the number of hits and reused
+slots even with the same seed. Avoid a fixed speedup claim.
+
+Four tables, eight workers, 10,000 rounds, one run per setting.
+All ID and reopen checks passed. Wait is mean write latch acquisition
+time in microseconds. Hold is mean time under the UNIQUE_ID latch,
+including synchronization. Each cell lists 0051k6 then 0051k7c.
+
+| Mode | Wall seconds | Wait us | Hold us |
+| --- | ---: | ---: | ---: |
+| fsync | 11.878 / 7.903 | 74.1 / 52.5 | 3340 / 2706 |
+| fdatasync | 9.064 / 5.867 | 59.3 / 39.2 | 1296 / 1038 |
+| none | 6.310 / 4.175 | 38.4 / 24.6 | 4.3 / 3.5 |
+
+The 2,198 ID sync requests remain expensive. The none control skips
+them and loses durability. Keep fsync as the baseline. Compare ID
+block reservation separately in 0051k9. These runs do not measure
+transaction commits or justify changing the sync policy.
 
 ### After the allocator
 
