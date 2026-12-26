@@ -340,7 +340,7 @@ static void check_readers(const char *program, struct isam_schema *schema)
     check_child(program, "exclusive");
     CHECK(isam_file_bind(file, a, "a"));
     uint64_t id;
-    CHECK(isam_record_insert(file, "test", 4, &id) && id == 1);
+    CHECK(isam_record_insert(file, "test", &id) && id == 1);
     CHECK(isam_file_unbind(file) && isam_env_unbind(a));
 
     CHECK(isam_env_bind_readonly(a, ".") && isam_env_is_readonly(a));
@@ -355,9 +355,9 @@ static void check_readers(const char *program, struct isam_schema *schema)
     CHECK(!isam_file_create(a, "new", schema) && errno == EROFS);
     CHECK(access("new.dat", F_OK) == -1 && errno == ENOENT);
     id = 77;
-    CHECK(!isam_record_insert(file, "fail", 4, &id) && errno == EROFS);
+    CHECK(!isam_record_insert(file, "fail", &id) && errno == EROFS);
     CHECK(id == 77);
-    CHECK(!isam_record_update(file, 1, "fail", 4) && errno == EROFS);
+    CHECK(!isam_record_update(file, 1, "fail") && errno == EROFS);
     CHECK(!isam_record_delete(file, 1) && errno == EROFS);
     CHECK(!isam_unique_id(file, &id) && errno == EROFS && id == 77);
     CHECK(!isam_set_unique(file, 42) && errno == EROFS);
@@ -365,14 +365,13 @@ static void check_readers(const char *program, struct isam_schema *schema)
     CHECK(!isam_env_bind(c, ".") && errno == EBUSY);
 
     char buf[4];
-    size_t len;
-    CHECK(isam_record_get(other, 1, buf, sizeof buf, &len));
-    CHECK(len == 4 && memcmp(buf, "test", 4) == 0);
+    CHECK(isam_record_get(other, 1, buf));
+    CHECK(memcmp(buf, "test", 4) == 0);
     CHECK(isam_cursor_bind(cursor, other, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_ASCENDING));
     CHECK(isam_cursor_first(cursor));
-    CHECK(isam_cursor_get(cursor, &id, buf, sizeof buf, &len));
-    CHECK(id == 1 && len == 4 && memcmp(buf, "test", 4) == 0);
+    CHECK(isam_cursor_get(cursor, &id, buf));
+    CHECK(id == 1 && memcmp(buf, "test", 4) == 0);
     CHECK(isam_cursor_unbind(cursor));
     CHECK(isam_file_unbind(other) && isam_env_unbind(b));
     CHECK(isam_env_bind(b, ".") && !isam_env_is_readonly(b));
@@ -442,20 +441,20 @@ static void check_migration(void)
     CHECK(isam_file_create(dst, "a", schema));
     CHECK(isam_file_bind(new_file, dst, "a"));
     char record[5] = {0};
-    size_t len;
     uint64_t id;
-    CHECK(isam_record_get(old, 1, record, sizeof record, &len) && len == 4);
+    CHECK(isam_record_get(old, 1, record));
+    CHECK(record[4] == 0);
     record[4] = '!';
-    CHECK(isam_record_insert(new_file, record, sizeof record, &id));
+    CHECK(isam_record_insert(new_file, record, &id));
     CHECK(isam_file_unbind(new_file) && isam_env_unbind(dst));
-    CHECK(isam_record_get(old, 1, record, sizeof record, &len));
-    CHECK(len == 4 && memcmp(record, "test", 4) == 0);
+    CHECK(isam_record_get(old, 1, record));
+    CHECK(memcmp(record, "test!", 5) == 0);
     CHECK(isam_file_unbind(old) && isam_env_unbind(src));
     CHECK(isam_env_bind_readonly(dst, "copy"));
     CHECK(isam_file_bind(new_file, dst, "a"));
     memset(record, 0, sizeof record);
-    CHECK(isam_record_get(new_file, id, record, sizeof record, &len));
-    CHECK(len == 5 && memcmp(record, "test!", 5) == 0);
+    CHECK(isam_record_get(new_file, id, record));
+    CHECK(memcmp(record, "test!", 5) == 0);
     CHECK(isam_file_unbind(new_file) && isam_env_unbind(dst));
     isam_schema_free(schema);
     isam_file_free(new_file);

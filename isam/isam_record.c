@@ -77,7 +77,6 @@ static status_t reuse_slot(struct isam_file *p, uint64_t id,
 static status_t insert_locked(
     struct isam_file *p,
     const void *src,
-    size_t srclen,
     uint64_t *out_record_id)
 {
     assert(p != NULL);
@@ -85,7 +84,6 @@ static status_t insert_locked(
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(src != NULL);
-    assert(srclen == p->record_len);
     assert(out_record_id != NULL);
 
     if (p->indexed)
@@ -110,14 +108,14 @@ static status_t insert_locked(
     } else {
         off_t end;
         if (__builtin_add_overflow(nslots, 1, &id) ||
-            __builtin_add_overflow(size, srclen + 1, &end))
+            __builtin_add_overflow(size, p->record_len + 1, &end))
             return fail(EOVERFLOW);
 
         const unsigned char state = ISAM_DAT_SLOT_LIVE;
         if (!isam_io_write_exact(ops, p->dat_fd, size, &state, 1))
             return failure;
 
-        if (!isam_io_write_exact(ops, p->dat_fd, size + 1, src, srclen))
+        if (!isam_io_write_exact(ops, p->dat_fd, size + 1, src, p->record_len))
             return failure;
     }
 
@@ -128,7 +126,6 @@ static status_t insert_locked(
 status_t isam_record_insert(
     struct isam_file *p,
     const void *src,
-    size_t srclen,
     uint64_t *out_record_id)
 {
     assert(p != NULL);
@@ -136,13 +133,12 @@ status_t isam_record_insert(
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(src != NULL);
-    assert(srclen == p->record_len);
     assert(out_record_id != NULL);
 
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, insert_locked(p, src, srclen, out_record_id));
+    return isam_file_unlock(p, insert_locked(p, src, out_record_id));
 }
 
 static status_t check_live_slot(const struct isam_file *p, off_t offset)
@@ -169,16 +165,13 @@ static status_t check_live_slot(const struct isam_file *p, off_t offset)
 static status_t get_locked(
     struct isam_file *p,
     uint64_t record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len)
+    void *dest)
 {
     assert(p != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(dest != NULL);
-    assert(out_record_len != NULL);
 
     off_t offset;
     uint64_t nslots;
@@ -188,49 +181,37 @@ static status_t get_locked(
     if (!check_live_slot(p, offset))
         return failure;
 
-    if (destsize < p->record_len)
-        return fail(ENOBUFS);
-
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
-    if (!isam_io_read_exact(ops, p->dat_fd, offset + 1, dest, p->record_len))
-        return failure;
-
-    *out_record_len = p->record_len;
-    return success;
+    return isam_io_read_exact(ops, p->dat_fd, offset + 1, dest, p->record_len);
 }
 
 status_t isam_record_get(
     struct isam_file *p,
     uint64_t record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len)
+    void *dest)
 {
     assert(p != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(dest != NULL);
-    assert(out_record_len != NULL);
 
     if (!isam_file_read_lock(p))
         return failure;
 
-    return isam_file_unlock(p, get_locked(p, record_id, dest, destsize, out_record_len));
+    return isam_file_unlock(p, get_locked(p, record_id, dest));
 }
 
 static status_t update_locked(
     struct isam_file *p,
     uint64_t record_id,
-    const void *src,
-    size_t srclen)
+    const void *src)
 {
     assert(p != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(src != NULL);
-    assert(srclen == p->record_len);
 
     if (p->indexed)
         return fail(ENOTSUP);
@@ -244,26 +225,24 @@ static status_t update_locked(
         return failure;
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
-    return isam_io_write_exact(ops, p->dat_fd, offset + 1, src, srclen);
+    return isam_io_write_exact(ops, p->dat_fd, offset + 1, src, p->record_len);
 }
 
 status_t isam_record_update(
     struct isam_file *p,
     uint64_t record_id,
-    const void *src,
-    size_t srclen)
+    const void *src)
 {
     assert(p != NULL);
     assert(p->dat_fd >= 0 && p->idx_fd >= 0);
     assert(p->env != NULL);
     assert(p->record_len > 0);
     assert(src != NULL);
-    assert(srclen == p->record_len);
 
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_unlock(p, update_locked(p, record_id, src, srclen));
+    return isam_file_unlock(p, update_locked(p, record_id, src));
 }
 
 static status_t delete_locked(

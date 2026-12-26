@@ -2,9 +2,10 @@
 
 ## Start here
 
-**Current:** 0051k8a2. **Next:** 0051k8b (Beep schema).
+**Current:** 0051k8a3. **Next:** 0051k8a4 (hello error handling).
 Recreate scratch pairs. The library rejects earlier .idx versions.
-The .dat format and public API are unchanged.
+Disk formats are unchanged. Fixed-length calls now infer the size
+from the open file. Update callers and rebuild them.
 
 Read [AGENTS.md](AGENTS.md) first. Use [TODO.md](TODO.md) for task
 order, [REQUIREMENTS.md](REQUIREMENTS.md) for observable behavior and

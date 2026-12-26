@@ -358,7 +358,7 @@ Adopt the distinction in 004 between exhaustion and no current
 record. Defer indexed search (005). See DESIGN.md for differences.
 
 Given: Two cursors on one open file with live slots 2 and 4.
-When: Walk in opposite orders, fail a move, retry a short buffer,
+When: Walk in opposite orders, fail a move, retry a failed read,
 delete and reuse a current slot, then reopen the file.
 Expect: Independent positions, ENOENT at either end, ENODATA
 without a position, preserved positions on transfer errors and
@@ -1560,3 +1560,17 @@ diagnostics survive in the environment until the next fallible call.
 Close cursors before files and files before the environment. Reject
 file close with EBUSY while a cursor borrows it. Otherwise close
 consumes its handle even on failure. Schema free accepts NULL.
+
+### HI-API-002 Fixed-length transfers (0051k8a3)
+
+Source: C-ISAM 7.2, isbuild (8-16 to 8-17), isread (8-46 to 8-47),
+isrewrec (8-55), isrewrite (8-56) and iswrite (8-68).
+The file defines the fixed record size. The caller supplies a
+buffer large enough for one record. No length is passed or returned
+by fixed-length insert, update, get or cursor get.
+
+Test: In isam_handles_test.c read a four-byte record into five bytes,
+append a byte and insert into a five-byte file. Read the original
+again and verify the fifth byte survives. Reopen the copy and read
+all five bytes. Check exact updates, slot reuse, cursor IDs and
+transfer failures in isam_test.c.

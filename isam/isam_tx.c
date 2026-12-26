@@ -39,7 +39,6 @@ status_t isam_tx_record_insert(
     struct isam_txn *p,
     struct isam_file *file,
     const void *src,
-    size_t srclen,
     uint64_t *out_record_id)
 {
     assert(p != NULL);
@@ -49,7 +48,6 @@ status_t isam_tx_record_insert(
 
     (void)p;
     (void)src;
-    (void)srclen;
     (void)out_record_id;
     if (file->env != NULL)
         isam_env_clear_error(file->env);
@@ -61,20 +59,15 @@ status_t isam_tx_record_get(
     struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len)
+    void *dest)
 {
     assert(p != NULL);
     assert(file != NULL);
     assert(dest != NULL);
-    assert(out_record_len != NULL);
 
     (void)p;
     (void)record_id;
     (void)dest;
-    (void)destsize;
-    (void)out_record_len;
     if (file->env != NULL)
         isam_env_clear_error(file->env);
 
@@ -85,8 +78,7 @@ status_t isam_tx_record_update(
     struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
-    const void *src,
-    size_t srclen)
+    const void *src)
 {
     assert(p != NULL);
     assert(file != NULL);
@@ -95,7 +87,6 @@ status_t isam_tx_record_update(
     (void)p;
     (void)record_id;
     (void)src;
-    (void)srclen;
     if (file->env != NULL)
         isam_env_clear_error(file->env);
 

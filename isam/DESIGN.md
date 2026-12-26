@@ -539,7 +539,7 @@ This enables deterministic metadata read/write failure tests.
 
 ### Fixed-length append path (0022, extended by 0030e)
 
-Insert requires an open file and a source buffer of exactly the
+Insert requires an open file and a source buffer at least as large as the
 configured record length. The internal slot allocator obtains the
 current file size through io_ops, validates its geometry and
 calculates the next ID and offset. Check the end offset and ID
@@ -1270,24 +1270,18 @@ size via io_ops and validate geometry; validate the ID before
 calculating the slot offset. Read and validate the state byte before
 reading the payload. Reject absent records (including reserved ID 0)
 with ENOENT, invalid states and partial slots with EIO. Starting
-with 0029 deleted slots also return ENOENT, before checking capacity.
-A destination too small for a live record returns ENOBUFS. Capacity
-zero is permitted with a non-NULL buffer and also returns ENOBUFS
-for a live record.
-
-The file must be open and dest and out_record_len non-NULL. On success,
-copy exactly the record bytes into dest and set out_record_len; unused
-destination capacity is untouched. Propagate I/O errors unchanged.
-On failure, out_record_len is unchanged. Before payload I/O, dest is
-unchanged; a payload I/O error may leave it partially modified.
+with 0029 deleted slots also return ENOENT. Copy exactly one record.
+The caller supplies enough storage (HI-API-002). Leave trailing
+bytes untouched. Propagate I/O errors unchanged. Before payload
+I/O, dest is unchanged. A payload error may partly modify it.
 No data allocation, file modification or transaction is performed.
 See 0051l for read protection.
 
 Evidence: check_record_get() in isam_test.c tests an empty file,
 both records, reopen, short reads and EINTR, absent IDs including
-UINT64_MAX, insufficient capacity, size/read failures, unexpected
-EOF, invalid states and partial file geometry. It checks output
-length, destination bytes and persisted bytes. Independent-process
+UINT64_MAX, size/read failures, unexpected
+EOF, invalid states and partial file geometry. It checks
+destination bytes and persisted bytes. Independent-process
 persistence is verified separately in 0025.
 
 ## ISAM-04: Independent-process persistence (0025)
@@ -1390,7 +1384,7 @@ file-format or consistency semantics.
 ## ISAM-04: Fixed-length record update (0028)
 
 Replace the payload of an existing live record using the record's
-existing ID and offset. The source length must equal the configured
+existing ID and offset. Write exactly the configured
 record length. Retrieval and update share the slot location and
 state validation functions. An absent ID returns ENOENT; invalid
 geometry or state returns EIO. Propagate backend errors unchanged.
@@ -1416,10 +1410,10 @@ This saves a record-sized write on delete and a record-sized read
 on reuse. Index slack and released pages still follow HI-ERASE-001.
 
 Get, update and delete return ENOENT for absent or deleted IDs.
-Get checks state before destination capacity. Invalid states or
-geometry return EIO. The paired checker verifies that the free list
-matches the deleted slots. A failed push can leave a deleted slot
-unlisted. There is no automatic rollback or crash recovery.
+Invalid states or geometry return EIO. The paired checker verifies
+that the free list matches the deleted slots. A failed push can
+leave a deleted slot unlisted. There is no automatic rollback or
+crash recovery.
 
 Anyone with raw file access can read the old bytes until overwritten.
 Reuse writes the entire new payload before setting state 1. A failed
@@ -2891,3 +2885,17 @@ The public open calls clean up on failure. Preserve errno across
 cleanup. Read environment diagnostics before destroying the owner.
 A failed public environment open or close cannot supply a borrowed
 diagnostic. A file rejected for outstanding cursors remains usable.
+
+### Fixed-length buffers (0051k8a3, HI-API-002)
+
+C-ISAM already knows the size from isbuild, which likely explains
+why fixed transfers take only a record pointer for the payload.
+Use the validated length cached on the open file for direct and
+cursor access. The same signatures apply to the transaction stubs.
+A void pointer carries no object size. Supplying a shorter buffer
+is a caller error and cannot be diagnosed here. Applications can
+inspect the schema after open. Disk validation is unchanged.
+
+For variable records C-ISAM uses global isreclen (8-47, 8-68).
+Plan separate calls with explicit lengths so independent workers
+do not share mutable length state.

@@ -117,11 +117,11 @@ static void *run(void *arg)
     if (p->writer) {
         bad_write = p->file->dat_fd;
         short_io = true;
-        CHECK(!isam_record_update(p->file, 1, "test", 4));
+        CHECK(!isam_record_update(p->file, 1, "test"));
     } else {
         bad_read = p->file->idx_fd;
         interrupt = true;
-        CHECK(!isam_record_insert(p->file, "test", 4, &id));
+        CHECK(!isam_record_insert(p->file, "test", &id));
     }
 
     int rc = pthread_barrier_wait(p->gate);
@@ -299,7 +299,7 @@ int main(void)
     CHECK(rmdir("other") == 0);
     CHECK(isam_file_bind(a, env, "a") && isam_file_bind(b, env, "b"));
     uint64_t id;
-    CHECK(isam_record_insert(b, "data", 4, &id) && id == 1);
+    CHECK(isam_record_insert(b, "data", &id) && id == 1);
     struct isam_cursor *cursor = isam_cursor_new();
     CHECK(cursor && isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_ASCENDING));
@@ -328,8 +328,7 @@ int main(void)
     bad_read = -1;
     zero_io = false;
     char data[4];
-    size_t len;
-    CHECK(!isam_record_get(a, 42, data, sizeof data, &len));
+    CHECK(!isam_record_get(a, 42, data));
     CHECK(errno == ENOENT && !isam_last_error(env));
     CHECK(!isam_unique_id(a, &id));
     expect(env, EIO, ISAM_IO_SYNC, ISAM_COMPONENT_DAT, -1);

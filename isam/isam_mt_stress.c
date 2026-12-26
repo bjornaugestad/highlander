@@ -92,13 +92,12 @@ static uint64_t read_stamp(struct isam_file *p, uint64_t id)
     assert(p != NULL && id != 0);
 
     uint64_t record[WORDS], expected[WORDS];
-    size_t len = 0;
-    if (!isam_record_get(p, id, record, sizeof record, &len)) {
-        CHECK(errno == ENOENT && len == 0);
+    if (!isam_record_get(p, id, record)) {
+        CHECK(errno == ENOENT);
         return 0;
     }
 
-    CHECK(len == sizeof record && record[0] != 0);
+    CHECK(record[0] != 0);
     fill(expected, record[0]);
     CHECK(memcmp(record, expected, sizeof record) == 0);
     return record[0];
@@ -180,14 +179,14 @@ static void execute(struct worker *p, struct event *e)
 #endif
     switch (e->op) {
     case INSERT:
-        CHECK(isam_record_insert(p->file, record, sizeof record, &e->id));
+        CHECK(isam_record_insert(p->file, record, &e->id));
         CHECK(e->id > 0 && e->id <= w->high);
         break;
     case GET:
         e->stamp = read_stamp(p->file, e->id);
         break;
     case UPDATE:
-        e->found = isam_record_update(p->file, e->id, record, sizeof record) != NULL;
+        e->found = isam_record_update(p->file, e->id, record) != NULL;
         CHECK(e->found || errno == ENOENT);
         break;
     case DELETE:
@@ -395,7 +394,7 @@ int main(int argc, char **argv)
     for (uint64_t id = 1; id <= INITIAL; id++) {
         uint64_t out;
         fill(record, id);
-        CHECK(isam_record_insert(workers[0].file, record, sizeof record, &out));
+        CHECK(isam_record_insert(workers[0].file, record, &out));
         CHECK(out == id);
     }
 

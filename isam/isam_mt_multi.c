@@ -242,10 +242,9 @@ static void check_record(struct worker *p, size_t t, uint64_t id,
     assert(p != NULL && t < TABLES && id > 0 && expected != NULL);
 
     unsigned char data[MAX_BYTES];
-    size_t len;
     mark(p, t, GET);
-    CHECK(isam_record_get(p->file[t], id, data, sizeof data, &len));
-    CHECK(len == bytes[t] && memcmp(data, expected, len) == 0);
+    CHECK(isam_record_get(p->file[t], id, data));
+    CHECK(memcmp(data, expected, bytes[t]) == 0);
 }
 
 /* Each writer owns its temporary slot until delete. No other
@@ -260,12 +259,12 @@ static void crud(struct worker *p, size_t t, size_t round)
     struct isam_file *file = p->file[t];
     uint64_t id;
     mark(p, t, INSERT);
-    CHECK(isam_record_insert(file, data, bytes[t], &id));
+    CHECK(isam_record_insert(file, data, &id));
     CHECK(id > 1 && id <= (t == VOTES ? 3 : 5));
     check_record(p, t, id, data);
     data[bytes[t] - 1] ^= 0xff;
     mark(p, t, UPDATE);
-    CHECK(isam_record_update(file, id, data, bytes[t]));
+    CHECK(isam_record_update(file, id, data));
     check_record(p, t, id, data);
     mark(p, t, DELETE);
     CHECK(isam_record_delete(file, id));
@@ -282,7 +281,7 @@ static void *controlled(void *arg)
         pause_write = p->index == 0;
         probe_write = p->index == 1;
         mark(p, USERS, UPDATE);
-        CHECK(isam_record_update(p->file[USERS], 1, data, bytes[USERS]));
+        CHECK(isam_record_update(p->file[USERS], 1, data));
         CHECK(!pause_write && !probe_write);
     } else if (p->index == 2) {
         probe_read = true;
@@ -339,19 +338,18 @@ static void scan(struct worker *p, size_t t)
     CHECK(cursor != NULL);
     CHECK(isam_cursor_first(cursor));
     unsigned char data[MAX_BYTES], expected[MAX_BYTES];
-    size_t len;
     uint64_t id;
-    CHECK(isam_cursor_get(cursor, &id, data, sizeof data, &len));
+    CHECK(isam_cursor_get(cursor, &id, data));
     sentinel(t, expected);
-    CHECK(id == 1 && len == bytes[t] && memcmp(data, expected, len) == 0);
+    CHECK(id == 1 && memcmp(data, expected, bytes[t]) == 0);
     while (isam_cursor_next(cursor)) {
         uint64_t next;
-        if (!isam_cursor_get(cursor, &next, data, sizeof data, &len)) {
+        if (!isam_cursor_get(cursor, &next, data)) {
             CHECK(errno == ENOENT);
             continue;
         }
 
-        CHECK(next > id && next <= WRITERS + 1 && len == bytes[t]);
+        CHECK(next > id && next <= WRITERS + 1);
         id = next;
     }
 
@@ -442,9 +440,8 @@ static void verify(size_t t)
     CHECK(isam_unique_id(file, &next) && next == total + 1);
     unsigned char expected[MAX_BYTES], data[MAX_BYTES];
     sentinel(t, expected);
-    size_t len;
-    CHECK(isam_record_get(file, 1, data, sizeof data, &len));
-    CHECK(len == bytes[t] && memcmp(data, expected, len) == 0);
+    CHECK(isam_record_get(file, 1, data));
+    CHECK(memcmp(data, expected, bytes[t]) == 0);
     struct isam_cursor *cursor = isam_cursor_open(file,
         ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
     CHECK(cursor != NULL);
@@ -515,7 +512,7 @@ int main(int argc, char **argv)
         unsigned char data[MAX_BYTES];
         sentinel(t, data);
         uint64_t id;
-        CHECK(isam_record_insert(workers[0].file[t], data, bytes[t], &id) && id == 1);
+        CHECK(isam_record_insert(workers[0].file[t], data, &id) && id == 1);
     }
 
     check_progress();

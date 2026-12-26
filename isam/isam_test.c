@@ -1848,7 +1848,7 @@ static void check_pair_reuse(void)
 
     uint64_t id;
     for (uint32_t i = 1; i <= 1024; i++)
-        check(isam_record_insert(p, &i, sizeof i, &id) && id == i,
+        check(isam_record_insert(p, &i, &id) && id == i,
             "seed paired slots");
 
     for (uint32_t i = 2; i <= 1024; i += 2)
@@ -1866,7 +1866,7 @@ static void check_pair_reuse(void)
         "reopen across record stack boundary");
     for (uint32_t i = 1024; i > 0; i -= 2) {
         uint32_t value = i + 2000;
-        check(isam_record_insert(p, &value, sizeof value, &id) && id == i,
+        check(isam_record_insert(p, &value, &id) && id == i,
             "reuse even slots in reverse order");
     }
 
@@ -1879,14 +1879,13 @@ static void check_pair_reuse(void)
     check_list_damage(base, idx, 8192 + 8, 2, 2, 0);
     check_list_damage(base, idx, 12288 + 4, 1, 3, 0);
     uint32_t value;
-    size_t len;
     for (uint32_t i = 1; i <= 1024; i++) {
-        check(isam_record_get(p, i, &value, sizeof value, &len) &&
-            len == sizeof value && value == (i % 2 ? i : i + 2000),
+        check(isam_record_get(p, i, &value) &&
+            value == (i % 2 ? i : i + 2000),
             "verify every neighbor and replacement");
     }
 
-    check(isam_record_insert(p, &value, sizeof value, &id) && id == 1025,
+    check(isam_record_insert(p, &value, &id) && id == 1025,
         "append when stack exhausted");
     check(isam_file_unbind(p) == success, "close before damage");
     int fd;
@@ -1898,10 +1897,10 @@ static void check_pair_reuse(void)
     check(isam_file_bind(p, env, "data") == success, "open damaged pair");
     id = 999;
     for (size_t i = 0; i < 2; i++)
-        check(!isam_record_insert(p, &value, sizeof value, &id) &&
+        check(!isam_record_insert(p, &value, &id) &&
             errno == EIO && id == 999, "reject live candidate without pop");
 
-    check(isam_record_get(p, 1, &value, sizeof value, &len) && value == 1,
+    check(isam_record_get(p, 1, &value) && value == 1,
         "live slot untouched");
     check(isam_file_unbind(p) && isam_env_unbind(env), "close damaged pair");
     isam_file_free(p);
@@ -2256,10 +2255,10 @@ static void check_unique_ids(void)
     uint64_t id = 0;
     uint64_t slot = 0;
     check(isam_unique_id(p, &id) && id == 1, "first application ID");
-    check(isam_record_insert(p, "test", 4, &slot) && slot == 1 &&
+    check(isam_record_insert(p, "test", &slot) && slot == 1 &&
         isam_record_delete(p, slot), "release first slot");
     check(isam_unique_id(other, &id) && id == 2 &&
-        isam_record_insert(other, "next", 4, &slot) && slot == 1,
+        isam_record_insert(other, "next", &slot) && slot == 1,
         "new application ID despite physical reuse");
     check(isam_unique_id(p, &id) && id == 3, "alternate ID handles");
     check(isam_file_unbind(other) && isam_file_bind(other, env, "other")
@@ -2369,12 +2368,12 @@ static void check_pair_failures(void)
         uint64_t id;
         check(isam_file_create(env, "data", schema) &&
             isam_file_bind(p, env, "data") &&
-            isam_record_insert(p, old, sizeof old, &id) && id == 1 &&
-            isam_record_insert(p, data, sizeof data, &id) && id == 2 &&
+            isam_record_insert(p, old, &id) && id == 1 &&
+            isam_record_insert(p, data, &id) && id == 2 &&
             isam_record_delete(p, 1), "prepare pair fault case");
         fixture.budget = budgets[i];
         id = 99;
-        status_t result = isam_record_insert(p, data, sizeof data, &id);
+        status_t result = isam_record_insert(p, data, &id);
         if (result != failure || errno != ENOSPC || id != 99)
             fprintf(stderr, "reuse failure at budget %zu\n", budgets[i]);
 
@@ -2395,7 +2394,7 @@ static void check_pair_failures(void)
         "create pair for delete fault");
     check(isam_file_bind(p, env, "data") == success,
         "open pair for delete fault");
-    check(isam_record_insert(p, data, sizeof data, &id) == success,
+    check(isam_record_insert(p, data, &id) == success,
         "insert record for delete fault");
     check(id == 1, "unexpected record ID before delete fault");
     fixture.budget = 1;
@@ -2447,14 +2446,14 @@ static void check_record_insert(void)
         1, 0x11, 0x22
     };
     uint64_t id = 99;
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 1, "insert first record");
     check_slot_bytes(path, expected, 5);
     check(isam_file_unbind(p) == success, "close after insert");
     check(isam_file_bind(p, env, "data") == success, "reopen for append");
 
     fixture.max_write = 1;
-    check(isam_record_insert(p, second, sizeof second, &id) == success
+    check(isam_record_insert(p, second, &id) == success
         && id == 2, "append second record with short writes");
     check_slot_bytes(path, expected, 10);
     fixture.max_write = SIZE_MAX;
@@ -2462,18 +2461,18 @@ static void check_record_insert(void)
     size_t writes = fixture.writes;
     id = 99;
     fixture.size_error = EACCES;
-    status_t result = isam_record_insert(p, first, sizeof first, &id);
+    status_t result = isam_record_insert(p, first, &id);
     check(result == failure && errno == EACCES && id == 99,
         "insert size failure");
     fixture.size_error = 0;
     fixture.size_fd = p->dat_fd;
     fixture.fake_size = ISAM_DAT_PREFIX_LEN + 9;
-    result = isam_record_insert(p, first, sizeof first, &id);
+    result = isam_record_insert(p, first, &id);
     check(result == failure && errno == EIO && id == 99,
         "insert rejects inconsistent geometry");
     if (sizeof(off_t) == sizeof(int64_t)) {
         fixture.fake_size = INT64_MAX - (INT64_MAX - ISAM_DAT_PREFIX_LEN) % 5;
-        result = isam_record_insert(p, first, sizeof first, &id);
+        result = isam_record_insert(p, first, &id);
         check(result == failure && errno == EOVERFLOW && id == 99,
             "insert end offset overflow");
     }
@@ -2481,25 +2480,25 @@ static void check_record_insert(void)
     fixture.fake_size = 0;
     check(fixture.writes == writes, "invalid allocation performed write");
     fixture.budget = 0;
-    result = isam_record_insert(p, first, sizeof first, &id);
+    result = isam_record_insert(p, first, &id);
     check(result == failure && errno == ENOSPC && id == 99,
         "insert write failure before progress");
     check_slot_bytes(path, expected, 10);
 
     fixture.budget = SIZE_MAX;
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 3, "retry insert after no progress");
     check_slot_bytes(path, expected, 15);
 
     fixture.budget = 3;
     id = 99;
-    result = isam_record_insert(p, second, sizeof second, &id);
+    result = isam_record_insert(p, second, &id);
     check(result == failure && errno == ENOSPC && id == 99,
         "insert partial write failure");
     check_slot_bytes(path, expected, sizeof expected);
     writes = fixture.writes;
     fixture.budget = SIZE_MAX;
-    result = isam_record_insert(p, first, sizeof first, &id);
+    result = isam_record_insert(p, first, &id);
     check(result == failure && errno == EIO && id == 99,
         "insert after partial slot");
     check(fixture.writes == writes, "append to partial slot dispatched write");
@@ -2581,18 +2580,15 @@ static status_t get_fixture_read(void *context, int fd, off_t offset,
 }
 
 static void check_get_error(struct isam_file *p, uint64_t id,
-    size_t destsize, int expected)
+    int expected)
 {
     assert(p != NULL);
-    assert(destsize <= 8);
     assert(expected != 0);
 
     unsigned char dest[8];
     memset(dest, 0xaa, sizeof dest);
-    size_t len = 99;
-    status_t result = isam_record_get(p, id, dest, destsize, &len);
+    status_t result = isam_record_get(p, id, dest);
     check(result == failure && errno == expected, "get error result");
-    check(len == 99, "get error leaves output length unchanged");
     for (size_t i = 0; i < sizeof dest; i++)
         check(dest[i] == 0xaa, "get error leaves destination unchanged");
 }
@@ -2624,7 +2620,7 @@ static void check_record_get(void)
     check(isam_file_bind(p, env, "data") == success, "open get file");
 
     size_t reads = fixture.reads;
-    check_get_error(p, 1, 4, ENOENT);
+    check_get_error(p, 1, ENOENT);
     check(fixture.reads == reads, "get from empty file must not read");
 
     const unsigned char first[] = {0xde, 0xad, 0xbe, 0xef};
@@ -2633,16 +2629,14 @@ static void check_record_get(void)
         1, 0xde, 0xad, 0xbe, 0xef, 1, 0x11, 0x22, 0x33, 0x44
     };
     uint64_t id;
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 1, "insert first get record");
-    check(isam_record_insert(p, second, sizeof second, &id) == success
+    check(isam_record_insert(p, second, &id) == success
         && id == 2, "insert second get record");
 
     unsigned char dest[8];
     memset(dest, 0xaa, sizeof dest);
-    size_t len = 99;
-    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
-        && len == sizeof second, "get second record");
+    check(isam_record_get(p, 2, dest) == success, "get second record");
     check(memcmp(dest, second, sizeof second) == 0, "get second bytes");
     for (size_t i = sizeof second; i < sizeof dest; i++)
         check(dest[i] == 0xaa, "get leaves buffer tail untouched");
@@ -2652,38 +2646,34 @@ static void check_record_get(void)
     fixture.max_read = 2;
     fixture.interrupts = 2;
     reads = fixture.reads;
-    check(isam_record_get(p, 1, dest, sizeof first, &len) == success
-        && len == sizeof first, "get first record after reopen");
+    check(isam_record_get(p, 1, dest) == success, "get first record after reopen");
     check(memcmp(dest, first, sizeof first) == 0, "get first bytes");
     check(fixture.reads == reads + 5 && fixture.interrupts == 0,
         "get retries EINTR and short reads");
 
     reads = fixture.reads;
-    check_get_error(p, 0, 4, ENOENT);
-    check_get_error(p, 3, 4, ENOENT);
-    check_get_error(p, UINT64_MAX, 4, ENOENT);
-    check_get_error(p, 1, 3, ENOBUFS);
-    check_get_error(p, 1, 0, ENOBUFS);
+    check_get_error(p, 0, ENOENT);
+    check_get_error(p, 3, ENOENT);
+    check_get_error(p, UINT64_MAX, ENOENT);
     fixture.size_error = EACCES;
-    check_get_error(p, 1, 4, EACCES);
+    check_get_error(p, 1, EACCES);
     fixture.size_error = 0;
-    check(fixture.reads == reads + 2, "small buffers read only slot state");
+    check(fixture.reads == reads, "no slot reads for absent IDs or size failure");
 
     fixture.budget = 0;
     fixture.read_error = EACCES;
-    check_get_error(p, 1, 4, EACCES);
+    check_get_error(p, 1, EACCES);
     fixture.read_error = 0;
-    check_get_error(p, 1, 4, EIO);
+    check_get_error(p, 1, EIO);
 
     fixture.budget = 1;
     fixture.read_error = EACCES;
-    check_get_error(p, 1, 4, EACCES);
+    check_get_error(p, 1, EACCES);
     fixture.budget = 3;
     fixture.read_error = 0;
     memset(dest, 0xaa, sizeof dest);
-    len = 99;
-    status_t result = isam_record_get(p, 1, dest, sizeof dest, &len);
-    check(result == failure && errno == EIO && len == 99,
+    status_t result = isam_record_get(p, 1, dest);
+    check(result == failure && errno == EIO,
         "get unexpected EOF after partial payload");
     check(memcmp(dest, first, 2) == 0 && dest[2] == 0xaa,
         "get partial payload allowed on I/O failure");
@@ -2696,7 +2686,7 @@ static void check_record_get(void)
         check(pwrite(fd, &bad_states[i], 1, ISAM_DAT_PREFIX_LEN) == 1,
             "corrupt first slot state");
         reads = fixture.reads;
-        check_get_error(p, 1, 4, EIO);
+        check_get_error(p, 1, EIO);
         check(fixture.reads == reads + 1, "bad state must not read payload");
     }
 
@@ -2705,7 +2695,7 @@ static void check_record_get(void)
     check_slot_bytes(path, expected, sizeof expected);
     check(ftruncate(fd, ISAM_DAT_PREFIX_LEN + 9) == 0, "truncate last get slot");
     reads = fixture.reads;
-    check_get_error(p, 1, 4, EIO);
+    check_get_error(p, 1, EIO);
     check(fixture.reads == reads, "bad geometry must not read");
     check(close(fd) == 0, "close raw get file");
     check(isam_file_unbind(p) == success, "close get file");
@@ -2767,18 +2757,18 @@ static void check_record_update(void)
     const unsigned char expected[] = {1, 9, 10, 11, 12, 1, 5, 6, 7, 8};
     const unsigned char partial[] = {1, 1, 2, 11, 12, 1, 5, 6, 7, 8};
 
-    status_t result = isam_record_update(p, 1, replacement, sizeof replacement);
+    status_t result = isam_record_update(p, 1, replacement);
     check(result == failure && errno == ENOENT, "update empty file");
 
     uint64_t id;
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 1, "insert first update record");
-    check(isam_record_insert(p, second, sizeof second, &id) == success
+    check(isam_record_insert(p, second, &id) == success
         && id == 2, "insert second update record");
 
     fixture.max_write = 1;
     size_t writes = fixture.writes;
-    check(isam_record_update(p, 1, replacement, sizeof replacement) == success,
+    check(isam_record_update(p, 1, replacement) == success,
         "update record with short writes");
     check(fixture.writes == writes + sizeof replacement,
         "update writes only payload bytes");
@@ -2786,38 +2776,37 @@ static void check_record_update(void)
     check(isam_file_unbind(p) == success, "close updated file");
     check(isam_file_bind(p, env, "data") == success, "reopen updated file");
     unsigned char dest[4];
-    size_t len;
-    check(isam_record_get(p, 1, dest, sizeof dest, &len) == success
-        && len == sizeof dest && memcmp(dest, replacement, len) == 0,
+    check(isam_record_get(p, 1, dest) == success
+        && memcmp(dest, replacement, sizeof dest) == 0,
         "read updated record after reopen");
-    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
-        && len == sizeof dest && memcmp(dest, second, len) == 0,
+    check(isam_record_get(p, 2, dest) == success
+        && memcmp(dest, second, sizeof dest) == 0,
         "read unchanged neighbor");
 
     writes = fixture.writes;
     const uint64_t absent[] = {0, 3, UINT64_MAX};
     for (size_t i = 0; i < sizeof absent / sizeof absent[0]; i++) {
-        result = isam_record_update(p, absent[i], first, sizeof first);
+        result = isam_record_update(p, absent[i], first);
         check(result == failure && errno == ENOENT, "update absent ID");
     }
     fixture.size_error = EACCES;
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == EACCES, "update size failure");
     fixture.size_error = 0;
     fixture.read_error = EACCES;
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == EACCES, "update state read failure");
     fixture.read_error = 0;
     fixture.size_fd = p->dat_fd;
     fixture.fake_size = ISAM_DAT_PREFIX_LEN + 9;
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == EIO, "update partial slot geometry");
     fixture.fake_size = 0;
     int fd = open(path, O_RDWR);
     check(fd >= 0, "open raw update file");
     const unsigned char invalid = 255;
     check(pwrite(fd, &invalid, 1, ISAM_DAT_PREFIX_LEN) == 1, "corrupt update state");
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == EIO, "update invalid state");
     const unsigned char live = 1;
     check(pwrite(fd, &live, 1, ISAM_DAT_PREFIX_LEN) == 1, "restore update state");
@@ -2826,15 +2815,15 @@ static void check_record_update(void)
     check_slot_bytes(path, expected, sizeof expected);
 
     fixture.budget = 0;
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == ENOSPC, "update write failure");
     check_slot_bytes(path, expected, sizeof expected);
     fixture.budget = 2;
-    result = isam_record_update(p, 1, first, sizeof first);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == ENOSPC, "update partial write failure");
     check_slot_bytes(path, partial, sizeof partial);
     fixture.budget = SIZE_MAX;
-    check(isam_record_update(p, 1, replacement, sizeof replacement) == success,
+    check(isam_record_update(p, 1, replacement) == success,
         "retry partial update");
     check_slot_bytes(path, expected, sizeof expected);
     check(isam_file_unbind(p) == success, "close update file");
@@ -2855,33 +2844,28 @@ static void check_current(struct isam_cursor *p, uint64_t expected_id,
     assert(p != NULL && expected_id > 0);
 
     uint64_t id = 0;
-    size_t len = 0;
     uint32_t value = 0;
-    check(isam_cursor_get(p, &id, &value, sizeof value, &len) == success,
+    check(isam_cursor_get(p, &id, &value) == success,
         "cursor get");
-    check(id == expected_id && value == expected_value && len == sizeof value,
-        "cursor position, payload and length");
+    check(id == expected_id && value == expected_value,
+        "cursor position and payload");
 }
 
-static void check_cursor_error(struct isam_cursor *p, size_t capacity,
-    int cause)
+static void check_cursor_error(struct isam_cursor *p, int cause)
 {
-    assert(p != NULL && capacity <= sizeof(uint32_t) && cause != 0);
+    assert(p != NULL && cause != 0);
 
     uint64_t id = UINT64_MAX;
-    size_t len = SIZE_MAX;
     uint32_t value = 0;
-    check(!isam_cursor_get(p, &id, &value, capacity, &len) && errno == cause,
+    check(!isam_cursor_get(p, &id, &value) && errno == cause,
         "cursor get error");
-    check(id == UINT64_MAX && len == SIZE_MAX, "preserve cursor outputs");
+    check(id == UINT64_MAX, "preserve cursor ID");
 }
 
 static void check_cursor_reads(struct isam_cursor *p, struct get_fixture *io)
 {
     assert(p != NULL && io != NULL);
 
-    check_current(p, 2, 2);
-    check_cursor_error(p, 3, ENOBUFS);
     check_current(p, 2, 2);
     io->size_error = EACCES;
     check(!isam_cursor_last(p) && errno == EACCES, "cursor size failure");
@@ -2894,7 +2878,7 @@ static void check_cursor_reads(struct isam_cursor *p, struct get_fixture *io)
     io->budget = SIZE_MAX;
     check_current(p, 2, 2);
     io->budget = 2;
-    check_cursor_error(p, 4, EACCES);
+    check_cursor_error(p, EACCES);
     io->budget = SIZE_MAX;
     io->interrupts = 2;
     io->max_read = 1;
@@ -2955,7 +2939,7 @@ static void check_reuse_reads(struct isam_file *file, struct get_fixture *io)
     for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
         io->budget = budgets[i];
         uint64_t id = 99;
-        check(!isam_record_insert(file, &value, sizeof value, &id) &&
+        check(!isam_record_insert(file, &value, &id) &&
             errno == EACCES && id == 99 && !io->budget && io->writes == writes,
             "reuse read failure before pop");
     }
@@ -2964,7 +2948,7 @@ static void check_reuse_reads(struct isam_file *file, struct get_fixture *io)
     io->read_error = 0;
     io->fail_size_at = 3; /* Data, index, data again. */
     uint64_t id = 99;
-    check(!isam_record_insert(file, &value, sizeof value, &id) &&
+    check(!isam_record_insert(file, &value, &id) &&
         errno == EIO && !io->fail_size_at && id == 99 && io->writes == writes,
         "reuse size recheck failure before pop");
     check(isam_idx_record_peek(isam_io_posix_ops(), file->idx_fd, 5, &id) &&
@@ -2999,14 +2983,14 @@ static void check_physical_cursors(void)
         ISAM_CURSOR_ASCENDING) && errno == ENOTSUP, "unsupported order");
     check(isam_cursor_bind(a, file, ISAM_INDEX_PHYSICAL,
         ISAM_CURSOR_ASCENDING) == success, "open ascending");
-    check_cursor_error(a, 4, ENODATA);
+    check_cursor_error(a, ENODATA);
     check(!isam_cursor_next(a) && errno == ENODATA, "unpositioned next");
     check(!isam_cursor_first(a) && errno == ENOENT, "empty first");
     check(!isam_cursor_last(a) && errno == ENOENT, "empty last");
 
     uint64_t id = 0;
     for (uint32_t i = 1; i <= 5; i++)
-        check(isam_record_insert(file, &i, sizeof i, &id) && id == i,
+        check(isam_record_insert(file, &i, &id) && id == i,
             "seed cursor slots");
 
     check(isam_record_delete(file, 1) && isam_record_delete(file, 3) &&
@@ -3032,8 +3016,7 @@ static void check_physical_cursors(void)
     check_cursor_damage(a, file);
     check_current(b, 4, 4);
     uint32_t value = 0;
-    size_t len = 0;
-    check(isam_record_get(file, 4, &value, sizeof value, &len) == success,
+    check(isam_record_get(file, 4, &value) == success,
         "independent ordinary read");
     check_current(a, 2, 2);
     check(isam_cursor_next(a) && isam_cursor_next(b), "cross cursor paths");
@@ -3041,7 +3024,7 @@ static void check_physical_cursors(void)
     check_current(b, 2, 2);
     check(!isam_cursor_next(a) && errno == ENOENT, "ascending EOF");
     check(!isam_cursor_next(b) && errno == ENOENT, "descending EOF");
-    check_cursor_error(a, 4, ENODATA);
+    check_cursor_error(a, ENODATA);
     check(!isam_cursor_prev(a) && errno == ENODATA, "prev after EOF");
     check(isam_cursor_last(a) && isam_cursor_last(b), "last after EOF");
     check_current(a, 4, 4);
@@ -3057,12 +3040,12 @@ static void check_physical_cursors(void)
         isam_cursor_bind(a, file, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING),
         "reopen file and cursor");
     check(io.writes == writes, "cursor scan wrote to file pair");
-    check_cursor_error(a, 4, ENODATA);
+    check_cursor_error(a, ENODATA);
     check(isam_cursor_first(a) == success, "first after reopen");
     value = 55;
-    check(isam_record_insert(file, &value, 4, &id) && id == 5, "reuse 5");
+    check(isam_record_insert(file, &value, &id) && id == 5, "reuse 5");
     value = 33;
-    check(isam_record_insert(file, &value, 4, &id) && id == 3, "reuse 3");
+    check(isam_record_insert(file, &value, &id) && id == 3, "reuse 3");
     check_current(a, 2, 2);
     check(isam_cursor_next(a) == success, "visit reused 3");
     check_current(a, 3, 33);
@@ -3073,12 +3056,12 @@ static void check_physical_cursors(void)
     check(isam_cursor_prev(a) && isam_cursor_prev(a), "back to third");
     check_current(a, 3, 33);
     value = 34;
-    check(isam_record_update(file, 3, &value, 4) == success, "update current");
+    check(isam_record_update(file, 3, &value) == success, "update current");
     check_current(a, 3, 34);
     check(isam_record_delete(file, 3) == success, "delete current");
-    check_cursor_error(a, 4, ENOENT);
+    check_cursor_error(a, ENOENT);
     value = 35;
-    check(isam_record_insert(file, &value, 4, &id) && id == 3, "reuse current");
+    check(isam_record_insert(file, &value, &id) && id == 3, "reuse current");
     check_current(a, 3, 35);
     check(isam_record_delete(file, 3) && isam_cursor_next(a),
         "step from deleted current");
@@ -3149,9 +3132,9 @@ static void check_record_delete(void)
     const unsigned char original[] = {1, 1, 2, 3, 4, 1, 5, 6, 7, 8};
     const unsigned char deleted[] = {0, 1, 2, 3, 4, 1, 5, 6, 7, 8};
     uint64_t id;
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 1, "insert first delete record");
-    check(isam_record_insert(p, second, sizeof second, &id) == success
+    check(isam_record_insert(p, second, &id) == success
         && id == 2, "insert second delete record");
 
     size_t writes = fixture.writes;
@@ -3199,22 +3182,20 @@ static void check_record_delete(void)
     check(isam_check(env, path) == success, "checker accepts deleted slot");
 
     writes = fixture.writes;
-    check_get_error(p, 1, 4, ENOENT);
-    check_get_error(p, 1, 0, ENOENT);
-    result = isam_record_update(p, 1, first, sizeof first);
+    check_get_error(p, 1, ENOENT);
+    result = isam_record_update(p, 1, first);
     check(result == failure && errno == ENOENT, "update deleted record");
     result = isam_record_delete(p, 1);
     check(result == failure && errno == ENOENT, "delete deleted record");
     check(fixture.writes == writes, "deleted record must not be written");
     check(isam_file_unbind(p) == success, "close after delete");
     check(isam_file_bind(p, env, "data") == success, "reopen after delete");
-    check_get_error(p, 1, 4, ENOENT);
+    check_get_error(p, 1, ENOENT);
     unsigned char dest[4];
-    size_t len;
-    check(isam_record_get(p, 2, dest, sizeof dest, &len) == success
-        && len == sizeof dest && memcmp(dest, second, len) == 0,
+    check(isam_record_get(p, 2, dest) == success
+        && memcmp(dest, second, sizeof dest) == 0,
         "delete preserves neighboring record");
-    check(isam_record_insert(p, first, sizeof first, &id) == success
+    check(isam_record_insert(p, first, &id) == success
         && id == 1, "reuse deleted ID");
     check_slot_bytes(path, original, sizeof original);
 
@@ -3232,7 +3213,7 @@ static void check_record_delete(void)
         "create large delete file");
     check(isam_file_bind(p, env, "data") == success, "open large delete file");
     fixture.max_write = SIZE_MAX;
-    check(isam_record_insert(p, large, sizeof large, &id) == success
+    check(isam_record_insert(p, large, &id) == success
         && id == 1, "insert large record");
     check(isam_record_delete(p, id) == success, "delete large record");
     fd = open(path, O_RDWR);
@@ -3248,10 +3229,10 @@ static void check_record_delete(void)
         "change deleted payload tail");
     check(isam_check(env, path) == success, "ignore arbitrary deleted bytes");
     memset(large, 0x5a, sizeof large);
-    check(isam_record_insert(p, large, sizeof large, &id) && id == 1,
+    check(isam_record_insert(p, large, &id) && id == 1,
         "reuse large deleted slot");
     memset(large, 0, sizeof large);
-    check(isam_record_get(p, id, large, sizeof large, &len) && len == sizeof large,
+    check(isam_record_get(p, id, large) == success,
         "read large replacement");
     for (size_t i = 0; i < sizeof large; i++)
         check(large[i] == 0x5a, "incomplete replacement");
@@ -3304,8 +3285,8 @@ static void persistence_write(const char *directory)
     for (size_t i = 0; i < sizeof persistence_records /
         sizeof persistence_records[0]; i++) {
         uint64_t id;
-        check(isam_record_insert(p, &persistence_records[i],
-            sizeof persistence_records[i], &id) == success && id == i + 1,
+        check(isam_record_insert(p, &persistence_records[i], &id)
+            == success && id == i + 1,
             "insert persisted struct");
     }
 
@@ -3328,17 +3309,14 @@ static void persistence_read(const char *directory)
     check(isam_file_bind(p, env, "data") == success,
         "open persistence reader file");
     uint64_t reused;
-    check(isam_record_insert(p, &persistence_records[1],
-        sizeof persistence_records[1], &reused) && reused == 2,
+    check(isam_record_insert(p, &persistence_records[1], &reused) && reused == 2,
         "reuse after writer process exit");
 
     for (size_t i = sizeof persistence_records /
         sizeof persistence_records[0]; i > 0; i--) {
         struct persistence_record dest;
         memset(&dest, 0xaa, sizeof dest);
-        size_t len = 0;
-        check(isam_record_get(p, i, &dest, sizeof dest, &len) == success
-            && len == sizeof dest, "read persisted struct");
+        check(isam_record_get(p, i, &dest) == success, "read persisted struct");
         check(memcmp(&dest, &persistence_records[i - 1], sizeof dest) == 0,
             "persisted struct bytes differ");
     }
@@ -4122,9 +4100,9 @@ static void check_stored_definitions(const char *program)
     uint64_t rid = 77;
     const unsigned char record[8] = {1};
     size_t writes = fixture.writes;
-    check(!isam_record_insert(file, record, sizeof record, &rid) &&
+    check(!isam_record_insert(file, record, &rid) &&
         errno == ENOTSUP && rid == 77, "indexed insert");
-    check(!isam_record_update(file, 1, record, sizeof record) &&
+    check(!isam_record_update(file, 1, record) &&
         errno == ENOTSUP, "indexed update");
     check(!isam_record_delete(file, 1) && errno == ENOTSUP &&
         fixture.writes == writes, "indexed delete or unexpected writes");
@@ -4157,7 +4135,7 @@ static void check_stored_definitions(const char *program)
         isam_file_create(env, "data", schema), "primary-only creation");
     isam_schema_free(schema);
     check(isam_file_bind(file, env, "data") &&
-        !isam_record_insert(file, record, sizeof record, &rid) &&
+        !isam_record_insert(file, record, &rid) &&
         errno == ENOTSUP && isam_file_unbind(file), "primary protection");
     check(unlink(dat) == 0 && unlink(idx) == 0, "remove primary");
 
@@ -4223,7 +4201,7 @@ static void check_stored_definitions(const char *program)
     schema = isam_schema_new(8, 8);
     check(schema && isam_file_create(env, "data", schema) &&
         isam_file_bind(file, env, "data") &&
-        isam_record_insert(file, record, sizeof record, &rid) && rid == 1 &&
+        isam_record_insert(file, record, &rid) && rid == 1 &&
         isam_file_unbind(file), "reuse handle without definitions");
     isam_schema_free(schema);
     check(isam_env_unbind(env) == success, "close schema environment");
@@ -4245,8 +4223,7 @@ int main(int argc, char *argv[])
         struct isam_file *file = isam_file_open(env, "hello");
         check(file != NULL, "open example file");
         char row[16];
-        size_t len;
-        check(!isam_record_get(file, 1, row, sizeof row, &len) && errno == ENOENT,
+        check(!isam_record_get(file, 1, row) && errno == ENOENT,
             "expected deleted greeting");
         check(isam_file_close(file) && isam_env_close(env), "close example");
         return EXIT_SUCCESS;

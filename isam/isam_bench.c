@@ -78,11 +78,10 @@ static void scan(struct isam_file *p, size_t len, uint32_t count,
     status_t result = isam_cursor_first(cursor);
     while (result) {
         uint64_t id;
-        size_t actual;
-        if (!isam_cursor_get(cursor, &id, record, len, &actual))
+        if (!isam_cursor_get(cursor, &id, record))
             die("cursor get");
 
-        verify(actual == len && id > 0 && id <= count &&
+        verify(id > 0 && id <= count &&
             (ascending ? id > previous : id < previous) &&
             ((id - 1) * 37) % 100 >= holes && record[0] == 3,
             "cursor position or payload");
@@ -116,13 +115,12 @@ static void read_records(struct isam_file *p, size_t len, uint32_t count,
             id = 1 + (((uint64_t)seed * count) >> 32);
         }
 
-        size_t actual;
-        if (!isam_record_get(p, id, record, len, &actual))
+        if (!isam_record_get(p, id, record))
             die("record get");
 
         uint32_t stored;
         memcpy(&stored, record, sizeof stored);
-        verify(actual == len && stored == id, "record get");
+        verify(stored == id, "record get");
     }
 
     report(len, random_order ? "random" : "get", 0, count, start);
@@ -185,7 +183,7 @@ static void benchmark(const char *program,
     for (uint32_t i = 1; i <= count; i++) {
         uint64_t id;
         memcpy(record, &i, sizeof i);
-        if (!isam_record_insert(file, record, len, &id))
+        if (!isam_record_insert(file, record, &id))
             die("append");
 
         verify(id == i, "append ID");
@@ -198,17 +196,16 @@ static void benchmark(const char *program,
     memset(record, 2, len);
     start = now();
     for (uint32_t i = 1; i <= count; i++) {
-        if (!isam_record_update(file, i, record, len))
+        if (!isam_record_update(file, i, record))
             die("update");
     }
 
     report(len, "update", 0, count, start);
     unsigned char sample[4096];
-    size_t actual;
-    if (!isam_record_get(file, count, sample, len, &actual))
+    if (!isam_record_get(file, count, sample))
         die("read updated record");
 
-    verify(actual == len && memcmp(sample, record, len) == 0, "update");
+    verify(memcmp(sample, record, len) == 0, "update");
 
     start = now();
     for (uint32_t i = 1; i <= count; i++) {
@@ -221,7 +218,7 @@ static void benchmark(const char *program,
     start = now();
     for (uint32_t i = 0; i < count; i++) {
         uint64_t id;
-        if (!isam_record_insert(file, record, len, &id))
+        if (!isam_record_insert(file, record, &id))
             die("reuse");
 
         verify(id == count - i, "reuse ID");

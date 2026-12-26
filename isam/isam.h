@@ -233,8 +233,9 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first);
  * is implemented, insert, update and delete return ENOTSUP on files
  * with any index definition. Physical reads remain available. */
 /*
- * Insert a fixed-length record into an open file. srclen must match
- * the file record length. On failure, out_record_id is unchanged.
+ * All fixed-length transfers use the open file record size. The caller
+ * must provide at least that many readable or writable bytes.
+ * Insert leaves out_record_id unchanged on failure.
  * Reuse deleted slots in LIFO order before appending. A failed insert
  * may lose a free ID or leave partial data. No rollback or power-loss
  * durability is guaranteed.
@@ -242,59 +243,47 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first);
 status_t isam_record_insert(
     struct isam_file *p,
     const void *src,
-    size_t srclen,
     uint64_t *out_record_id);
 
 status_t isam_tx_record_insert(
     struct isam_txn *p,
     struct isam_file *file,
     const void *src,
-    size_t srclen,
     uint64_t *out_record_id);
 
 /*
- * Read a fixed-length record from an open file. On success, write
- * its bytes and length; do not touch unused destination capacity.
- * Return ENOENT for an absent or deleted ID (including zero), ENOBUFS
- * if the destination is too small for a live record, EIO for malformed
- * geometry or slot state.
- * On failure out_record_len is unchanged. A payload I/O error may
+ * Read one fixed-length record. Leave trailing bytes untouched.
+ * Return ENOENT for an absent or deleted ID (including zero) and EIO
+ * for malformed geometry or slot state. A payload I/O error may
  * leave dest partially modified. The file is never modified.
  */
 status_t isam_record_get(
     struct isam_file *p,
     uint64_t record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len);
+    void *dest);
 
 status_t isam_tx_record_get(
     struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len);
+    void *dest);
 
 /*
  * Replace the payload of an existing fixed-length record in an open file.
- * srclen must match the configured record length. Return ENOENT for an
- * absent or deleted ID and EIO for invalid geometry or slot state. The ID,
- * file size and slot state are unchanged. An I/O failure may leave the
- * payload partially modified. No rollback is supported.
+ * Return ENOENT for an absent or deleted ID and EIO for invalid geometry
+ * or slot state. The ID, file size and slot state are unchanged. An I/O
+ * failure may leave the payload partly modified. No rollback is supported.
  */
 status_t isam_record_update(
     struct isam_file *p,
     uint64_t record_id,
-    const void *src,
-    size_t srclen);
+    const void *src);
 
 status_t isam_tx_record_update(
     struct isam_txn *p,
     struct isam_file *file,
     uint64_t record_id,
-    const void *src,
-    size_t srclen);
+    const void *src);
 
 /*
  * Delete a live fixed-length record by marking the slot deleted and
@@ -337,14 +326,12 @@ status_t isam_cursor_next(struct isam_cursor *p);
 status_t isam_cursor_prev(struct isam_cursor *p);
 
 /* Read the current slot without moving. Deletion gives ENOENT until
- * reuse, when get returns the new occupant. Both output scalars are
+ * reuse, when get returns the new occupant. out_record_id is
  * unchanged on failure. Buffer rules match isam_record_get(). */
 status_t isam_cursor_get(
     struct isam_cursor *p,
     uint64_t *out_record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len);
+    void *dest);
 
 /* Release the file reference. Close consumes the cursor. */
 status_t isam_cursor_close(struct isam_cursor *p);

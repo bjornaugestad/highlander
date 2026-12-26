@@ -217,14 +217,13 @@ static void *run(void *arg)
     switch (p->op) {
     case FAIL_PEEK:
         p->result = 0;
-        CHECK(!isam_record_insert(p->file, "A", 1, &p->result));
+        CHECK(!isam_record_insert(p->file, "A", &p->result));
         CHECK(errno == EIO && p->result == 0);
         break;
     case READ_SLOT: {
         char value;
-        size_t len;
-        CHECK(isam_record_get(p->file, 1, &value, 1, &len));
-        CHECK(len == 1 && value == 'A');
+        CHECK(isam_record_get(p->file, 1, &value));
+        CHECK(value == 'A');
         break;
     }
     case ISSUE:
@@ -233,10 +232,10 @@ static void *run(void *arg)
     case APPEND:
     case POP_PAGE:
     case INSERT_SLOT:
-        CHECK(isam_record_insert(p->file, &p->payload, 1, &p->result));
+        CHECK(isam_record_insert(p->file, &p->payload, &p->result));
         break;
     case REPLACE:
-        CHECK(isam_record_update(p->file, 1, "newbytes", 8));
+        CHECK(isam_record_update(p->file, 1, "newbytes"));
         break;
     case PUSH_PAGE:
         CHECK(isam_record_delete(p->file, p->target));
@@ -275,15 +274,14 @@ static void compete(struct worker *p, struct isam_file *b,
     CHECK(id == p->other_id);
 
     char data[8];
-    size_t len;
     waiting = p;
     switch (request) {
     case OPEN:
         CHECK(isam_file_bind(b, p->file->env, "data"));
         break;
     case FETCH:
-        CHECK(isam_record_get(b, 1, data, sizeof data, &len));
-        CHECK(len == sizeof data && memcmp(data, "newbytes", len) == 0);
+        CHECK(isam_record_get(b, 1, data));
+        CHECK(memcmp(data, "newbytes", sizeof data) == 0);
         break;
     case SCAN: {
         struct isam_cursor *cursor = isam_cursor_new();
@@ -291,8 +289,8 @@ static void compete(struct worker *p, struct isam_file *b,
         CHECK(isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
         CHECK(isam_cursor_first(cursor));
         CHECK(waiting == NULL);
-        CHECK(isam_cursor_get(cursor, result, data, sizeof data, &len));
-        CHECK(*result == 1 && len == sizeof data && memcmp(data, "newbytes", len) == 0);
+        CHECK(isam_cursor_get(cursor, result, data));
+        CHECK(*result == 1 && memcmp(data, "newbytes", sizeof data) == 0);
         CHECK(isam_cursor_unbind(cursor));
         isam_cursor_free(cursor);
         break;
@@ -301,7 +299,7 @@ static void compete(struct worker *p, struct isam_file *b,
         CHECK(isam_unique_id(b, result));
         break;
     case INSERT_BYTE:
-        CHECK(isam_record_insert(b, "B", 1, result));
+        CHECK(isam_record_insert(b, "B", result));
         break;
     case DELETE_TARGET:
         CHECK(isam_record_delete(b, p->target));
@@ -328,9 +326,8 @@ static void check_byte(struct isam_file *p, uint64_t id, char expected)
     assert(p != NULL && id > 0);
 
     char value;
-    size_t len;
-    CHECK(isam_record_get(p, id, &value, 1, &len));
-    CHECK(len == 1 && value == expected);
+    CHECK(isam_record_get(p, id, &value));
+    CHECK(value == expected);
 }
 
 static void check_pair(const char *name)
@@ -387,7 +384,7 @@ static void check_stack(struct worker *a, struct isam_file *b,
     CHECK(isam_file_bind(b, env, "stack"));
     uint64_t slot;
     for (uint64_t id = 1; id <= SLOTS; id++) {
-        CHECK(isam_record_insert(b, "x", 1, &slot));
+        CHECK(isam_record_insert(b, "x", &slot));
         CHECK(slot == id);
     }
 
@@ -416,7 +413,7 @@ static void check_stack(struct worker *a, struct isam_file *b,
                 CHECK(a->partial && a->result == id);
             }
 
-            CHECK(isam_record_insert(b, "R", 1, &slot));
+            CHECK(isam_record_insert(b, "R", &slot));
             CHECK(slot == id);
         }
 
@@ -425,7 +422,7 @@ static void check_stack(struct worker *a, struct isam_file *b,
             check_byte(b, id, 'R');
     }
 
-    CHECK(isam_record_insert(b, "z", 1, &slot));
+    CHECK(isam_record_insert(b, "z", &slot));
     CHECK(slot == SLOTS + 1);
     CHECK(isam_file_unbind(a->file));
     CHECK(isam_file_unbind(b));
@@ -462,7 +459,7 @@ static void put(struct participant *p, uint64_t id, int value)
     unsigned char data[MAX_BYTES];
     memset(data, value, p->bytes);
     uint64_t slot;
-    CHECK(isam_record_insert(p->file, data, p->bytes, &slot));
+    CHECK(isam_record_insert(p->file, data, &slot));
     CHECK(slot == id);
 }
 
@@ -475,14 +472,13 @@ static uint64_t fetch(struct isam_cursor *cursor, size_t bytes,
     unsigned char data[MAX_BYTES], expected[MAX_BYTES];
     memset(data, 0, bytes);
     uint64_t id = UINT64_MAX;
-    size_t len = SIZE_MAX;
-    if (!isam_cursor_get(cursor, &id, data, bytes, &len)) {
+    if (!isam_cursor_get(cursor, &id, data)) {
         CHECK(allow_deleted && errno == ENOENT);
-        CHECK(id == UINT64_MAX && len == SIZE_MAX);
+        CHECK(id == UINT64_MAX);
         return 0;
     }
 
-    CHECK(id > 0 && id <= 3 + ROUNDS && len == bytes);
+    CHECK(id > 0 && id <= 3 + ROUNDS);
     int value = id == 2 ? 100 + (int)version : (int)id;
     memset(expected, value, bytes);
     CHECK(memcmp(data, expected, bytes) == 0);
@@ -685,7 +681,7 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
         CHECK(isam_idx_page_release(ops, b->idx_fd, i));
 
     for (uint64_t i = 1; i <= PER_PAGE + 1; i++)
-        CHECK(isam_record_insert(b, "x", 1, &id) && id == i);
+        CHECK(isam_record_insert(b, "x", &id) && id == i);
 
     for (uint64_t i = 1; i <= PER_PAGE; i++)
         CHECK(isam_record_delete(b, i));
@@ -721,7 +717,7 @@ static void check_page_boundary(struct worker *a, struct isam_file *b,
     CHECK(isam_idx_read_metadata(ops, b->idx_fd, &header, &pages));
     CHECK(pages == end);
     for (uint64_t i = PER_PAGE; i > 0; i--)
-        CHECK(isam_record_insert(b, "R", 1, &id) && id == i);
+        CHECK(isam_record_insert(b, "R", &id) && id == i);
 
     for (uint64_t i = end; i > ISAM_FIRST_DYNAMIC; i--)
         CHECK(isam_idx_page_alloc(ops, b->idx_fd, &id) && id == i - 1);
@@ -783,9 +779,7 @@ int main(void)
 
     reject = true;
     char value;
-    size_t len = 42;
-    CHECK(!isam_record_get(b, 1, &value, 1, &len) && errno == EAGAIN);
-    CHECK(len == 42);
+    CHECK(!isam_record_get(b, 1, &value) && errno == EAGAIN);
     CHECK(!isam_record_delete(b, 1) && errno == EAGAIN);
     reject = false;
 
@@ -823,10 +817,10 @@ int main(void)
     CHECK(schema && isam_file_create(env, "wide", schema));
     CHECK(isam_file_bind(a.file, env, "wide"));
     CHECK(isam_file_bind(b, env, "wide"));
-    CHECK(isam_record_insert(b, "oldbytes", 8, &slot) && slot == 1);
+    CHECK(isam_record_insert(b, "oldbytes", &slot) && slot == 1);
     a.op = REPLACE;
     compete(&a, b, other, FETCH, &slot);
-    CHECK(isam_record_update(b, 1, "oldbytes", 8));
+    CHECK(isam_record_update(b, 1, "oldbytes"));
     compete(&a, b, other, SCAN, &slot);
     CHECK(isam_file_unbind(a.file));
     CHECK(isam_file_unbind(b));

@@ -25,19 +25,18 @@ static status_t greet(struct isam_file *file)
 
     struct greeting row = { "Hello, world!" };
     uint64_t id;
-    size_t len;
 
-    if (!isam_record_insert(file, &row, sizeof row, &id))
+    if (!isam_record_insert(file, &row, &id))
         return failure;
 
-    if (!isam_record_get(file, id, &row, sizeof row, &len) || !show(&row))
+    if (!isam_record_get(file, id, &row) || !show(&row))
         return failure;
 
     row = (struct greeting){ "Hello, boa!" };
-    if (!isam_record_update(file, id, &row, sizeof row))
+    if (!isam_record_update(file, id, &row))
         return failure;
 
-    if (!isam_record_get(file, id, &row, sizeof row, &len) || !show(&row))
+    if (!isam_record_get(file, id, &row) || !show(&row))
         return failure;
 
     return isam_record_delete(file, id);

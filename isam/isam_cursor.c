@@ -177,20 +177,17 @@ status_t isam_cursor_prev(struct isam_cursor *p)
 status_t isam_cursor_get(
     struct isam_cursor *p,
     uint64_t *out_record_id,
-    void *dest,
-    size_t destsize,
-    size_t *out_record_len)
+    void *dest)
 {
     assert(p != NULL && p->file != NULL);
     assert(out_record_id != NULL);
     assert(dest != NULL);
-    assert(out_record_len != NULL);
 
     isam_env_clear_error(p->file->env);
     if (p->record_id == 0)
         return fail(ENODATA);
 
-    if (!isam_record_get(p->file, p->record_id, dest, destsize, out_record_len))
+    if (!isam_record_get(p->file, p->record_id, dest))
         return failure;
 
     *out_record_id = p->record_id;
