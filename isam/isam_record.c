@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Locate an existing slot without interpreting its state. */
 static status_t record_offset(const struct isam_file *p,
@@ -90,9 +91,28 @@ static status_t check_mutable_index(const struct isam_index_def *def)
     return success;
 }
 
-/* Zero expects absence for insert. Delete already checked the primary. */
+/* Zero expects absence. Existing keys must refer to the selected slot. */
+static status_t check_entry(const struct isam_tree *tree,
+    const unsigned char *key, uint64_t expected)
+{
+    assert(tree != NULL && key != NULL);
+
+    uint64_t found;
+    if (isam_tree_lookup(tree, key, ISAM_SEEK_EQ, &found)) {
+        if (!expected)
+            return fail(EEXIST);
+
+        return found == expected ? success : fail(EIO);
+    }
+
+    if (errno != ENOENT || isam_io_pending() != NULL)
+        return failure;
+
+    return expected ? fail(EIO) : success;
+}
+
 static status_t check_keys(const struct isam_file *p, const void *src,
-    uint64_t expected)
+    uint64_t expected, const void *replacement)
 {
     assert(p != NULL && p->indexed && p->schema != NULL);
     assert(src != NULL);
@@ -106,7 +126,9 @@ static status_t check_keys(const struct isam_file *p, const void *src,
     if (header.record_len != p->record_len)
         return fail(EIO);
 
-    uint32_t first = expected ? ISAM_INDEX_PRIMARY + 1 : ISAM_INDEX_PRIMARY;
+    /* Delete has already checked the primary. */
+    uint32_t first = expected && !replacement
+        ? ISAM_INDEX_PRIMARY + 1 : ISAM_INDEX_PRIMARY;
     for (uint32_t id = first; id <= ISAM_MAX_INDEXES; id++) {
         const struct isam_index_def *def = isam_schema_get_index(p->schema, id);
         if (!def)
@@ -122,30 +144,35 @@ static status_t check_keys(const struct isam_file *p, const void *src,
         struct isam_tree tree = {
             ops, p->idx_fd, p->schema, id, npages, header.roots[id - 1]
         };
-        uint64_t found;
-        if (isam_tree_lookup(&tree, key, ISAM_SEEK_EQ, &found)) {
-            if (!expected)
-                return fail(EEXIST);
+        if (!check_entry(&tree, key, expected))
+            return failure;
 
-            if (found != expected)
-                return fail(EIO);
-        } else {
-            if (errno != ENOENT || isam_io_pending() != NULL)
-                return failure;
+        if (!replacement)
+            continue;
 
-            if (expected)
-                return fail(EIO);
-        }
+        unsigned char next[240];
+        if (!isam_key_extract(def, replacement, p->record_len, next, sizeof next))
+            return failure;
+
+        if (!memcmp(key, next, isam_index_def_get_key_len(def)))
+            continue;
+
+        if (id == ISAM_INDEX_PRIMARY)
+            return fail(EINVAL);
+
+        if (!check_entry(&tree, next, 0))
+            return failure;
     }
 
     return success;
 }
 
-static status_t change_keys(const struct isam_file *p, const void *src,
-    uint64_t record_id, bool remove)
+/* NULL before insert or after delete. Update moves only changed keys. */
+static status_t change_keys(const struct isam_file *p, const void *before,
+    const void *after, uint64_t record_id)
 {
     assert(p != NULL && p->indexed && p->schema != NULL);
-    assert(src != NULL && record_id > 0);
+    assert((before || after) && record_id > 0);
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
@@ -153,14 +180,20 @@ static status_t change_keys(const struct isam_file *p, const void *src,
         if (!def)
             continue;
 
-        unsigned char key[240];
-        if (!isam_key_extract(def, src, p->record_len, key, sizeof key))
+        unsigned char old[240], next[240];
+        if (before && !isam_key_extract(def, before, p->record_len, old, sizeof old))
             return failure;
 
-        status_t result = remove
-            ? isam_tree_remove(ops, p->idx_fd, p->schema, id, key, record_id)
-            : isam_tree_insert(ops, p->idx_fd, p->schema, id, key, record_id);
-        if (!result)
+        if (after && !isam_key_extract(def, after, p->record_len, next, sizeof next))
+            return failure;
+
+        if (before && after && !memcmp(old, next, isam_index_def_get_key_len(def)))
+            continue;
+
+        if (before && !isam_tree_remove(ops, p->idx_fd, p->schema, id, old, record_id))
+            return failure;
+
+        if (after && !isam_tree_insert(ops, p->idx_fd, p->schema, id, next, record_id))
             return failure;
     }
 
@@ -179,7 +212,7 @@ static status_t insert_locked(
     assert(src != NULL);
     assert(out_record_id != NULL);
 
-    if (p->indexed && !check_keys(p, src, 0))
+    if (p->indexed && !check_keys(p, src, 0, NULL))
         return failure;
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
@@ -212,7 +245,7 @@ static status_t insert_locked(
             return failure;
     }
 
-    if (p->indexed && !change_keys(p, src, id, false))
+    if (p->indexed && !change_keys(p, NULL, src, id))
         return failure;
 
     *out_record_id = id;
@@ -379,9 +412,6 @@ static status_t update_locked(
     assert(p->record_len > 0);
     assert(src != NULL);
 
-    if (p->indexed)
-        return fail(ENOTSUP);
-
     off_t offset;
     uint64_t nslots;
     if (!record_offset(p, record_id, &offset, &nslots))
@@ -392,23 +422,6 @@ static status_t update_locked(
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     return isam_io_write_exact(ops, p->dat_fd, offset + 1, src, p->record_len);
-}
-
-status_t isam_record_update(
-    struct isam_file *p,
-    uint64_t record_id,
-    const void *src)
-{
-    assert(p != NULL);
-    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
-    assert(p->env != NULL);
-    assert(p->record_len > 0);
-    assert(src != NULL);
-
-    if (!isam_file_write_lock(p))
-        return failure;
-
-    return isam_file_write_unlock(p, update_locked(p, record_id, src));
 }
 
 static status_t delete_locked(
@@ -431,7 +444,7 @@ static status_t delete_locked(
     if (!check_live_slot(p, offset))
         return failure;
 
-    if (original && !change_keys(p, original, record_id, true))
+    if (original && !change_keys(p, original, NULL, record_id))
         return failure;
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
@@ -457,13 +470,12 @@ status_t isam_record_delete(
     return isam_file_write_unlock(p, delete_locked(p, record_id, NULL));
 }
 
-static status_t delete_key_locked(struct isam_file *p, const void *record)
+/* A zero slot selects by primary. The caller holds the pair write lock. */
+static status_t modify_indexed(struct isam_file *p, uint64_t id,
+    const void *record, bool remove)
 {
     assert(p != NULL && p->schema != NULL && p->record_len > 0);
     assert(record != NULL);
-
-    if (!isam_schema_get_index(p->schema, ISAM_INDEX_PRIMARY))
-        return fail(EINVAL);
 
     for (uint32_t i = ISAM_INDEX_PRIMARY; i <= ISAM_MAX_INDEXES; i++) {
         const struct isam_index_def *def = isam_schema_get_index(p->schema, i);
@@ -471,15 +483,30 @@ static status_t delete_key_locked(struct isam_file *p, const void *record)
             return failure;
     }
 
+    if (!isam_schema_get_index(p->schema, ISAM_INDEX_PRIMARY))
+        return fail(EINVAL);
+
     void *original = malloc(p->record_len);
     if (!original)
         return failure;
 
-    uint64_t id;
-    status_t result = failure;
-    if (find_locked(p, ISAM_INDEX_PRIMARY, record, original, &id) &&
-        check_keys(p, original, id))
+    status_t result = id ? get_locked(p, id, original)
+        : find_locked(p, ISAM_INDEX_PRIMARY, record, original, &id);
+    if (result)
+        result = check_keys(p, original, id, remove ? NULL : record);
+
+    if (result && remove) {
         result = delete_locked(p, id, original);
+    } else if (result) {
+        off_t offset;
+        const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+        if (!isam_dat_slot_offset(id, p->record_len, &offset) ||
+            !change_keys(p, original, record, id))
+            result = failure;
+        else
+            result = isam_io_write_exact(ops, p->dat_fd, offset + 1,
+                record, p->record_len);
+    }
 
     int cause = errno;
     free(original);
@@ -496,5 +523,42 @@ status_t isam_record_delete_key(struct isam_file *p, const void *record)
     if (!isam_file_write_lock(p))
         return failure;
 
-    return isam_file_write_unlock(p, delete_key_locked(p, record));
+    return isam_file_write_unlock(p, modify_indexed(p, 0, record, true));
+}
+
+status_t isam_record_update(
+    struct isam_file *p,
+    uint64_t record_id,
+    const void *src)
+{
+    assert(p != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(p->env != NULL);
+    assert(p->record_len > 0);
+    assert(src != NULL);
+
+    if (!isam_file_write_lock(p))
+        return failure;
+
+    status_t result;
+    if (!p->indexed)
+        result = update_locked(p, record_id, src);
+    else if (!record_id)
+        result = fail(ENOENT);
+    else
+        result = modify_indexed(p, record_id, src, false);
+
+    return isam_file_write_unlock(p, result);
+}
+
+status_t isam_record_update_key(struct isam_file *p, const void *record)
+{
+    assert(p != NULL && p->env != NULL && p->schema != NULL);
+    assert(p->dat_fd >= 0 && p->idx_fd >= 0);
+    assert(record != NULL);
+
+    if (!isam_file_write_lock(p))
+        return failure;
+
+    return isam_file_write_unlock(p, modify_indexed(p, 0, record, false));
 }

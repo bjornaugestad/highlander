@@ -265,7 +265,7 @@ status_t isam_set_unique(struct isam_file *p, uint64_t first);
 /* Record IDs may be reused after deletion. Indexed insert requires
  * all indexes to be unique and each key to fit in 240 bytes. Return
  * EEXIST before writing for a duplicate, E2BIG for a wider key.
- * Duplicate-enabled indexes and indexed update or slot delete remain
+ * Duplicate-enabled indexes and indexed slot delete remain
  * unsupported (ENOTSUP). Physical reads remain available. */
 /*
  * All fixed-length transfers use the open file record size. The caller
@@ -321,13 +321,20 @@ status_t isam_tx_record_get(
 /*
  * Replace the payload of an existing fixed-length record in an open file.
  * Return ENOENT for an absent or deleted ID and EIO for invalid geometry
- * or slot state. The ID, file size and slot state are unchanged. An I/O
+ * or slot state. Indexed files require a unique primary. A different
+ * primary in the replacement gives EINVAL. The slot stays live and
+ * the data file keeps its size. Index trees can grow or shrink. An I/O
  * failure may leave the payload partly modified. No rollback is supported.
  */
 status_t isam_record_update(
     struct isam_file *p,
     uint64_t record_id,
     const void *src);
+
+/* Select by the complete primary in the replacement. A missing row
+ * gives ENOENT. Indexed updates require a primary and unique indexes
+ * of up to 240 bytes. Conflicts give EEXIST before writing. */
+status_t isam_record_update_key(struct isam_file *p, const void *record);
 
 status_t isam_tx_record_update(
     struct isam_txn *p,

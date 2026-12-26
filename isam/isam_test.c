@@ -4236,6 +4236,100 @@ static void check_deleted_anchor(struct isam_file *file, struct isam_file *other
         isam_cursor_close(pending), "close delete cursors");
 }
 
+static void check_key_update(void)
+{
+    static const struct isam_table_spec spec = {
+        .name = "users", .min_len = 4, .max_len = 4,
+        .indexes = {
+            [1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .part_len = 1, .key_type = ISAM_KEY_BYTES
+            }}},
+            [2] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .record_offset = 1, .part_len = 1, .key_type = ISAM_KEY_BYTES
+            }}},
+            [64] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .record_offset = 2, .part_len = 1, .key_type = ISAM_KEY_BYTES
+            }}}
+        }
+    };
+    char dir[] = "./isam-update-key-XXXXXX", base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "update directory");
+    snprintf(base, sizeof base, "%s/users", dir);
+    snprintf(dat, sizeof dat, "%s/users.dat", dir);
+    snprintf(idx, sizeof idx, "%s/users.idx", dir);
+    struct isam_env *env = isam_env_new();
+    struct insert_fixture io = { .max_write = 997 };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.context = &io;
+    ops.read_at = update_fixture_read;
+    ops.write_at = insert_fixture_write;
+    check(env != NULL, "update environment");
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_bind(env, dir) == success, "bind update environment");
+
+    const size_t page = ISAM_IDX_PAGE_SIZE;
+    const size_t budgets[] = { SIZE_MAX, 0, 7, page + 7, 2 * page + 7,
+        3 * page + 7, 4 * page, 4 * page + 2 };
+    for (size_t i = 0; i < sizeof budgets / sizeof budgets[0]; i++) {
+        io.budget = SIZE_MAX;
+        struct isam_file *file = isam_file_build_from_spec(env, &spec);
+        struct isam_file *other = isam_file_open(env, spec.name);
+        uint64_t slot;
+        char row[4] = { '2', 'b', 'y', '+' };
+        check(file && other && isam_record_insert(file, "1ax+", &slot) &&
+            isam_record_insert(file, row, &slot) &&
+            isam_record_insert(file, "3cz+", &slot), "seed update pair");
+        size_t writes = io.writes;
+        io.read_error = EACCES;
+        check(!isam_record_update_key(file, row) && errno == EACCES,
+            "propagate update read error");
+        io.read_error = 0;
+        check(!isam_record_update_key(file, "4dw-") && errno == ENOENT &&
+            !isam_record_update(file, 2, "1dw-") && errno == EINVAL &&
+            !isam_record_update_key(file, "2dx-") && errno == EEXIST &&
+            io.writes == writes && isam_record_get(other, 2, row) &&
+            !memcmp(row, "2by+", 4), "reject before any update write");
+        io.budget = budgets[i];
+        if (!i) {
+            struct isam_cursor *c = isam_cursor_open(other, 2);
+            check(c && isam_cursor_read(c, row, &slot, ISAM_EQ) && slot == 2 &&
+                isam_record_update(file, slot, "2by-") && io.writes == writes + 1 &&
+                isam_cursor_read(c, row, NULL, ISAM_CURR) && row[3] == '-',
+                "payload only writes once");
+            check(isam_record_update_key(file, "2dw+") &&
+                !isam_cursor_read(c, row, NULL, ISAM_CURR) && errno == ENOENT &&
+                isam_cursor_read(c, row, &slot, ISAM_NEXT) && slot == 3 &&
+                isam_cursor_read(c, row, &slot, ISAM_NEXT) && slot == 2 &&
+                !memcmp(row, "2dw+", 4) && isam_cursor_close(c),
+                "resume after moving two keys");
+            memcpy(row, "2by?", 4);
+            check(!isam_record_find(other, 2, row, &slot) && errno == ENOENT &&
+                !isam_record_find(other, 64, row, &slot) && errno == ENOENT,
+                "old secondary keys removed");
+        } else {
+            check(!isam_record_update_key(file, "2dw+") && errno == ENOSPC &&
+                io.budget == 0 && !isam_record_get(other, 1, row) && errno == EIO &&
+                !isam_record_update_key(file, row) && errno == EIO,
+                "stop both handles after failed update");
+        }
+
+        check(isam_file_close(other) && isam_file_close(file), "close update pair");
+        if (!i) {
+            struct isam_check_error error;
+            file = isam_file_open(env, spec.name);
+            memcpy(row, "??w+", 4);
+            check(file && isam_record_find(file, 64, row, &slot) && slot == 2 &&
+                !memcmp(row, "2dw+", 4) && isam_file_close(file) &&
+                isam_check_pair(&ops, base, &error), "reopen moved keys");
+        }
+
+        check(!unlink(dat) && !unlink(idx), "discard update fixture");
+    }
+
+    check(isam_env_unbind(env) && !rmdir(dir), "close update directory");
+    isam_env_free(env);
+}
+
 static void check_key_delete(void)
 {
     static const struct isam_table_spec spec = {
@@ -4352,9 +4446,11 @@ static void check_vote_insert(void)
     vote[1] = 'c';
     check(!isam_record_find(file, 1, vote, &slot) && errno == ENOENT &&
         slot == 1 && !memcmp(vote, "cc+", 3), "missing composite pair");
-    check(!isam_record_update(file, 1, "ab-") && errno == ENOTSUP &&
-        !isam_record_delete(file, 1) && errno == ENOTSUP,
-        "keep indexed update and slot delete disabled");
+    check(!isam_record_delete(file, 1) && errno == ENOTSUP,
+        "keep indexed slot delete disabled");
+    check(!isam_record_update(file, 1, "ax-") && errno == EINVAL &&
+        isam_record_update_key(file, "ab-") && isam_record_get(file, 1, vote) &&
+        !memcmp(vote, "ab-", 3), "keep composite primary stable");
     check(isam_record_delete_key(file, "ab?") &&
         !isam_record_delete_key(file, "ab+") && errno == ENOENT,
         "delete by composite primary ignores payload");
@@ -4369,6 +4465,8 @@ static void check_vote_insert(void)
     struct isam_table_spec secondary = votes;
     secondary.indexes[1] = (struct isam_index_spec){0};
     file = isam_file_build_from_spec(env, &secondary);
+    check(file && !isam_record_update_key(file, "ab+") && errno == EINVAL,
+        "update needs a primary");
     check(file && !isam_record_delete_key(file, "ab+") && errno == EINVAL,
         "delete needs a primary");
     check(file && isam_record_insert(file, "ab+", &slot) &&
@@ -4496,6 +4594,23 @@ static void check_unique_insert(void)
             "grow both trees through separate handles");
     }
 
+    /* Move a descending run across leaf boundaries and back. */
+    for (uint64_t i = 4; i <= 620; i++) {
+        row = (struct user){ .id = 1000 - i };
+        snprintf(row.name, sizeof row.name, "alias-%04u", (unsigned)i);
+        check(isam_record_update_key(other, &row) &&
+            isam_record_find(file, 64, &row, &slot) && slot == i &&
+            row.id == 1000 - i, "move secondary across leaves");
+    }
+
+    for (uint64_t i = 620; i >= 4; i--) {
+        row = (struct user){ .id = 1000 - i };
+        snprintf(row.name, sizeof row.name, "user-%04u", (unsigned)i);
+        check(isam_record_update(file, i, &row) &&
+            isam_record_find(other, 64, &row, &slot) && slot == i,
+            "restore secondary by slot");
+    }
+
     size_t writes_before = fixture.writes;
     slot = 999;
     fixture.read_error = EACCES;
@@ -4601,6 +4716,8 @@ static void check_unique_insert(void)
     check(isam_env_unbind(env) && isam_env_bind_readonly(env, dir),
         "reopen users read-only");
     file = isam_file_open(env, "users");
+    check(file && !isam_record_update_key(file, &row) && errno == EROFS,
+        "read-only key update");
     check(file && !isam_record_delete_key(file, &row) && errno == EROFS,
         "read-only key delete");
     by_name = isam_cursor_open(file, 64);
@@ -4636,6 +4753,8 @@ static void check_unique_insert(void)
     check(by_name && !isam_cursor_read(by_name, &row, &slot, ISAM_LAST) &&
         errno == EIO && slot == 888 && isam_cursor_close(by_name), "stale cursor hit");
     row = (struct user){ .id = 1 };
+    check(!isam_record_update_key(file, &row) && errno == EIO &&
+        fixture.writes == writes_before, "reject stale secondary on update");
     check(!isam_record_delete_key(file, &row) && errno == EIO &&
         fixture.writes == writes_before, "reject stale secondary before writes");
     row = (struct user){ .name = "boa" };
@@ -5165,6 +5284,7 @@ int main(int argc, char *argv[])
     check_prefix_runs();
     check_vote_insert();
     check_key_delete();
+    check_key_update();
     check_table_spec();
     check_stored_definitions(argv[0]);
     check_schema_indexes();

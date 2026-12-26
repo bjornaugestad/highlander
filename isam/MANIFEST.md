@@ -2,7 +2,11 @@
 
 ## Start here
 
-**Current:** 0052f. isam_record_delete_key selects the current row
+**Current:** 0052g. Use isam_record_update_key with the complete
+replacement or isam_record_update with the slot and matching primary.
+The library maintains all unique indexes. See HI-API-011.
+
+0052f: isam_record_delete_key selects the current row
 by primary key and removes all its unique index entries under one
 write lock. Indexed CURR reports ENOENT for a missing key or changed
 slot. NEXT and PREV can continue. See HI-API-010.
@@ -23,7 +27,7 @@ Run make castle-bravo-index for the indexed phase alone. BRAVO_ROWS
 defaults to 4096 (even, 512 to 1000000). Two writers and six readers
 race public inserts, exact finds and cursor reads. MT_SEED defaults
 to 42. Use zero for the original ordered input. The normal suite uses
-512 shuffled rows. Indexed updates remain pending.
+512 shuffled rows.
 
 make castle-bravo runs the indexed phase followed by 0052c3.
 The physical test defaults to 100000 rounds. Set BRAVO_ROUNDS and
@@ -319,7 +323,7 @@ Create persists complete definitions in .dat. Open reconstructs the
 schema. Borrow it with isam_file_get_schema() until the file becomes
 closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
 validate DEF-1. Indexed insert supports unique keys up to 240 bytes.
-Indexed update, indexed deletion by slot and mutations on duplicate indexes
+Indexed deletion by slot and mutations on duplicate indexes
 return ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions remain
 ENOSYS stubs. isam_check(env, path) checks one physical

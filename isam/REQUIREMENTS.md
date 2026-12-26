@@ -185,8 +185,8 @@ from isrewrec because Beep references stable application keys.
 Reject a unique collision on the last index before changing anything.
 Test: Repeat after reopen and slot reuse. Compare every ordered
 sequence with live records and run bcheck. See HI-KEY-008.
-Status: Unique indexes support insert and primary-key deletion.
-Indexed update and physical deletion by slot still return ENOTSUP.
+Status: Insert supports unique indexes. Indexed update and keyed
+delete also require a primary. Indexed slot delete returns ENOTSUP.
 
 ### HI-IDX-005 — stop ordinary access after possible corruption
 
@@ -1057,7 +1057,7 @@ primary and secondary-only cases. Check failed writes and cleanup,
 corrupt definitions, the reserved tail and retry after failed open.
 Both checkers must reject malformed definitions with EIO.
 
-Indexed update, indexed deletion by slot and mutations on duplicate indexes
+Indexed deletion by slot and mutations on duplicate indexes
 return ENOTSUP without writes or a published ID. For unique indexes,
 reject duplicate keys with EEXIST before writing. Keep the file
 usable. Application IDs remain independent.
@@ -1755,3 +1755,14 @@ discarding the logical anchor. NEXT and PREV resume strictly beyond
 it, also if the pending hit disappears after start. Test reuse at
 a different slot and document indistinguishable same-key, same-slot
 reuse. No identity guarantee spans calls.
+
+### HI-API-011 Update by primary key (0052g)
+
+Apply HI-IDX-004 to fixed records with a unique primary and unique
+secondaries of at most 240 bytes each. Supply the whole new record.
+Test a missing primary definition (EINVAL), missing key (ENOENT),
+a changed composite primary by slot (EINVAL), a conflict on index 64
+(EEXIST) and stale secondary entries (EIO). Expect zero writes.
+Check a payload-only update writes no index pages. Observe movement
+through independent handles, CURR and NEXT. Reopen and check the pair.
+Inject failures during removal, insertion and data replacement.

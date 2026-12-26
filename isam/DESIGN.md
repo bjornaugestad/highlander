@@ -3204,3 +3204,24 @@ no lock across calls. Preserve the selected key as a movement anchor
 when the current pair disappears. A pending NEXT or PREV skips a
 missing or replaced pair. The new occupant can still be observed if
 both key and slot match. Use permanent application keys for identity.
+
+### Indexed update (0052g)
+
+C-ISAM 7.2 isrewrite (8-56) selects by the unique primary in the
+replacement. It maintains secondary keys and leaves the current
+position alone. isrewrec (8-55) selects by record number and allows
+primary changes. Presumably the separate selector makes that possible.
+The manual does not specify the order of page writes.
+
+Follow isrewrite with isam_record_update_key. A different primary
+selects a different row. For isam_record_update on indexed files,
+require a primary and compare its bytes with the stored primary
+before writing (HI-IDX-004). This keeps Beep references stable and
+rejects stale slots with a different owner. Neither call detects
+reuse of the same primary or concurrent edits to non-key fields.
+
+Hold the pair write lock through validation and publication. Verify
+old entries and check every changed key for conflicts before writing.
+Move only changed secondary entries, then replace the payload. Keep
+cursor anchors as in 0052f. No disk layout change. The lock excludes
+other workers during the call. It cannot undo partial writes (0051m).

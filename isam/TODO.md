@@ -408,9 +408,10 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0052f: Delete by primary key with isam_record_delete_key.
       See check_key_delete, check_deleted_anchor and check_stale_delete.
       Test contraction and reuse in check_prefix_runs.
-- [ ] 0052: Complete automatic index maintenance (HI-IDX-004).
-      Reject primary changes before writing. Test changing a unique
-      secondary, unchanged keys and conflicts on the last index.
+- [x] 0052g: Update unique indexes by primary or verified slot.
+      See check_key_update, check_unique_insert, check_vote_insert
+      and check_stale_delete for movement, conflicts and slot reuse.
+- [ ] 0052: Complete duplicate index maintenance (HI-IDX-004).
       Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
       and undo information before deletion. Remove only the matching

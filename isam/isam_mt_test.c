@@ -780,6 +780,8 @@ static void check_stale_delete(struct isam_env *env)
     CHECK(isam_record_find(file, 1, row, &slot) && slot == 1);
     meet(&writer);
     meet(&writer);
+    CHECK(!isam_record_update(file, slot, row) && errno == EINVAL);
+    CHECK(!isam_record_update_key(file, row) && errno == ENOENT);
     CHECK(!isam_record_delete_key(file, row) && errno == ENOENT);
     CHECK(!memcmp(row, "42aa", 4));
     CHECK(!isam_record_find(file, 64, row, &slot) && errno == ENOENT);
