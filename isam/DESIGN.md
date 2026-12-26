@@ -3046,3 +3046,21 @@ from the original. This is a position, not a snapshot or a row version.
 A combined move and read could save a call and close the interval
 between positioning and fetching. Defer it until we review a real
 scan loop. No transaction locks, on-disk changes or recovery changes.
+
+## Physical cursor reads (0052c2)
+
+Supersede the physical movement API of 0033 and the separate get
+proposal in 0052c. C-ISAM 7.2 (1-28, 8-46 to 8-48) lets a caller
+reverse direction on each read. isstart (8-61 to 8-62) selects a
+starting position without returning a payload. The first CURR or
+NEXT can fetch it. Extend this to PREV for symmetric reverse loops.
+Opening alone has no start position. Use read FIRST or LAST to
+fetch immediately. Neither exhaustion nor restart requires close.
+
+Use one pair latch for selection and payload. A physical position
+consists of a slot and a pending bit. If a pending slot was deleted,
+NEXT or PREV continues in the requested direction. CURR still
+reports a missing slot. Reuse exposes its new occupant as before.
+Publish only after a complete read. Keep explicit worker cursors
+and an optional slot output instead of a global isrecnum. Indexed
+start and read modes remain separate work.

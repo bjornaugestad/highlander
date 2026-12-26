@@ -23,8 +23,7 @@ void isam_cursor_free(struct isam_cursor *p);
 status_t isam_cursor_bind(
     struct isam_cursor *p,
     struct isam_file *file,
-    uint32_t index_id,
-    uint32_t order);
+    uint32_t index_id);
 status_t isam_cursor_unbind(struct isam_cursor *p);
 
 #endif

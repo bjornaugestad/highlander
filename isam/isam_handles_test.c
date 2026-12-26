@@ -58,12 +58,11 @@ static void check_aliases(struct isam_env *env)
     CHECK(isam_file_bind(a, env, "alias"));
     CHECK(isam_file_bind(b, env, "a"));
     const struct isam_schema *schema = isam_file_get_schema(a);
-    CHECK(isam_cursor_bind(cursor, a, ISAM_INDEX_PHYSICAL,
-        ISAM_CURSOR_ASCENDING));
+    CHECK(isam_cursor_bind(cursor, a, ISAM_INDEX_PHYSICAL));
     CHECK(!isam_file_unbind(a) && errno == EBUSY);
     CHECK(isam_file_unbind(b));
     CHECK(isam_schema_get_min_len(schema) == 4);
-    CHECK(!isam_cursor_first(cursor) && errno == ENOENT);
+    CHECK(!isam_cursor_start(cursor, NULL, 0, ISAM_FIRST) && errno == ENOENT);
     CHECK(isam_cursor_unbind(cursor));
     CHECK(isam_file_unbind(a));
     isam_cursor_free(cursor);
@@ -368,10 +367,9 @@ static void check_readers(const char *program, struct isam_schema *schema)
     char buf[4];
     CHECK(isam_record_get(other, 1, buf));
     CHECK(memcmp(buf, "test", 4) == 0);
-    CHECK(isam_cursor_bind(cursor, other, ISAM_INDEX_PHYSICAL,
-        ISAM_CURSOR_ASCENDING));
-    CHECK(isam_cursor_first(cursor));
-    CHECK(isam_cursor_get(cursor, &id, buf));
+    CHECK(isam_cursor_bind(cursor, other, ISAM_INDEX_PHYSICAL));
+    CHECK(isam_cursor_start(cursor, NULL, 0, ISAM_FIRST));
+    CHECK(isam_cursor_read(cursor, buf, &id, ISAM_CURR));
     CHECK(id == 1 && memcmp(buf, "test", 4) == 0);
     CHECK(isam_cursor_unbind(cursor));
     CHECK(isam_file_unbind(other) && isam_env_unbind(b));

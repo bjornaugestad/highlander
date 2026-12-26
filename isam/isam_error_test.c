@@ -302,13 +302,12 @@ int main(void)
     uint64_t id;
     CHECK(isam_record_insert(b, "data", &id) && id == 1);
     struct isam_cursor *cursor = isam_cursor_new();
-    CHECK(cursor && isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL,
-        ISAM_CURSOR_ASCENDING));
+    CHECK(cursor && isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL));
     bad_read = b->dat_fd;
-    CHECK(!isam_cursor_first(cursor));
+    CHECK(!isam_cursor_start(cursor, NULL, 0, ISAM_FIRST));
     expect(env, EACCES, ISAM_IO_READ, ISAM_COMPONENT_DAT, ISAM_DAT_PREFIX_LEN);
     bad_read = -1;
-    CHECK(isam_cursor_first(cursor) && !isam_last_error(env));
+    CHECK(isam_cursor_start(cursor, NULL, 0, ISAM_FIRST) && !isam_last_error(env));
     CHECK(isam_cursor_unbind(cursor));
     isam_cursor_free(cursor);
 

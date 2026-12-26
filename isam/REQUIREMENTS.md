@@ -1651,3 +1651,25 @@ in CIS72-CUR-003 through 005 for comparison. These are planned tests.
    over (7, 10), (7, 30), (8, 1). Return (7, 30) and stop before
    emitting (8, 1). The caller checks user_id. Repeat with the last
    key of user 7 as the anchor. No prefix search is required.
+
+### HI-API-006 Physical cursor reads (0052c2)
+
+C-ISAM 7.2 isread (8-46 to 8-48), isstart (8-61 to 8-62).
+Replace separate movement and get for physical scans. Read and
+publish the slot under one pair read lock. Allow a NULL slot output.
+For two live slots 2 and 4 test every mode from each state below.
+A successful read leaves the cursor on the returned slot.
+
+| Before read | FIRST | LAST | CURR | NEXT | PREV |
+| --- | --- | --- | --- | --- | --- |
+| Open or exhausted | 2 | 4 | ENODATA | ENODATA | ENODATA |
+| Start FIRST | 2 | 4 | 2 | 2 | 2 |
+| Start LAST | 2 | 4 | 4 | 4 | 4 |
+| Read 2 | 2 | 4 | 2 | 4 | ENOENT |
+| Read 4 | 2 | 4 | 4 | ENOENT | 2 |
+
+Test failed payload transfer before publication, retry, reversal,
+holes, reuse, early close and restart without closing. A deleted
+current slot gives ENOENT on CURR but remains a physical anchor.
+After a clean scan boundary, clear the position. I/O failures
+preserve the position, pending state and caller's slot output.

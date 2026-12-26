@@ -40,6 +40,7 @@ struct worker {
     pthread_t thread;
     _Atomic size_t progress;
     struct jitter jitter;
+    size_t scanned;
 #ifdef ISAM_PROFILE
     struct profile profile;
 #endif
@@ -334,23 +335,19 @@ static void scan(struct worker *p, size_t t)
 
     mark(p, t, SCAN);
     struct isam_cursor *cursor = isam_cursor_open(p->file[t],
-        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
+        ISAM_INDEX_PHYSICAL);
     CHECK(cursor != NULL);
-    CHECK(isam_cursor_first(cursor));
     unsigned char data[MAX_BYTES], expected[MAX_BYTES];
     uint64_t id;
-    CHECK(isam_cursor_get(cursor, &id, data));
+    CHECK(isam_cursor_read(cursor, data, &id, ISAM_FIRST));
     sentinel(t, expected);
     CHECK(id == 1 && memcmp(data, expected, bytes[t]) == 0);
-    while (isam_cursor_next(cursor)) {
-        uint64_t next;
-        if (!isam_cursor_get(cursor, &next, data)) {
-            CHECK(errno == ENOENT);
-            continue;
-        }
-
+    p->scanned++;
+    uint64_t next;
+    while (isam_cursor_read(cursor, data, &next, ISAM_NEXT)) {
         CHECK(next > id && next <= WRITERS + 1);
         id = next;
+        p->scanned++;
     }
 
     CHECK(errno == ENOENT);
@@ -443,10 +440,10 @@ static void verify(size_t t)
     CHECK(isam_record_get(file, 1, data));
     CHECK(memcmp(data, expected, bytes[t]) == 0);
     struct isam_cursor *cursor = isam_cursor_open(file,
-        ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
+        ISAM_INDEX_PHYSICAL);
     CHECK(cursor != NULL);
-    CHECK(isam_cursor_first(cursor));
-    CHECK(!isam_cursor_next(cursor) && errno == ENOENT);
+    CHECK(isam_cursor_read(cursor, data, NULL, ISAM_FIRST));
+    CHECK(!isam_cursor_read(cursor, data, NULL, ISAM_NEXT) && errno == ENOENT);
     CHECK(isam_cursor_close(cursor));
     CHECK(isam_file_close(file));
     strcpy(path + n, ".dat");
@@ -547,7 +544,8 @@ int main(int argc, char **argv)
     CHECK(summary.item[PROFILE_SYNC].calls == ids);
     CHECK(summary.item[HOLD_OPEN].calls == rounds);
     CHECK(summary.item[HOLD_ID].calls == ids);
-    CHECK(summary.item[HOLD_CURSOR].calls >= 3 * rounds);
+    /* One latch per row, plus the final EOF read of each scan. */
+    CHECK(summary.item[HOLD_CURSOR].calls == workers[SCANNER].scanned + rounds);
     CHECK(summary.item[HOLD_GET].calls == 28 * rounds);
     CHECK(summary.item[HOLD_INSERT].calls == 14 * rounds);
     CHECK(summary.item[HOLD_UPDATE].calls == 14 * rounds);

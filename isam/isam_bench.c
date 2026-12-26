@@ -61,33 +61,31 @@ static void report(size_t len, const char *name, unsigned holes,
 }
 
 static void scan(struct isam_file *p, size_t len, uint32_t count,
-    unsigned holes, uint32_t order)
+    unsigned holes, bool ascending)
 {
     assert(p != NULL && len >= 4 && len <= 4096);
     assert(count > 0 && holes < 100);
 
-    struct isam_cursor *cursor = isam_cursor_open(p, ISAM_INDEX_PHYSICAL, order);
+    struct isam_cursor *cursor = isam_cursor_open(p, ISAM_INDEX_PHYSICAL);
     if (cursor == NULL)
         die("cursor open");
 
     unsigned char record[4096];
     uint32_t live = 0;
-    int ascending = order == ISAM_CURSOR_ASCENDING;
     uint64_t previous = ascending ? 0 : UINT64_MAX;
     double start = now();
-    status_t result = isam_cursor_first(cursor);
+    uint64_t id;
+    status_t result = isam_cursor_read(cursor, record, &id,
+        ascending ? ISAM_FIRST : ISAM_LAST);
     while (result) {
-        uint64_t id;
-        if (!isam_cursor_get(cursor, &id, record))
-            die("cursor get");
-
         verify(id > 0 && id <= count &&
             (ascending ? id > previous : id < previous) &&
             ((id - 1) * 37) % 100 >= holes && record[0] == 3,
             "cursor position or payload");
         previous = id;
         live++;
-        result = isam_cursor_next(cursor);
+        result = isam_cursor_read(cursor, record, &id,
+            ascending ? ISAM_NEXT : ISAM_PREV);
     }
 
     if (errno != ENOENT)
@@ -250,8 +248,8 @@ static void benchmark(const char *program,
                 die("prepare sparse scan");
         }
 
-        scan(file, len, count, holes, ISAM_CURSOR_ASCENDING);
-        scan(file, len, count, holes, ISAM_CURSOR_DESCENDING);
+        scan(file, len, count, holes, true);
+        scan(file, len, count, holes, false);
         previous = holes;
     }
 

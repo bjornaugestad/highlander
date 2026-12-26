@@ -68,8 +68,9 @@ const struct isam_error *isam_last_error(const struct isam_env *p);
 #define ISAM_TXN_READ           UINT32_C(1)
 #define ISAM_TXN_WRITE          UINT32_C(2)
 
-#define ISAM_CURSOR_ASCENDING   UINT32_C(1)
-#define ISAM_CURSOR_DESCENDING  UINT32_C(2)
+enum isam_mode {
+    ISAM_FIRST, ISAM_LAST, ISAM_CURR, ISAM_NEXT, ISAM_PREV
+};
 
 enum isam_seek {
     ISAM_EQ, ISAM_GT, ISAM_GE, ISAM_LT, ISAM_LE
@@ -346,37 +347,35 @@ status_t isam_tx_record_delete(
     struct isam_file *file,
     uint64_t record_id);
 
-/* Ordinary cursors do not require an explicit transaction. */
-/* Open returns NULL on error. A cursor borrows the file until close.
- * Only ISAM_INDEX_PHYSICAL is supported. Other indexes give ENOTSUP.
- * Cursors are worker-local and start without a position. */
+/* A worker owns its cursor. Only physical order is supported so far.
+ * Open borrows the file until close and starts without a position. */
 struct isam_cursor *isam_cursor_open(
     struct isam_file *file,
-    uint32_t index_id,
-    uint32_t order);
+    uint32_t index_id);
 
-/* Key searches are not implemented (ENOSYS). */
-status_t isam_cursor_find(
+/* Position without fetching a payload. FIRST and LAST ignore record
+ * and keylen. Pass NULL and zero. Other modes return ENOTSUP.
+ * The first CURR, NEXT or PREV reads the selected live slot. */
+status_t isam_cursor_start(
     struct isam_cursor *p,
-    const void *key,
+    const void *record,
     size_t keylen,
-    enum isam_seek seek);
+    enum isam_mode mode);
 
-/* Move among live slots in the selected order. Exhaustion clears the
- * position (ENOENT). Other errors preserve it. Without a position,
- * next, prev and get fail with ENODATA. */
-status_t isam_cursor_first(struct isam_cursor *p);
-status_t isam_cursor_last(struct isam_cursor *p);
-status_t isam_cursor_next(struct isam_cursor *p);
-status_t isam_cursor_prev(struct isam_cursor *p);
-
-/* Read the current slot without moving. Deletion gives ENOENT until
- * reuse, when get returns the new occupant. out_record_id is
- * unchanged on failure. Buffer rules match isam_record_get(). */
-status_t isam_cursor_get(
+/* Select and read under one pair lock. FIRST and LAST restart at
+ * either end. NEXT and PREV move after the first read. CURR rereads
+ * the current slot. Unpositioned relative reads give ENODATA.
+ * Exhaustion gives ENOENT and clears the position. Deleted slots
+ * give ENOENT on CURR and remain anchors for movement. Reuse is
+ * visible between calls. I/O errors preserve the position.
+ * Supply a full record buffer. Discard its contents on read error.
+ * out_record_id may be NULL and is only written on success. */
+status_t isam_cursor_read(
     struct isam_cursor *p,
+    void *record,
     uint64_t *out_record_id,
-    void *dest);
+    enum isam_mode mode);
+
 
 /* Release the file reference. Close consumes the cursor. */
 status_t isam_cursor_close(struct isam_cursor *p);

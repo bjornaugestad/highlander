@@ -1,5 +1,8 @@
 # Public API review (0052c1)
 
+
+Historical review. 0052c2 implements physical start and combined read.
+For the accepted PREV rule see HI-API-006 in REQUIREMENTS.md.
 Baseline [0052c](https://github.com/bjornaugestad/highlander/commit/b8c1466867e9e4d62402d3918d104740f1165dcd).
 The last code change was 0052b. This is a review for discussion.
 It changes no functions, locking, file formats or recovery guarantees.

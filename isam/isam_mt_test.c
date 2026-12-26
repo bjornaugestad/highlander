@@ -306,10 +306,9 @@ static void compete(struct worker *p, struct isam_file *b,
     case SCAN: {
         struct isam_cursor *cursor = isam_cursor_new();
         CHECK(cursor != NULL);
-        CHECK(isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
-        CHECK(isam_cursor_first(cursor));
+        CHECK(isam_cursor_bind(cursor, b, ISAM_INDEX_PHYSICAL));
+        CHECK(isam_cursor_read(cursor, data, result, ISAM_FIRST));
         CHECK(waiting == NULL);
-        CHECK(isam_cursor_get(cursor, result, data));
         CHECK(*result == 1 && memcmp(data, "newbytes", sizeof data) == 0);
         CHECK(isam_cursor_unbind(cursor));
         isam_cursor_free(cursor);
@@ -484,7 +483,7 @@ static void put(struct participant *p, uint64_t id, int value)
 }
 
 static uint64_t fetch(struct isam_cursor *cursor, size_t bytes,
-    size_t version, bool allow_deleted)
+    size_t version, enum isam_mode mode)
 {
     assert(cursor != NULL && bytes > 0 && bytes <= MAX_BYTES);
     assert(version <= ROUNDS);
@@ -492,8 +491,8 @@ static uint64_t fetch(struct isam_cursor *cursor, size_t bytes,
     unsigned char data[MAX_BYTES], expected[MAX_BYTES];
     memset(data, 0, bytes);
     uint64_t id = UINT64_MAX;
-    if (!isam_cursor_get(cursor, &id, data)) {
-        CHECK(allow_deleted && errno == ENOENT);
+    if (!isam_cursor_read(cursor, data, &id, mode)) {
+        CHECK(errno == ENOENT);
         CHECK(id == UINT64_MAX);
         return 0;
     }
@@ -507,9 +506,8 @@ static uint64_t fetch(struct isam_cursor *cursor, size_t bytes,
 
 enum traversal { DELETING, GAP, APPENDING };
 
-/* One change can race a traversal. During delete, slot 2 can
- * disappear before positioning or between positioning and get.
- * During append, the new tail is optional. */
+/* A delete can remove slot 2 before a read. During append the
+ * new tail is optional. */
 static void walk(struct participant *p, struct isam_cursor *cursor,
     size_t round, enum traversal mode)
 {
@@ -521,15 +519,15 @@ static void walk(struct participant *p, struct isam_cursor *cursor,
     bool first = true;
     uint64_t tail = 3 + round;
     uint64_t expected = up ? 1 : tail;
-    CHECK(isam_cursor_first(cursor));
-    do {
-        uint64_t id = fetch(cursor, p->bytes, round + appending, mode == DELETING);
-        if (!appending && expected == 2) {
-            if (id == 0)
-                id = 2;
-            else if (mode == GAP || id != 2)
-                expected = up ? 3 : 1;
-        }
+    enum isam_mode step = up ? ISAM_NEXT : ISAM_PREV;
+    for (;;) {
+        enum isam_mode op = first ? (up ? ISAM_FIRST : ISAM_LAST) : step;
+        uint64_t id = fetch(cursor, p->bytes, round + appending, op);
+        if (id == 0)
+            break;
+
+        if (!appending && expected == 2 && (mode == GAP || id != 2))
+            expected = up ? 3 : 1;
 
         if (first && appending && !up && id == tail + 1)
             expected++;
@@ -537,12 +535,13 @@ static void walk(struct participant *p, struct isam_cursor *cursor,
         first = false;
         CHECK(id == expected && id > 0);
         expected = up ? id + 1 : id - 1;
-    } while (isam_cursor_next(cursor));
+    }
 
     CHECK(errno == ENOENT);
     CHECK(up ? (expected == tail + 1 || (appending && expected == tail + 2))
         : expected == 0);
-    CHECK(!isam_cursor_next(cursor) && errno == ENODATA);
+    unsigned char data[MAX_BYTES];
+    CHECK(!isam_cursor_read(cursor, data, NULL, step) && errno == ENODATA);
 }
 
 static struct isam_cursor *open_physical(struct participant *p)
@@ -551,8 +550,7 @@ static struct isam_cursor *open_physical(struct participant *p)
     assert(p->role == UP || p->role == DOWN);
 
     struct isam_cursor *cursor = isam_cursor_new();
-    uint32_t order = p->role == UP ? ISAM_CURSOR_ASCENDING : ISAM_CURSOR_DESCENDING;
-    CHECK(cursor && isam_cursor_bind(cursor, p->file, ISAM_INDEX_PHYSICAL, order));
+    CHECK(cursor && isam_cursor_bind(cursor, p->file, ISAM_INDEX_PHYSICAL));
     return cursor;
 }
 
@@ -566,12 +564,8 @@ static void *participate(void *arg)
     struct isam_cursor *scan = reader ? open_physical(p) : NULL;
     for (size_t i = 0; i < ROUNDS; i++) {
         if (reader) {
-            if (p->role == UP)
-                CHECK(isam_cursor_first(anchor) && isam_cursor_next(anchor));
-            else
-                CHECK(isam_cursor_last(anchor) && isam_cursor_prev(anchor));
-
-            CHECK(fetch(anchor, p->bytes, i, false) == 2);
+            CHECK(fetch(anchor, p->bytes, i, ISAM_FIRST) == 1);
+            CHECK(fetch(anchor, p->bytes, i, ISAM_NEXT) == 2);
         }
 
         phase(p->gate);
@@ -584,7 +578,7 @@ static void *participate(void *arg)
 
         phase(p->gate);
         if (reader) {
-            CHECK(fetch(anchor, p->bytes, i, true) == 0);
+            CHECK(fetch(anchor, p->bytes, i, ISAM_CURR) == 0);
             walk(p, scan, i, GAP);
         }
 
@@ -594,7 +588,7 @@ static void *participate(void *arg)
 
         phase(p->gate);
         if (reader) {
-            CHECK(fetch(anchor, p->bytes, i + 1, false) == 2);
+            CHECK(fetch(anchor, p->bytes, i + 1, ISAM_CURR) == 2);
             walk(p, scan, i, APPENDING);
         } else if (p->role == WRITER)
             put(p, 4 + i, 4 + (int)i);
@@ -659,14 +653,11 @@ static void check_workers(struct isam_env *env, size_t bytes)
     uint64_t next;
     CHECK(isam_unique_id(file, &next) && next == 4 * ROUNDS + 1);
     struct isam_cursor *cursor = open_physical(&workers[UP]);
-    CHECK(isam_cursor_first(cursor));
-    CHECK(fetch(cursor, bytes, ROUNDS, false) == 1);
-    for (uint64_t id = 2; id <= 3 + ROUNDS; id++) {
-        CHECK(isam_cursor_next(cursor));
-        CHECK(fetch(cursor, bytes, ROUNDS, false) == id);
-    }
+    CHECK(fetch(cursor, bytes, ROUNDS, ISAM_FIRST) == 1);
+    for (uint64_t id = 2; id <= 3 + ROUNDS; id++)
+        CHECK(fetch(cursor, bytes, ROUNDS, ISAM_NEXT) == id);
 
-    CHECK(!isam_cursor_next(cursor) && errno == ENOENT);
+    CHECK(fetch(cursor, bytes, ROUNDS, ISAM_NEXT) == 0);
     CHECK(isam_cursor_unbind(cursor));
     isam_cursor_free(cursor);
     CHECK(isam_file_unbind(file));
@@ -856,15 +847,15 @@ int main(void)
 
         CHECK(isam_record_insert(a.file, "oldbytes", &slot));
         struct isam_cursor *scan = isam_cursor_open(a.file,
-            ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING);
-        CHECK(scan && isam_cursor_first(scan));
+            ISAM_INDEX_PHYSICAL);
+        CHECK(scan && isam_cursor_start(scan, NULL, 0, ISAM_FIRST));
         a.op = FAIL_UPDATE;
         compete(&a, b, other, blocked[i], &slot);
         char row[8] = {0};
         uint64_t current = 0;
-        CHECK(!isam_cursor_get(scan, &current, row) && errno == EIO);
+        CHECK(!isam_cursor_read(scan, row, &current, ISAM_CURR) && errno == EIO);
         CHECK(current == 0 && row[0] == 0);
-        CHECK(!isam_cursor_next(scan) && errno == EIO);
+        CHECK(!isam_cursor_read(scan, row, NULL, ISAM_NEXT) && errno == EIO);
         CHECK(isam_cursor_close(scan));
         CHECK(a.partial);
         if (blocked[i] != FAILED_OPEN)

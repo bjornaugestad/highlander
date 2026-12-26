@@ -382,9 +382,11 @@ bcheck coverage and corruption tests with each persistent structure.
 - [x] 0052c: Extract isstart and isread behavior and propose indexed
       cursor semantics and acceptance cases. No runtime changes.
 - [x] 0052c1: Compare isam.h with C-ISAM 7.2. See API-REVIEW.md.
-- [ ] Review the combined read modes and first-read rules. Migrate
-      physical callers before unique indexed scans. Test splits before
-      adding prefix searches or duplicate runs.
+- [x] 0052c2: Combine physical movement and read (HI-API-006).
+      See check_cursor_matrix, check_pending and isam_mt_test.c.
+      Profiled multi-table scans check one latch per row plus EOF.
+- [ ] Measure scan costs and test indexed splits before adding
+      prefix searches or duplicate runs.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.

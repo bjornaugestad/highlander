@@ -207,9 +207,8 @@ static void check_handles(const char *path)
     struct isam_file *file = isam_file_open(env, "test");
     CHECK(file != NULL);
     EXPECT_FAILURE(CALLOC, 1, ENOMEM,
-        isam_cursor_open(file, ISAM_INDEX_PHYSICAL, ISAM_CURSOR_ASCENDING));
-    struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL,
-        ISAM_CURSOR_ASCENDING);
+        isam_cursor_open(file, ISAM_INDEX_PHYSICAL));
+    struct isam_cursor *cursor = isam_cursor_open(file, ISAM_INDEX_PHYSICAL);
     CHECK(cursor != NULL);
     CHECK(!isam_file_close(file) && errno == EBUSY);
     CHECK(isam_cursor_close(cursor));

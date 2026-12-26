@@ -2,12 +2,11 @@
 
 ## Start here
 
-See [the public API review](API-REVIEW.md) for the 0052c1 audit and
-the revised cursor proposal. No API changes have shipped in this review.
-
-**Current:** 0052b code, 0052c design review.
-See [Indexed cursors](DESIGN.md#indexed-cursors-0052c-proposal-for-review)
-and the proposed acceptance cases at the end of REQUIREMENTS.md.
+**Current:** 0052c2. Physical cursors support bidirectional reads.
+Open with a file and ISAM_INDEX_PHYSICAL. Use isam_cursor_read
+with ISAM_FIRST then ISAM_NEXT, or ISAM_LAST then ISAM_PREV.
+See HI-API-006 for start, CURR, exhaustion and restart.
+[API review](API-REVIEW.md) records the earlier proposal.
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
@@ -219,7 +218,7 @@ transaction commits or justify changing the sync policy.
 ### Decisions still open
 
 - For 0052, settle key length for text, binary and partial keys,
-  first-read positioning, combined move/read, cursor lifetime and
+  indexed start positions, duplicate traversal and transaction
   lock ownership. A cursor must not release protection still needed
   by its transaction. See HI-API-001 for handle ownership.
 - The 0051h baseline uses transaction-owned file locks on demand.
@@ -287,8 +286,8 @@ closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
 validate DEF-1. Indexed insert supports unique keys up to 240 bytes.
 Indexed update, delete and insert with duplicate-enabled indexes
 return ENOTSUP. Zero-length and
-variable-length records remain unsupported. Transactions and cursor
-searches remain ENOSYS stubs. isam_check(env, path) checks one physical
+variable-length records remain unsupported. Transactions remain
+ENOSYS stubs. Indexed cursors remain unsupported. isam_check(env, path) checks one physical
 data file. Run bcheck
 with the base name to verify both files, including free lists and
 tree structure, live key bytes and leaf counts.
@@ -582,7 +581,8 @@ direct opens, and worker I/O. Other includes unlock and bookkeeping.
 Setup, controlled probes, replay and verification are outside the timer.
 
 The second table counts individual latch holds by operation. CURSOR
-includes both moves and gets, OPEN covers validation under the latch.
+counts each combined read, including the EOF probe. OPEN counts
+validation under the latch.
 Nested I/O including sync also appears in the first table. Never add
 the tables together. Compare absolute times as well as percentages.
 Percentiles are upper bounds from power-of-two nanosecond buckets
