@@ -1690,3 +1690,10 @@ Readers may disagree. No snapshot spans calls. Position with start
 in quiet rounds so the selected slot is known even without a payload.
 Drain 1021 slots through two free-stack boundaries, refill in LIFO
 order and update live rows. Check both scan directions after reopen.
+
+### Castle Bravo indexes (0052c4)
+
+Race two public insert workers with two readers using opposite
+index orders. Verify full rows, unchanged miss buffers and permanent
+visibility after first publication. Require at least three levels in
+both unique trees. Check the pair and all mappings after reopen.

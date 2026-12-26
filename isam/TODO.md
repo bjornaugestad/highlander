@@ -389,8 +389,12 @@ bcheck coverage and corruption tests with each persistent structure.
       valid combinations and wrong enum arguments in isam_flags_test.sh.
 - [x] 0052c3: Castle Bravo. Compare four racing physical cursors
       with a slot model across deletion, reuse, updates and reopen.
-- [ ] Measure scan costs and test indexed splits before adding
-      prefix searches or duplicate runs.
+- [x] 0052c4: Race public indexed inserts and exact lookups across
+      splits. Verify both unique indexes and reopen.
+- [ ] Extend Castle Bravo to traverse leaf boundaries with public
+      indexed cursors and move secondary keys with indexed UPDATE
+      as each becomes available.
+- [ ] Measure scan costs before adding prefix searches or duplicate runs.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.

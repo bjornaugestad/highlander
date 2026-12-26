@@ -2,10 +2,17 @@
 
 ## Start here
 
-**Current:** 0052c3. Castle Bravo tests physical cursors under writes.
-Run make castle-bravo for 100000 rounds or set BRAVO_ROUNDS and
-MT_SEED. The seed selects cursor modes and slot order. Thread
-scheduling and the observed positions can differ between runs.
+**Current:** 0052c4. Run make castle-bravo-index for the indexed
+phase alone (BRAVO_ROWS defaults to 4096, even, 512 to 1000000).
+The normal suite uses 512 rows. Two writers and two readers race
+public insert and find across splits. Indexed cursors and indexed
+updates remain pending.
+
+make castle-bravo runs the indexed phase followed by 0052c3.
+The physical test defaults to 100000 rounds. Set BRAVO_ROUNDS and
+MT_SEED to override the defaults. The seed selects cursor modes
+and slot order. Thread scheduling and the observed positions can
+differ between runs.
 The normal suite runs 4400 rounds. See HI-API-006 and DESIGN.md.
 
 0052c2a: Rebuild callers using the public header.

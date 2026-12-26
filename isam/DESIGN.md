@@ -3105,3 +3105,17 @@ This checks individual calls, not global ordering across readers.
 The barriers permit contention without guaranteeing a schedule.
 Keep the forced interleavings in isam_mt_test.c and the deterministic
 cursor failure tests in isam_test.c.
+
+### Castle Bravo indexes (0052c4)
+
+Two writers insert adjacent IDs in either order. For N users, ID i
+has secondary key N+1-i. Two readers probe the new rows through
+both indexes, one primary first and the other secondary first.
+A miss then a hit is legal. A hit then a miss is impossible because
+there are no deletes. After the barrier both indexes must return
+the slot published by insert. Check earlier rows during growth too.
+
+All mutations and lookups use the public API. The pair write lock
+serializes structural changes. Wide keys force low fanout. After
+join, check the pair offline, reopen, inspect both root levels and
+repeat every lookup. Do not emulate indexed UPDATE or traversal.
