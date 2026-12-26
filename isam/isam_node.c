@@ -1,4 +1,5 @@
 #include "isam_node.h"
+#include "isam_dat.h"
 #include "isam_bitset.h"
 #include "isam_key.h"
 #include "isam_codec.h"
@@ -542,6 +543,8 @@ static status_t read_node(const struct isam_tree *p, uint64_t page,
 }
 
 struct tree_check {
+    int dat_fd;
+    uint64_t entries;
     const struct isam_tree *tree;
     const struct isam_index_def *def;
     struct isam_bitset *pages;
@@ -551,6 +554,47 @@ struct tree_check {
     unsigned char buf[ISAM_IDX_PAGE_SIZE];
     struct isam_node node;
 };
+
+static status_t check_record_key(const struct tree_check *p,
+    const struct isam_node_entry *entry)
+{
+    assert(p != NULL && p->dat_fd >= 0 && p->def != NULL);
+    assert(entry != NULL && entry->record_id > 0);
+
+    const struct isam_io_ops *ops = p->tree->ops;
+    size_t len = isam_schema_get_min_len(p->tree->schema);
+    off_t offset;
+    if (!isam_dat_slot_offset(entry->record_id, len, &offset))
+        return failure;
+
+    unsigned char state;
+    if (!isam_io_read_exact(ops, p->dat_fd, offset, &state, 1))
+        return failure;
+
+    if (state != ISAM_DAT_SLOT_LIVE)
+        return fail(EIO);
+
+    const unsigned char *key = entry->key;
+    for (size_t i = 0; i < isam_index_def_get_nparts(p->def); i++) {
+        const struct isam_key_part *part = isam_index_def_get_part(p->def, i);
+        unsigned char bytes[240];
+        assert(part->part_len <= sizeof bytes);
+
+        off_t pos;
+        if (__builtin_add_overflow(offset + 1, part->record_offset, &pos))
+            return fail(EOVERFLOW);
+
+        if (!isam_io_read_exact(ops, p->dat_fd, pos, bytes, part->part_len))
+            return failure;
+
+        if (memcmp(bytes, key, part->part_len))
+            return fail(EIO);
+
+        key += part->part_len;
+    }
+
+    return success;
+}
 
 static status_t check_leaf(struct tree_check *p)
 {
@@ -570,6 +614,11 @@ static status_t check_leaf(struct tree_check *p)
     for (size_t i = 0; i < p->node.count; i++) {
         if (entries[i].record_id > p->nslots)
             return fail(EIO);
+
+        if (p->dat_fd >= 0 && !check_record_key(p, &entries[i]))
+            return failure;
+
+        p->entries++;
     }
 
     const struct isam_node_entry *last = &entries[p->node.count - 1];
@@ -614,8 +663,8 @@ static status_t check_subtree(struct tree_check *p, uint64_t page, int level)
     return check_subtree(p, node->final_child, child_level);
 }
 
-status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
-    struct isam_bitset *pages)
+status_t isam_tree_check_data(const struct isam_tree *p, uint64_t nslots,
+    struct isam_bitset *pages, int dat_fd, uint64_t live)
 {
     assert(p != NULL && p->ops != NULL && p->ops->read_at != NULL);
     assert(p->fd >= 0 && p->npages > 0 && p->schema != NULL);
@@ -629,9 +678,24 @@ status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
         return success;
 
     struct tree_check check = {
-        .tree = p, .def = def, .pages = pages, .nslots = nslots
+        .dat_fd = dat_fd, .tree = p, .def = def, .pages = pages, .nslots = nslots
     };
-    return check_subtree(&check, p->root, -1);
+
+    if (!check_subtree(&check, p->root, -1))
+        return failure;
+
+    if (dat_fd >= 0 && check.entries != live)
+        return fail(EIO);
+
+    return success;
+}
+
+status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
+    struct isam_bitset *pages)
+{
+    assert(p != NULL && pages != NULL);
+
+    return isam_tree_check_data(p, nslots, pages, -1, 0);
 }
 
 status_t isam_tree_lookup(const struct isam_tree *p, const unsigned char *key,

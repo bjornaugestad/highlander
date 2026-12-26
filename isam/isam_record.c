@@ -1,6 +1,8 @@
 #include "isam.h"
 #include "isam_dat.h"
 #include "isam_idx.h"
+#include "isam_key.h"
+#include "isam_node.h"
 #include "isam_env_internal.h"
 #include "isam_file_internal.h"
 #include <assert.h>
@@ -74,6 +76,70 @@ static status_t reuse_slot(struct isam_file *p, uint64_t id,
     return isam_io_write_exact(ops, p->dat_fd, offset, &state, 1);
 }
 
+static status_t check_insert_keys(const struct isam_file *p, const void *src)
+{
+    assert(p != NULL && p->indexed && p->schema != NULL);
+    assert(src != NULL);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    struct isam_idx_header header;
+    uint64_t npages;
+    if (!isam_idx_read_metadata(ops, p->idx_fd, &header, &npages))
+        return failure;
+
+    if (header.record_len != p->record_len)
+        return fail(EIO);
+
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        const struct isam_index_def *def = isam_schema_get_index(p->schema, id);
+        if (!def)
+            continue;
+
+        if (isam_index_def_get_flags(def) != ISAM_INDEX_UNIQUE)
+            return fail(ENOTSUP);
+
+        unsigned char key[240];
+        if (isam_index_def_get_key_len(def) > sizeof key)
+            return fail(E2BIG);
+
+        if (!isam_key_extract(def, src, p->record_len, key, sizeof key))
+            return failure;
+
+        struct isam_tree tree = {
+            ops, p->idx_fd, p->schema, id, npages, header.roots[id - 1]
+        };
+        uint64_t found;
+        if (isam_tree_lookup(&tree, key, ISAM_EQ, &found))
+            return fail(EEXIST);
+
+        if (errno != ENOENT || isam_io_pending() != NULL)
+            return failure;
+    }
+
+    return success;
+}
+
+static status_t insert_keys(const struct isam_file *p, const void *src,
+    uint64_t record_id)
+{
+    assert(p != NULL && p->indexed && p->schema != NULL);
+    assert(src != NULL && record_id > 0);
+
+    const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
+    for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
+        const struct isam_index_def *def = isam_schema_get_index(p->schema, id);
+        if (!def)
+            continue;
+
+        unsigned char key[240];
+        if (!isam_key_extract(def, src, p->record_len, key, sizeof key) ||
+            !isam_tree_insert(ops, p->idx_fd, p->schema, id, key, record_id))
+            return failure;
+    }
+
+    return success;
+}
+
 static status_t insert_locked(
     struct isam_file *p,
     const void *src,
@@ -86,8 +152,8 @@ static status_t insert_locked(
     assert(src != NULL);
     assert(out_record_id != NULL);
 
-    if (p->indexed)
-        return fail(ENOTSUP);
+    if (p->indexed && !check_insert_keys(p, src))
+        return failure;
 
     const struct isam_io_ops *ops = isam_env_get_io_ops(p->env);
     off_t size;
@@ -118,6 +184,9 @@ static status_t insert_locked(
         if (!isam_io_write_exact(ops, p->dat_fd, size + 1, src, p->record_len))
             return failure;
     }
+
+    if (p->indexed && !insert_keys(p, src, id))
+        return failure;
 
     *out_record_id = id;
     return success;

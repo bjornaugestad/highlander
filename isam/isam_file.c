@@ -174,6 +174,10 @@ static status_t build_file(
 
     for (uint32_t id = ISAM_INDEX_PRIMARY; id <= ISAM_MAX_INDEXES; id++) {
         const struct isam_index_def *def = isam_schema_get_index(schema, id);
+        if (id == ISAM_INDEX_PRIMARY && def != NULL &&
+            isam_index_def_get_flags(def) != ISAM_INDEX_UNIQUE)
+            return fail(EINVAL);
+
         if (def != NULL && isam_index_def_get_nparts(def) == 0)
             return fail(EINVAL);
     }

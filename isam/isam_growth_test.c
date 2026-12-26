@@ -282,7 +282,7 @@ static int reopen_mixed(const struct isam_schema *schema, const char *path,
     uint64_t limit = count ? SLOTS : 0;
     struct isam_check_error error;
     struct isam_bitset *records = isam_bitset_new(limit);
-    CHECK(records && isam_check_pages(ops, fd, schema, &h, npages,
+    CHECK(records && isam_check_pages(ops, fd, -1, schema, &h, npages,
         limit, records, &error));
     isam_bitset_free(records);
     for (index_id = 1; index_id <= 2; index_id++) {

@@ -113,6 +113,10 @@ struct isam_bitset;
 status_t isam_tree_check(const struct isam_tree *p, uint64_t nslots,
     struct isam_bitset *pages);
 
+/* With dat_fd >= 0, verify every leaf key and the live count. */
+status_t isam_tree_check_data(const struct isam_tree *p, uint64_t nslots,
+    struct isam_bitset *pages, int dat_fd, uint64_t live);
+
 struct isam_path_entry {
     uint64_t page;
     size_t pos;

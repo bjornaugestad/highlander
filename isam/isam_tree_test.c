@@ -526,7 +526,7 @@ static void check_ownership(const struct isam_io_ops *ops, int fd, uint64_t root
     struct isam_bitset *records = isam_bitset_new(slots);
     CHECK(records && isam_idx_read_metadata(ops, fd, &h, &npages));
     CHECK(h.roots[0] == root);
-    CHECK(isam_check_pages(ops, fd, tree.schema, &h, npages, slots, records, &error));
+    CHECK(isam_check_pages(ops, fd, -1, tree.schema, &h, npages, slots, records, &error));
     isam_bitset_free(records);
 }
 

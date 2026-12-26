@@ -120,7 +120,7 @@ static status_t check_index(const struct isam_io_ops *ops, int dat_fd,
     if (records == NULL)
         return failure;
 
-    status_t result = isam_check_pages(ops, idx_fd, schema, &header, npages,
+    status_t result = isam_check_pages(ops, idx_fd, dat_fd, schema, &header, npages,
         nslots, records, error);
     if (result) {
         *error = (struct isam_check_error){".dat", "slot geometry", 0, 0};

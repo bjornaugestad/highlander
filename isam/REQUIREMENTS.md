@@ -179,11 +179,14 @@ to extract keys or update index entries to perform CRUD.
 Given: Two files with the same record layout, one with an extra index.
 When: Run identical insert, update and delete calls on both files.
 Expect: After each successful call every index reflects the live
-records, including changes to a primary key addressed by record ID.
+records. A defined primary must be unique and immutable. Reject a
+primary change even for updates by physical slot. This differs
+from isrewrec because Beep references stable application keys.
 Reject a unique collision on the last index before changing anything.
 Test: Repeat after reopen and slot reuse. Compare every ordered
 sequence with live records and run bcheck. See HI-KEY-008.
-Status: Required for 0053. Indexed mutations still return ENOTSUP.
+Status: 0052a supports insert for unique indexes. Indexed update
+and delete still return ENOTSUP.
 
 ### HI-IDX-005 — stop ordinary access after possible corruption
 
@@ -196,8 +199,8 @@ Test: Inject a partial write, a later failure after a successful
 mutation and a failed sync. Verify that no ordinary handle can
 continue using the file. A rejected key before mutation must leave
 the file usable. Recover authoritative data before rebuilding indexes.
-Status: Required before public indexed mutations. No runtime change
-in the in-memory split.
+Status: 0051m covers failures after attempted writes. Detection
+before writes and recovery remain release gates.
 
 ### HI-IDX-006 — fixed stack tops (0051k7a)
 
@@ -506,7 +509,7 @@ When: Walk from the root and independently enumerate live records.
 Expect: All leaves have equal depth. Each live record has one matching
 leaf entry per index.
 Decision: Check structure and slot bounds in 0049d1. Check live
-record coverage and matching keys in 0053.
+record coverage and matching keys for unique inserts in 0052a.
 Test: Check for dangling references, cycles, wrong levels, lost keys
 and duplicate references to the same slot.
 
@@ -1054,8 +1057,10 @@ primary and secondary-only cases. Check failed writes and cleanup,
 corrupt definitions, the reserved tail and retry after failed open.
 Both checkers must reject malformed definitions with EIO.
 
-For indexed files, insert, update and delete return ENOTSUP without
-writes or a published ID. Reuse the handle on an unindexed file and
+Indexed update, delete and insert with duplicate-enabled indexes
+return ENOTSUP without writes or a published ID. For unique indexes,
+reject duplicate keys with EEXIST before writing. Keep the file
+usable. Application IDs remain independent.
 verify normal writes resume. Application IDs remain independent.
 
 ## HI-DEF-003 (0043d) Read-only schema discovery
@@ -1256,7 +1261,7 @@ with delete and reuse. Check the observed order against whole calls.
 Exercise both physical scan directions during append and deletion.
 Between positioning and get, delete the current slot. Expect ENOENT,
 then the new occupant after reuse, as required by the physical API.
-Keep concurrent indexed mutations out until 0053.
+Qualify concurrent indexed inserts separately before release.
 
 0051l evidence for HI-MT-002 and HI-MT-003: isam_mt_test checks
 allocation conflicts, reader overlap, lock errors and contention

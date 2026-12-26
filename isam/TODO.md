@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [MANIFEST.md](MANIFEST.md).
 See [Start here](MANIFEST.md#start-here) for the handoff.
-For 0051k8b under ISAM-04, define the representative Beep schema.
+Finish indexed CRUD on one table before users and comments, then WAL.
 See Fixed stack tops in DESIGN.md for the implemented format.
 ISAM-01 and ISAM-02 continue incrementally with each feature.
 Completed tasks are checked; unchecked tasks are open.
@@ -356,9 +356,9 @@ bcheck coverage and corruption tests with each persistent structure.
       check_table_spec in isam_test.c for sparse IDs and paired checks,
       check_handles in isam_wrap_test.c for allocation failures and
       examples/hello.c for a reusable unindexed definition.
-- [ ] Once indexed writes work, make greeting.id a unique primary key
+- [ ] Once indexed CRUD works, make greeting.id a unique primary key
       and demonstrate lookup by application ID.
-- [ ] 0051k8b: Add a representative Beep schema in examples/beep/.
+- [ ] 0051k8b (deferred): Add a representative Beep schema in examples/beep/.
       Use only the public isam.h API and standard C/POSIX facilities.
       Keep libisam independent of Beep and Berkeley DB. Add users.c
       and comments.c as indexed operations become available. Grow
@@ -373,6 +373,11 @@ bcheck coverage and corruption tests with each persistent structure.
 - [ ] 0051n: Qualify worker access with fault injection, seeded
       stress, TSan and Helgrind. Include the optional eight-instance
       test in HI-ENV-003. Keep routine checks fast.
+- [x] 0052a: Insert into unique indexes under the pair write lock.
+      See check_unique_insert and check_vote_insert in isam_test.c
+      for collisions, splits, incomplete writes and paired checks.
+- [ ] 0052b: Look up complete unique keys on one table. Verify the
+      live record and key under the same read lock.
 - [ ] 0052: Indexed cursors, partial searches and traversal in both
       directions. Keep physical order available.
       Use logical positions. Test duplicate runs and page reuse.
@@ -380,11 +385,15 @@ bcheck coverage and corruption tests with each persistent structure.
   - [x] 0051k8a2: Public cursor open allocates and close consumes.
   - [ ] Test early close during indexed traversal.
 - [ ] Extend HI-IDX-005 to public indexed mutations before release.
-- [ ] 0053: Maintain all indexes automatically (HI-IDX-004).
+- [ ] 0052: Complete automatic index maintenance (HI-IDX-004).
+      Reject primary changes before writing. Test changing a unique
+      secondary, unchanged keys and conflicts on the last index.
       Integrate CRUD and cross-check data, keys and allocation
       in bcheck. Follow 0029a for deletion. Preserve original keys
       and undo information before deletion. Remove only the matching
       duplicate ID. Carry rollback cases into transaction testing.
+- [ ] 0053: Test users and comments together before adding WAL.
+      Use a unique composite (user_id, id) for comment pagination.
 
 For each step list valid transitions, observable failures and a
 reproducible test for each. Inject faults at each relevant I/O

@@ -16,7 +16,7 @@ struct isam_check_error {
 struct isam_bitset;
 struct isam_idx_header;
 
-status_t isam_check_pages(const struct isam_io_ops *ops, int fd,
+status_t isam_check_pages(const struct isam_io_ops *ops, int fd, int dat_fd,
     const struct isam_schema *schema,
     const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
     struct isam_bitset *records, struct isam_check_error *error);

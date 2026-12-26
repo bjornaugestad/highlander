@@ -2,7 +2,7 @@
 
 ## Start here
 
-**Current:** 0051m1. **Next:** 0051k8b (Beep schema).
+**Current:** 0052a. **Next:** 0052b (single-table indexed lookup).
 Recreate scratch pairs. The library rejects earlier .idx versions.
 The library disk formats are unchanged. The hello example now stores
 a uint64_t ID before the text. Use a fresh directory for this schema.
@@ -25,7 +25,8 @@ from the allocator to a standalone release and Beep trials.
 2. Creation persists index definitions in .dat. Open reconstructs
    them. Private B+ tree operations in isam_node.c support lookup,
    insertion, cascading splits, removal and root contraction on
-   disk. Public CRUD does not yet maintain those trees. Applications
+   disk. Public insert maintains all unique indexes on files with
+   no duplicate-enabled indexes. Applications
    must never update indexes themselves.
 3. Use a separate file handle and cursors per worker in one open
    environment. A per-file latch covers .dat and .idx together for
@@ -65,7 +66,7 @@ C-ISAM 7.2 (6-5, 8-64) lets the application obtain a unique number
 and store it in a key field. Here isam_unique_id writes row.id.
 The slot returned by insert addresses the record for CRUD. Keep
 the ID across updates. A unique primary index on id must wait for
-indexed writes. The generator alone does not enforce uniqueness.
+indexed update and delete. The generator alone does not enforce uniqueness.
 After deletion, reading the same slot must fail with ENOENT.
 The slot may be reused. Deleted payload bytes can remain on disk.
 
@@ -193,21 +194,18 @@ transaction commits or justify changing the sync policy.
 
 ### After the allocator
 
-1. **0051k8 and 0051k9.** Extend examples/ with fixed-length CRUD
-   and a small Beep schema. Use the public API alone. Consult
-   [Beep's schema](../beep/schema.md) for realistic workloads.
-   Add indexed examples as the calls become available. Evaluate
-   reserving application IDs in blocks separately from page reuse.
-2. **0051n and 0052.** Qualify shared worker access, then implement
-   indexed cursors. Preserve physical scans. Test a batch of
+1. **0052.** Finish single-table indexed access first. Test unique
+   lookup, traversal, delete and update, then concurrent CRUD. Keep
+   the primary stable. Extend hello once all its calls work.
+2. **0053.** Try users and comments with the public API before WAL.
+   Preserve physical scans. Test a batch of
    comments ordered by (user_id, comment_id). Seek strictly past
    the last pair even if it has been deleted. Stop when user_id
    changes. Close the cursor before sending the batch to a client.
-3. **0053.** Make public mutations maintain every index and verify
-   keys against records in both directions. Keep HI-IDX-005 as a
+   Verify keys against records both ways. Keep HI-IDX-005 as a
    release gate. 0051m2 depends on the rollback design. A failed
    partial change must not become visible through another handle.
-4. **ISAM-05 and ISAM-06.** Qualify multi-file transactions,
+3. **ISAM-05 and ISAM-06.** Qualify multi-file transactions,
    recovery and backup before Beep migration. Compare committed
    results against an independent model. Keep application rules,
    authorization and schema migration in Beep.
@@ -279,13 +277,14 @@ C-ISAM are not promised.
 Create persists complete definitions in .dat. Open reconstructs the
 schema. Borrow it with isam_file_get_schema() until the file becomes
 closed. Inspect IDs 1 through 64 and skip unused slots. Both checkers
-validate DEF-1. Until public CRUD maintains all indexes (0053),
-indexed files reject record mutations with ENOTSUP. Zero-length and
+validate DEF-1. Indexed insert supports unique keys up to 240 bytes.
+Indexed update, delete and insert with duplicate-enabled indexes
+return ENOTSUP. Zero-length and
 variable-length records remain unsupported. Transactions and cursor
 searches remain ENOSYS stubs. isam_check(env, path) checks one physical
 data file. Run bcheck
 with the base name to verify both files, including free lists and
-tree structure. Checking keys against records follows in 0053.
+tree structure, live key bytes and leaf counts.
 Exclude writers during either check. No automatic repair.
 
 Slot allocation has no persistent counter. A slot is

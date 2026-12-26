@@ -2950,3 +2950,24 @@ defines comparison. Expand one table at a time into a temporary
 schema and use the ordinary build path. Callers can keep a static
 array of tables or build schemas incrementally to save space.
 Locks and failure state stay with the open pair in each environment.
+
+## Unique indexed insert (0052a)
+
+C-ISAM 7.2 iswrite (8-68) maintains each index and returns the
+physical record number. Map EDUPL to EEXIST. Keep application ID
+allocation separate. Unlike isrewcurr and isrewrec (1-26), future
+updates must preserve the primary key. Beep uses it as a stable
+reference. A primary is optional, unique and possibly composite.
+The application owns references and decides whether zero is valid.
+
+Hold the pair write lock from the first uniqueness probe through
+the last tree insertion. Probe every key before consuming a slot.
+Extract keys again for insertion to bound scratch space to one key.
+Use fresh dictionary state for each tree mutation after possible
+growth. Publish the slot only after all indexes succeed. Apply
+0051m on failure after a write attempt. No rollback yet.
+
+For each unique tree, bcheck compares leaf keys with the selected
+bytes of live records and counts entries. Strict key order excludes
+two entries for the same record once their bytes match. Equality
+with the live count then proves coverage without another bitset.

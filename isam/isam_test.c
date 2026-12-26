@@ -4072,6 +4072,171 @@ static void check_roots(const char *base, const char *dat, const char *idx,
     puts("ISAM persistent roots, allocator reuse and paired tree checks: OK");
 }
 
+static void check_vote_insert(void)
+{
+    static const struct isam_table_spec votes = {
+        .name = "votes", .min_len = 3, .max_len = 3,
+        .indexes = {
+            [1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {
+                { .part_len = 1, .key_type = ISAM_KEY_UINT },
+                { .record_offset = 1, .part_len = 1, .key_type = ISAM_KEY_UINT }
+            }},
+            [2] = { .flags = ISAM_INDEX_UNIQUE, .parts = {
+                { .record_offset = 1, .part_len = 1, .key_type = ISAM_KEY_UINT },
+                { .part_len = 1, .key_type = ISAM_KEY_UINT }
+            }}
+        }
+    };
+    char dir[] = "./isam-votes-XXXXXX";
+    char base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "votes directory");
+    snprintf(base, sizeof base, "%s/votes", dir);
+    snprintf(dat, sizeof dat, "%s/votes.dat", dir);
+    snprintf(idx, sizeof idx, "%s/votes.idx", dir);
+    struct isam_env *env = isam_env_open(dir);
+    check(env != NULL, "votes environment");
+    struct isam_file *file = isam_file_build_from_spec(env, &votes);
+    uint64_t slot;
+    check(file && isam_record_insert(file, "ab+", &slot) &&
+        isam_record_insert(file, "ac+", &slot) &&
+        isam_record_insert(file, "cb-", &slot) && slot == 3,
+        "allow repeated parts in distinct pairs");
+    check(!isam_record_insert(file, "ab-", &slot) && errno == EEXIST &&
+        slot == 3, "one vote per user and post");
+    check(!isam_record_update(file, 1, "ab-") && errno == ENOTSUP &&
+        !isam_record_delete(file, 1) && errno == ENOTSUP,
+        "keep indexed update and delete disabled");
+    struct isam_check_error error;
+    check(isam_file_close(file) && isam_check_pair(isam_io_posix_ops(), base,
+        &error) && !unlink(dat) && !unlink(idx), "verify both vote orders");
+
+    struct isam_table_spec secondary = votes;
+    secondary.indexes[1] = (struct isam_index_spec){0};
+    file = isam_file_build_from_spec(env, &secondary);
+    check(file && isam_record_insert(file, "ab+", &slot) &&
+        !isam_record_insert(file, "ab-", &slot) && errno == EEXIST &&
+        isam_file_close(file) && isam_check_pair(isam_io_posix_ops(), base,
+        &error) && !unlink(dat) && !unlink(idx), "unique secondary alone");
+
+    struct isam_table_spec wide = votes;
+    wide.min_len = wide.max_len = 241;
+    wide.indexes[2].parts[0].part_len = 240;
+    wide.indexes[2].parts[0].key_type = ISAM_KEY_BYTES;
+    const unsigned char record[241] = {0};
+    file = isam_file_build_from_spec(env, &wide);
+    slot = 999;
+    check(file && !isam_record_insert(file, record, &slot) &&
+        errno == E2BIG && slot == 999 && isam_file_close(file) &&
+        isam_check_pair(isam_io_posix_ops(), base, &error) &&
+        !unlink(dat) && !unlink(idx), "reject wide final key before writing");
+    check(isam_env_close(env) && !rmdir(dir), "remove votes directory");
+}
+
+static void check_unique_insert(void)
+{
+    struct user {
+        uint64_t id;
+        char name[32];
+    };
+    static const struct isam_table_spec users = {
+        .name = "users", .min_len = sizeof(struct user),
+        .max_len = sizeof(struct user),
+        .indexes = {
+            [1] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .part_len = sizeof(uint64_t), .key_type = ISAM_KEY_UINT
+            }}},
+            [64] = { .flags = ISAM_INDEX_UNIQUE, .parts = {{
+                .record_offset = offsetof(struct user, name),
+                .part_len = 32, .key_type = ISAM_KEY_BYTES, .descending = true
+            }}}
+        }
+    };
+    char dir[] = "./isam-users-XXXXXX";
+    char base[128], dat[128], idx[128];
+    check(mkdtemp(dir) != NULL, "users directory");
+    snprintf(base, sizeof base, "%s/users", dir);
+    snprintf(dat, sizeof dat, "%s/users.dat", dir);
+    snprintf(idx, sizeof idx, "%s/users.idx", dir);
+    struct insert_fixture fixture = { .budget = SIZE_MAX, .max_write = 997 };
+    struct isam_io_ops ops = *isam_io_posix_ops();
+    ops.read_at = update_fixture_read;
+    ops.write_at = insert_fixture_write;
+    ops.context = &fixture;
+    struct isam_env *env = isam_env_new();
+    check(env != NULL, "users environment");
+    isam_env_set_io_ops(env, &ops);
+    check(isam_env_bind(env, dir) == success, "open users directory");
+    struct isam_table_spec bad = users;
+    bad.indexes[1].flags = ISAM_INDEX_DUPLICATES;
+    check(!isam_file_build_from_spec(env, &bad) && errno == EINVAL,
+        "primary must be unique");
+    struct isam_file *file = isam_file_build_from_spec(env, &users);
+    check(file != NULL, "build users");
+    struct isam_file *other = isam_file_open(env, "users");
+    check(other != NULL, "second users handle");
+    const struct user rows[] = {
+        {1, "boa"}, {2, "ola"}, {1, "per"}, {3, "boa"}, {1, "ola"}, {3, "per"}
+    };
+    uint64_t slot;
+    struct user row;
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        slot = 999;
+        size_t writes = fixture.writes;
+        if (i >= 2 && i <= 4) {
+            check(!isam_record_insert(other, &rows[i], &slot) &&
+                errno == EEXIST && slot == 999 && fixture.writes == writes,
+                "unique collision must not write or publish a slot");
+        } else {
+            check(isam_record_insert(file, &rows[i], &slot) &&
+                slot == rows[i].id && isam_record_get(other, slot, &row) &&
+                row.id == rows[i].id && !strcmp(row.name, rows[i].name),
+                "read inserted user on other handle");
+        }
+    }
+
+    size_t before = fixture.writes;
+    fixture.read_error = EACCES;
+    slot = 777;
+    check(!isam_record_insert(file, &rows[0], &slot) && errno == EACCES &&
+        slot == 777 && fixture.writes == before, "preflight read failure");
+    fixture.read_error = 0;
+
+    for (uint64_t i = 4; i <= 620; i++) {
+        row = (struct user){ .id = 1000 - i };
+        snprintf(row.name, sizeof row.name, "user-%04u", (unsigned)i);
+        check(isam_record_insert(i % 2 ? file : other, &row, &slot) && slot == i,
+            "grow both trees through separate handles");
+    }
+
+    check(isam_file_close(other) && isam_file_close(file), "close users");
+    struct isam_check_error error;
+    check(isam_check_pair(&ops, base, &error) == success, "check both trees");
+    int fd = open(dat, O_RDWR);
+    off_t pos = ISAM_DAT_PREFIX_LEN + 1 + offsetof(struct user, name);
+    check(fd >= 0 && pwrite(fd, "x", 1, pos) == 1 &&
+        !isam_check_pair(&ops, base, &error) && errno == EIO &&
+        pwrite(fd, "b", 1, pos) == 1 && !close(fd), "detect stale username");
+
+    file = isam_file_open(env, "users");
+    other = isam_file_open(env, "users");
+    row = (struct user){ .id = 5001, .name = "boa" };
+    check(file && other && !isam_record_insert(file, &row, &slot) &&
+        errno == EEXIST, "duplicate after reopen");
+    row = (struct user){ .id = 5000, .name = "new" };
+    fixture.budget = 1 + sizeof row + ISAM_IDX_PAGE_SIZE;
+    slot = 777;
+    check(!isam_record_insert(file, &row, &slot) && errno == ENOSPC &&
+        !fixture.budget && slot == 777, "fail after primary write");
+    check(!isam_record_get(other, 1, &row) && errno == EIO,
+        "failed pair blocks other handle");
+    check(isam_file_close(file) && isam_file_close(other), "close failed pair");
+    check(!isam_check_pair(&ops, base, &error) && errno == EIO,
+        "detect missing secondary entry");
+    check(isam_env_unbind(env) && !unlink(dat) && !unlink(idx) && !rmdir(dir),
+        "remove users");
+    isam_env_free(env);
+}
+
 static void check_table_spec(void)
 {
     static const struct isam_table_spec tables[] = {
@@ -4250,8 +4415,8 @@ static void check_stored_definitions(const char *program)
         build_and_close(env, "data", schema), "primary-only creation");
     isam_schema_free(schema);
     check(isam_file_bind(file, env, "data") &&
-        !isam_record_insert(file, record, &rid) &&
-        errno == ENOTSUP && isam_file_unbind(file), "primary protection");
+        isam_record_insert(file, record, &rid) && rid == 1 &&
+        isam_file_unbind(file), "primary-only insert");
     check(unlink(dat) == 0 && unlink(idx) == 0, "remove primary");
 
     schema = isam_schema_new(8, 8);
@@ -4390,6 +4555,8 @@ int main(int argc, char *argv[])
     check_definition_bytes();
     check_bad_definition();
     check_definition_slots();
+    check_unique_insert();
+    check_vote_insert();
     check_table_spec();
     check_stored_definitions(argv[0]);
     check_schema_indexes();

@@ -132,7 +132,8 @@ size_t isam_schema_get_max_len(const struct isam_schema *p);
 
 /*
  * Add the optional primary at ID 1. Return EEXIST if already defined.
- * Both primary and secondary indexes accept UNIQUE or DUPLICATES.
+ * A file build requires UNIQUE for the primary. Secondary indexes
+ * accept UNIQUE or DUPLICATES.
  */
 status_t isam_schema_add_primary(struct isam_schema *p, uint32_t flags);
 
@@ -256,9 +257,11 @@ status_t isam_unique_id(struct isam_file *p, uint64_t *out_id);
 /* Raise the next application ID to at least first (positive). */
 status_t isam_set_unique(struct isam_file *p, uint64_t first);
 
-/* Record IDs may be reused after deletion. Until index maintenance
- * is implemented, insert, update and delete return ENOTSUP on files
- * with any index definition. Physical reads remain available. */
+/* Record IDs may be reused after deletion. Indexed insert requires
+ * all indexes to be unique and each key to fit in 240 bytes. Return
+ * EEXIST before writing for a duplicate, E2BIG for a wider key.
+ * Duplicate-enabled indexes and indexed update or delete remain
+ * unsupported (ENOTSUP). Physical reads remain available. */
 /*
  * All fixed-length transfers use the open file record size. The caller
  * must provide at least that many readable or writable bytes.

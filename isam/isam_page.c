@@ -404,7 +404,7 @@ status_t isam_idx_record_pop(const struct isam_io_ops *ops, int fd,
 /* All lists and trees share one set of page IDs. A second visit is either
  * a cycle or a page with more than one owner.
  */
-static status_t walk_pages(const struct isam_io_ops *ops, int fd,
+static status_t walk_pages(const struct isam_io_ops *ops, int fd, int dat_fd,
     const struct isam_schema *schema,
     const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
     struct isam_bitset *records, struct isam_bitset *pages,
@@ -484,8 +484,8 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
             continue;
 
         struct isam_tree tree = {ops, fd, schema, index, npages, root};
-        error->reason = "check tree at root";
-        if (!isam_tree_check(&tree, nslots, pages))
+        error->reason = "check tree and record keys at root";
+        if (!isam_tree_check_data(&tree, nslots, pages, dat_fd, nslots - nfree))
             return failure;
     }
 
@@ -500,7 +500,7 @@ static status_t walk_pages(const struct isam_io_ops *ops, int fd,
     return success;
 }
 
-status_t isam_check_pages(const struct isam_io_ops *ops, int fd,
+status_t isam_check_pages(const struct isam_io_ops *ops, int fd, int dat_fd,
     const struct isam_schema *schema,
     const struct isam_idx_header *header, uint64_t npages, uint64_t nslots,
     struct isam_bitset *records, struct isam_check_error *error)
@@ -513,7 +513,7 @@ status_t isam_check_pages(const struct isam_io_ops *ops, int fd,
     if (pages == NULL)
         return failure;
 
-    status_t result = walk_pages(ops, fd, schema, header, npages, nslots,
+    status_t result = walk_pages(ops, fd, dat_fd, schema, header, npages, nslots,
         records, pages, error);
     int cause = errno;
     isam_bitset_free(pages);
